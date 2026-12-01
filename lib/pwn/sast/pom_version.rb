@@ -10,7 +10,7 @@ module PWN
     # of dependent software within source repos to ensure patching
     # requirements for those dependencies can be met.
     module PomVersion
-      @@logger = PWN::Plugins::PWNLogger.create
+      @@logger = PWN::Log::PWNLogger.create
 
       # Supported Method Parameters::
       # PWN::SAST::PomVersion.scan(
@@ -24,10 +24,10 @@ module PWN
         exclude_test_paths = opts.fetch(:exclude_test_paths, true)
         git_repo_root_uri = opts[:git_repo_root_uri].to_s.scrub
         result_arr = []
-        ai_module_reflection = PWN::Env.dig(:ai, :module_reflection)
+        ai_module_reflection = PWN::Config::Env.dig(:ai, :module_reflection)
         logger_results = "AI Module Reflection => #{ai_module_reflection} => "
 
-        PWN::Plugins::FileFu.recurse_in_dir(dir_path: dir_path) do |entry|
+        PWN::Runtime::FileFu.recurse_in_dir(dir_path: dir_path) do |entry|
           entry = Shellwords.split(entry).fetch(0)
           if File.file?(entry) && File.basename(entry) == 'pom.xml' && (!exclude_test_paths || !entry.match?(PWN::SAST::TestCaseEngine::TEST_PATH_PATTERN))
             line_no_and_contents_arr = []
@@ -74,7 +74,7 @@ module PWN
                   if Dir.exist?('.git')
                     repo_root = '.'
 
-                    author = PWN::Plugins::Git.get_author(
+                    author = PWN::SCM::Git.get_author(
                       repo_root: repo_root,
                       from_line: line_no,
                       to_line: line_no,
@@ -90,7 +90,7 @@ module PWN
                     source_code_snippet: contents
                   }.to_json
 
-                  ai_analysis = (PWN::AI::Agent::SAST.analyze(request: request) if ai_module_reflection)
+                  ai_analysis = (PWN::AI::Agent::Tasks::SAST.analyze(request: request) if ai_module_reflection)
                   ai_analysis ||= 'N/A'
 
                   hash_line[:line_no_and_contents] = line_no_and_contents_arr.push(

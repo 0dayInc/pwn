@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 require 'json'
-require 'pwn/json_text'
-require 'pwn/runtime_fingerprint'
 require 'pwn/version'
 require 'yaml'
 
@@ -24,34 +22,48 @@ module PWN
   $stdout.sync = true # < Ensure that all print statements output progress in realtime
   $stdout.flush       # < Ensure that all print statements output progress in realtime
   autoload :AI, 'pwn/ai'
-  autoload :AWS, 'pwn/aws'
+  # Installs the JSON encoder guards at load; an autoload alone would leave them off until first reference.
+  require 'pwn/ai/json_text'
+  autoload :Cloud, 'pwn/cloud'
   autoload :Banner, 'pwn/banner'
   autoload :Bounty, 'pwn/bounty'
   autoload :Blockchain, 'pwn/blockchain'
   autoload :Config, 'pwn/config'
-  autoload :Cron, 'pwn/cron'
-  autoload :Corpus, 'pwn/corpus'
   autoload :Engagement, 'pwn/engagement'
-  autoload :Memory, 'pwn/memory'
-  autoload :MemoryIndex, 'pwn/memory_index'
-  autoload :Migrate, 'pwn/migrate'
-  autoload :Backups, 'pwn/backups'
-  autoload :ModuleSkills, 'pwn/module_skills'
-  autoload :Sessions, 'pwn/sessions'
-  autoload :SessionTrace, 'pwn/session_trace'
   autoload :Redaction, 'pwn/redaction'
   autoload :Setup, 'pwn/setup'
-  autoload :Driver, 'pwn/driver'
   autoload :FFI, 'pwn/ffi'
-  autoload :Plugins, 'pwn/plugins'
+  autoload :Auth, 'pwn/auth'
+  autoload :CICD, 'pwn/cicd'
+  autoload :Comms, 'pwn/comms'
+  autoload :DB, 'pwn/db'
+  autoload :Doc, 'pwn/doc'
+  autoload :Exploit, 'pwn/exploit'
+  autoload :Fuzz, 'pwn/fuzz'
+  autoload :HTTP, 'pwn/http'
+  autoload :Hardware, 'pwn/hardware'
+  autoload :Isolate, 'pwn/isolate'
+  autoload :Log, 'pwn/log'
+  autoload :Net, 'pwn/net'
+  autoload :PII, 'pwn/pii'
+  autoload :Queue, 'pwn/queue'
+  autoload :RE, 'pwn/re'
+  autoload :Recon, 'pwn/recon'
+  autoload :Runtime, 'pwn/runtime'
+  require 'pwn/runtime/fingerprint'
+  autoload :SCM, 'pwn/scm'
+  autoload :Scan, 'pwn/scan'
+  autoload :Triage, 'pwn/triage'
+  autoload :Vault, 'pwn/vault'
+  autoload :VM, 'pwn/vm'
   autoload :Reports, 'pwn/reports'
   autoload :SAST, 'pwn/sast'
-  autoload :SDR, 'pwn/sdr'
+  autoload :SBOM, 'pwn/sbom'
   autoload :WWW, 'pwn/www'
 
   # Initialize Options for Drivers
 
-  PWN::Config.init_driver_options
+  PWN::Config::Mgmt.init_driver_options
 
   # Display a List of Every PWN Module
 

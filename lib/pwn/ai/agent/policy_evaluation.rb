@@ -45,7 +45,7 @@ module PWN
         # Explicit operator action only; never called from Policy.finish/Loop.
         public_class_method def self.promote(opts = {})
           return { promoted: false, reason: 'disabled' } unless opts[:enabled] == true
-          return PWN::Backups.transaction { promote(opts) } unless PWN::Backups.active?
+          return PWN::Config::Backup.transaction { promote(opts) } unless PWN::Config::Backup.active?
 
           raise ArgumentError, 'stop all policy writers and set quiescent: true' unless opts[:quiescent] == true
 
@@ -68,7 +68,7 @@ module PWN
           raise ArgumentError, 'snapshot changed during evaluation' unless replayed.all? { |r| r[:snapshot_sha256] == { baseline: prior_digest, candidate: candidate_digest } }
           raise ArgumentError, 'live policy is not the evaluated baseline' unless read_snapshot(path: live) == baseline
 
-          backup = PWN::Backups.capture(path: live, label: 'policy-evaluation', pin: true)
+          backup = PWN::Config::Backup.capture(path: live, label: 'policy-evaluation', pin: true)
           replace(path: live, bytes: candidate)
           { promoted: true, receipt_version: 1, change_kind: 'routing_policy',
             acceptance_sha256: Digest::SHA256.hexdigest(JSON.generate(deterministic(value: replayed))),
@@ -80,7 +80,7 @@ module PWN
 
         public_class_method def self.rollback(opts = {})
           return { rolled_back: false, reason: 'disabled' } unless opts[:enabled] == true
-          return PWN::Backups.transaction { rollback(opts) } unless PWN::Backups.active?
+          return PWN::Config::Backup.transaction { rollback(opts) } unless PWN::Config::Backup.active?
 
           raise ArgumentError, 'stop all policy writers and set quiescent: true' unless opts[:quiescent] == true
 
@@ -103,44 +103,6 @@ module PWN
           { rolled_back: true, live_path: live, restored_sha256: prior_digest }
         rescue StandardError => e
           { rolled_back: false, reason: e.message }
-        end
-
-        public_class_method def self.help
-          puts "USAGE:
-            # Execute independently checked local tasks with frozen snapshots.
-            #{self}.evaluate(
-              baseline: 'required - explicit baseline policy JSON path',
-              candidate: 'required - explicit candidate policy JSON path',
-              seed: 'optional - held-out suite index, default 0'
-            )
-
-            # Explicitly install a candidate after fresh held-out replay; stop online writers first.
-            #{self}.promote(
-              enabled: 'optional - must be true to permit writes, default false',
-              quiescent: 'required - true only after stopping all policy writers',
-              baseline: 'required - explicit baseline policy JSON path',
-              candidate: 'required - explicit candidate policy JSON path',
-              reports: 'required - array of 2..8 independent evaluate reports',
-              live_path: 'required - explicit existing target policy JSON path; no default'
-            )
-
-            # Restore the byte-exact pre-promotion snapshot, refusing intervening policy updates.
-            #{self}.rollback(
-              enabled: 'optional - must be true to permit writes, default false',
-              quiescent: 'required - true only after stopping all policy writers',
-              live_path: 'required - explicit existing target policy JSON path; no default',
-              receipt: 'required - successful promote result with snapshot digests and paths'
-            )
-
-            # Write off/on training snapshots and return fresh held-out reports. Does not promote.
-            #{self}.export_training(
-              dir: 'required - new directory path for off.json and on.json'
-            )
-
-            # Display module authors.
-            #{self}.authors
-          "
-          constants.sort
         end
 
         private_class_method def self.deterministic(opts = {})
@@ -263,7 +225,13 @@ module PWN
           original = ENV.to_h
           Dir.mktmpdir('pwn-policy-heldout-') do |root|
             ENV.replace('HOME' => root, 'TMPDIR' => root, 'LANG' => 'C.UTF-8')
-            PWN.const_set(:Env, { ai: { agent: { policy: false } } }) unless PWN.const_defined?(:Env)
+            # The worker never loads pwn.rb, so the configuration namespace may not exist yet.
+            config = PWN.const_defined?(:Config, false) ? PWN::Config : PWN.const_set(:Config, Module.new)
+            if !config.const_defined?(:Env, false)
+              config.const_set(:Env, { ai: { agent: { policy: false } } })
+            elsif config::Env.is_a?(Module) && !config::Env.is_a?(Hash)
+              config::Env.install(store: { ai: { agent: { policy: false } } })
+            end
             require_relative 'policy'
             require_relative 'registry'
             policy = PWN::AI::Agent::Policy
@@ -283,7 +251,7 @@ module PWN
             snapshots = request.fetch(:snapshots)
             arms = %i[off baseline candidate].to_h do |mode|
               policy.reset
-              PWN::Env[:ai][:agent][:policy] = mode != :off
+              PWN::Config::Env[:ai][:agent][:policy] = mode != :off
               FileUtils.mkdir_p(File.dirname(policy::POLICY_FILE))
               File.binwrite(policy::POLICY_FILE, snapshots.fetch(mode == :candidate ? :candidate : :baseline))
               [mode, evaluate_arm({ root: root, mode: mode, train: fixtures({ split: :train }), seed: request.fetch(:seed) })]
@@ -419,7 +387,7 @@ module PWN
           policy = PWN::AI::Agent::Policy
           registry = PWN::AI::Agent::Registry
           policy.reset
-          PWN::Env[:ai][:agent][:policy] = mode == :on
+          PWN::Config::Env[:ai][:agent][:policy] = mode == :on
           train = fixtures({ split: :train })
           6.times do |round|
             train.each do |task|
@@ -512,6 +480,44 @@ module PWN
             cost_note: 'No provider invoked; monetary cost not estimated. Local compute cost is not priced.',
             rows: rows
           }
+        end
+
+        public_class_method def self.help
+          puts "USAGE:
+            # Execute independently checked local tasks with frozen snapshots.
+            #{self}.evaluate(
+              baseline: 'required - explicit baseline policy JSON path',
+              candidate: 'required - explicit candidate policy JSON path',
+              seed: 'optional - held-out suite index, default 0'
+            )
+
+            # Explicitly install a candidate after fresh held-out replay; stop online writers first.
+            #{self}.promote(
+              enabled: 'optional - must be true to permit writes, default false',
+              quiescent: 'required - true only after stopping all policy writers',
+              baseline: 'required - explicit baseline policy JSON path',
+              candidate: 'required - explicit candidate policy JSON path',
+              reports: 'required - array of 2..8 independent evaluate reports',
+              live_path: 'required - explicit existing target policy JSON path; no default'
+            )
+
+            # Restore the byte-exact pre-promotion snapshot, refusing intervening policy updates.
+            #{self}.rollback(
+              enabled: 'optional - must be true to permit writes, default false',
+              quiescent: 'required - true only after stopping all policy writers',
+              live_path: 'required - explicit existing target policy JSON path; no default',
+              receipt: 'required - successful promote result with snapshot digests and paths'
+            )
+
+            # Write off/on training snapshots and return fresh held-out reports. Does not promote.
+            #{self}.export_training(
+              dir: 'required - new directory path for off.json and on.json'
+            )
+
+            # Display module authors.
+            #{self}.authors
+          "
+          constants.sort
         end
       end
     end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-describe PWN::AI::Agent::Learning, 'pruning accounting' do
+describe PWN::AI::Agent::Learning::Learning, 'pruning accounting' do
   include_context 'pwn tmp sandbox'
 
   it 'counts a duplicate only once in removed outcomes' do

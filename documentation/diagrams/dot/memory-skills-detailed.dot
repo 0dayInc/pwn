@@ -1,6 +1,6 @@
 digraph "PWN_MemorySkills" {
   graph [
-    label=<<B>Persistent Knowledge - Memory · Skills · Learning · Mistakes · Policy · Sessions</B><BR/><FONT POINT-SIZE="11" COLOR="#94a3b8">durable context · explicit maintenance / export · storage is not verified success</FONT>>,
+    label=<<B>Persistent Knowledge - Memory · Skills · Learning · Mistakes · Policy · Sessions · Mission ledger</B><BR/><FONT POINT-SIZE="11" COLOR="#94a3b8">durable context · explicit maintenance / export · storage is not verified success</FONT>>,
     labelloc=t, fontsize=20, fontname="Helvetica",
     rankdir=TB, splines=polyline, nodesep=0.5, ranksep=0.48,
     bgcolor="#0f172a", fontcolor="#e2e8f0", pad=0.4, newrank=true
@@ -16,10 +16,10 @@ digraph "PWN_MemorySkills" {
   subgraph cluster_context {
     label="CONTEXT LIFECYCLE  ·  read top to bottom"; fontsize=12;
     style="rounded,filled"; color="#334155"; fillcolor="#1e293b";
-    Write [fillcolor="#6ee7b7", label="1  RECORD THROUGH THE OWNING API\nMemory: memory_remember / lean\nSkills: skill_create / skill_add_reference\nLearning: note_outcome / reflect; Mistakes: record / resolve\nSessions: transcript append; Policy: episode accounting"];
-    Stores [fillcolor="#fcd34d", label="2  RETAIN UNDER ~/.pwn/\nmemory.json: facts / preferences / lessons / environment\nmemory.idx: embedding index (incremental re-embed)\nskills/<n>/SKILL.md + references; default skill seeds\nlearning.jsonl + mistakes.json + sessions/*.jsonl\npolicy.json + policy_traj.jsonl; extrospection.json"];
-    Read [label="3  SELECT RELEVANT CONTEXT\nMemory.recall / MemoryIndex.recall_semantic\nSkills list / view; Learning outcomes / stats\nSessions view / current; Mistakes list / correction_hint\nPolicy stats / evaluate / recommend: advisory only"];
-    Prompt [fillcolor="#7dd3fc", label="4  PromptBuilder.build(request:)\nEngine-aware budget; relevance-ranked memory\nRecent turns + skills + learning + known mistakes / fixes\nExpanded / stuck context: metrics + policy + extrospection\nThin mode omits full memory / harness blocks"];
+    Write [fillcolor="#6ee7b7", label="1  RECORD THROUGH THE OWNING API\nMemory: memory_remember / lean\nSkills: skill_create / skill_add_reference\nLearning: note_outcome / reflect; Mistakes: record / resolve\nSessions: transcript append; Policy: episode accounting\nMetrics: record (per tool) + record_mission (per top-level mission)"];
+    Stores [fillcolor="#fcd34d", label="2  RETAIN UNDER ~/.pwn/\nmemory.json: facts / preferences / lessons / environment\nmemory.idx: embedding index (incremental re-embed)\nskills/<n>/SKILL.md + references; default skill seeds\nlearning.jsonl + mistakes.json + sessions/*.jsonl\npolicy.json + policy_traj.jsonl; extrospection.json\nmetrics.json + logs/mission_metrics.jsonl (request-class ledger)"];
+    Read [label="3  SELECT RELEVANT CONTEXT\nMemory.recall / MemoryIndex.recall_semantic\nSkills list / view; Learning outcomes / stats\nSessions view / current; Mistakes list / correction_hint\nPolicy stats / evaluate / recommend: advisory only\nMetrics.mission_priors / mission_trend: per request class"];
+    Prompt [fillcolor="#7dd3fc", label="4  PromptBuilder.build(request:)\nEngine-aware budget; relevance-ranked memory\nRecent turns + skills + learning + known mistakes / fixes\nMISSION PRIORS (act / recon, dynamic, after 3 completions)\nExpanded / stuck context: metrics + policy + extrospection\nThin mode omits full memory / harness blocks"];
     Reuse [fillcolor="#7dd3fc", label="5  INFORM THE NEXT TURN\nSelected context, not a dump of every stored file\nLearning.exemplars_for: local-only few-shot traces\nStored lessons / judge claims are not host verification\nPositive policy credit needs independent action attribution"];
     Write -> Stores [color="#f59e0b"];
     Stores -> Read -> Prompt -> Reuse;
@@ -40,4 +40,23 @@ digraph "PWN_MemorySkills" {
   {rank=same; Read; Revalidate}
   {rank=same; Prompt; Export}
   {rank=same; Reuse; Context}
+
+  // Mission efficiency ledger: owned by Metrics, consumed by PromptBuilder and rsi_tick.
+  subgraph cluster_ledger {
+    label="MISSION EFFICIENCY LEDGER  ·  Loop.run → Metrics → PromptBuilder / rsi_tick"; fontsize=12;
+    style="rounded,filled"; color="#334155"; fillcolor="#1e293b";
+    node [width=4.4];
+    LoopRun [fillcolor="#6ee7b7", label="Loop.run (top-level MISSION CONTROL request)\nmission_begin! → mission_count! (hops / tool calls / tokens)\n→ mission_close! in ensure; nested loops add to the parent"];
+    LedgerF [fillcolor="#fcd34d", shape=cylinder, label="~/.pwn/logs/mission_metrics.jsonl\nMetrics.record_mission: request_class · elapsed · hops\ntool_calls · tokens · tools · status · success"];
+    PriorsN [fillcolor="#7dd3fc", label="Metrics.mission_priors(request_class:)\n→ PromptBuilder MISSION PRIORS (uncached)\ntypical cost · proven tools · weak tool"];
+    TrendN  [label="Metrics.mission_trend(request_class:, window: 6)\n>25% worse with >= 4 rows per side, or completion -0.15"];
+    RSIN    [fillcolor="#fda4af", label="Learning.rsi_tick → note_outcome\n'RSI mission efficiency regressed' (success: false)\n→ learning.jsonl → LEARNING block + nightly Curriculum.practice"];
+    LoopRun -> LedgerF [label="append", color="#f59e0b", penwidth=2];
+    LedgerF -> PriorsN [color="#f59e0b"];
+    LedgerF -> TrendN [color="#f59e0b"];
+    TrendN -> RSIN [label="regressed?", color="#fb7185"];
+  }
+  Reuse -> LoopRun [style=invis];
+  PriorsN -> Prompt [label="next mission of the class", style=dashed, color="#fbbf24", constraint=false];
+  RSIN -> Stores [label="failed outcome row", style=dashed, color="#fb7185", constraint=false];
 }

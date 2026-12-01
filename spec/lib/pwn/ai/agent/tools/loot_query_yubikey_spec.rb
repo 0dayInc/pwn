@@ -11,8 +11,8 @@ RSpec.describe 'loot_query hardware selector' do
 
   it 'rejects an executable override at the actual Dispatch schema boundary' do
     allow(PWN::AI::Agent::Manifest).to receive(:load).and_return({})
-    expect(PWN::Plugins::Vault).not_to receive(:store)
-    expect(PWN::Plugins::Vault).not_to receive(:expand)
+    expect(PWN::Vault).not_to receive(:store)
+    expect(PWN::Vault).not_to receive(:expand)
     raw = PWN::AI::Agent::Dispatch.call(tool_call: { function: { name: 'loot_query', arguments: { op: 'store', secret: 'fixture-secret', yubikey: { ykman: '/fixture/arbitrary-executable' } } } })
     expect(JSON.parse(raw)).to include('success' => false, 'code' => 'SCHEMA_DENY')
   end
@@ -22,7 +22,7 @@ RSpec.describe 'loot_query hardware selector' do
       allow(Dir).to receive(:home).and_return(root)
       allow(PWN::AI::Agent::Mission).to receive(:active_id).and_return(nil)
       device = double('offline YubiKey fixture')
-      stub_const('PWN::Plugins::YubiKey', device)
+      stub_const('PWN::Auth::YubiKey', device)
       allow(device).to receive(:challenge_response) do |opts|
         expect(opts).to include(slot: 2, serial: '12345678', timeout: 2.5)
         OpenSSL::HMAC.digest('SHA1', 'synthetic-slot-secret', opts.fetch(:challenge))

@@ -12,7 +12,7 @@ RSpec.describe 'skills_consolidate tool' do
       path = File.join(dir, 'SKILL.md')
       original = "# SOP\n\n## RL feedback\n- [a] Safe fixture.\n- [b] Safe fixture.\n"
       File.write(path, original)
-      stub_const('PWN::Skills', { fixture: { path: path } })
+      stub_const('PWN::AI::Skills', { fixture: { path: path } })
       result = tool[:handler].call(name: 'fixture')
       expect(result[:deduplicated]).to eq(1)
       expect(result[:promoted]).to eq([])

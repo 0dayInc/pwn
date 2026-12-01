@@ -19,7 +19,7 @@ Do not mark CWE-89 complete because a scanner listed it. Complete means every in
 
 ## Tooling (PWN)
 
-PWN::SAST SQL modules, PWN::Plugins::BurpSuite, PWN::Plugins::Fuzz, PWN::Plugins::DAOPostgres / DAOSQLite3 for sink confirmation
+PWN::SAST SQL modules, PWN::Scan::BurpSuite, PWN::Fuzz::Fuzz, PWN::DB::DAOPostgres / DAOSQLite3 for sink confirmation
 
 ## Procedure
 

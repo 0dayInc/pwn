@@ -41,7 +41,7 @@ describe PWN::Reports do
       artifact = { handle: 'artifact:test', kind: 'pcap', label: 'capture', path: original,
                    stored: stored, sha256: Digest::SHA256.hexdigest(bytes), size: bytes.bytesize }
       finding = { id: 'one', reproduction_steps: ['Run fixture'], severity_justification: 'Observed impact', evidence_artifacts: [artifact] }
-      [PWN::Reports::JSON, PWN::Reports::SARIF].each do |writer|
+      [PWN::Reports::Format::JSON, PWN::Reports::Format::SARIF].each do |writer|
         out = writer.generate(path: File.join(dir, "#{writer.name.split('::').last}.json"), results_hash: { findings: [finding] })
         doc = JSON.parse(File.read(out))
         row = doc['findings'] ? doc['findings'].first : doc['runs'].first['results'].first['properties']
@@ -103,8 +103,8 @@ describe PWN::Reports do
       rows = [{ id: 'first', title: '<script>title</script>', reproduction_steps: ['Execute <fixture>', 'Observe result'],
                 severity_justification: 'Measured <impact>', poc: "printf '<ok>'\n```\n<script>bad</script>", evidence_artifacts: artifacts },
               { id: 'second', title: 'Legacy finding' }]
-      html = File.read(PWN::Reports::HTML.generate(path: File.join(dir, 'report.html'), results_hash: { findings: rows }))
-      md = File.read(PWN::Reports::Markdown.generate(path: File.join(dir, 'report.md'), results_hash: { findings: rows }))
+      html = File.read(PWN::Reports::Format::HTML.generate(path: File.join(dir, 'report.html'), results_hash: { findings: rows }))
+      md = File.read(PWN::Reports::Format::Markdown.generate(path: File.join(dir, 'report.md'), results_hash: { findings: rows }))
       expect(html).to include('<ol><li>Execute &lt;fixture&gt;</li><li>Observe result</li></ol>', '<h3>Severity justification</h3>', '<pre><code>', '<img src="attachments/')
       expect(html).not_to include('<script>')
       expect(md).to include('1. Execute &lt;fixture&gt;', '2. Observe result', '#### Severity justification', '````', '![')
@@ -129,20 +129,20 @@ describe PWN::Reports do
       File.write(stored, bytes)
       artifact = { kind: 'crash', path: source, stored: stored, sha256: Digest::SHA256.hexdigest(bytes), size: bytes.bytesize }
       opts = { path: File.join(dir, 'report.json'), results_hash: { findings: [{ evidence_artifacts: [artifact] }] } }
-      out = PWN::Reports::JSON.generate(opts)
+      out = PWN::Reports::Format::JSON.generate(opts)
       target = File.join(dir, JSON.parse(File.read(out))['findings'].first['evidence_artifacts'].first['attachment'])
       File.write(target, 'tampered')
-      expect { PWN::Reports::JSON.generate(opts) }.to raise_error(IOError, /attachment integrity mismatch/)
+      expect { PWN::Reports::Format::JSON.generate(opts) }.to raise_error(IOError, /attachment integrity mismatch/)
       File.unlink(target)
       File.write(stored, 'tampered')
-      expect { PWN::Reports::JSON.generate(opts) }.to raise_error(IOError, /integrity mismatch/)
+      expect { PWN::Reports::Format::JSON.generate(opts) }.to raise_error(IOError, /integrity mismatch/)
       File.unlink(stored)
-      expect { PWN::Reports::JSON.generate(opts) }.to raise_error(IOError, /missing/)
+      expect { PWN::Reports::Format::JSON.generate(opts) }.to raise_error(IOError, /missing/)
       File.write(stored, bytes)
       artifact[:size] += 1
-      expect { PWN::Reports::JSON.generate(opts) }.to raise_error(IOError, /integrity mismatch/)
+      expect { PWN::Reports::Format::JSON.generate(opts) }.to raise_error(IOError, /integrity mismatch/)
       artifact[:sha256] = 'abc'
-      expect { PWN::Reports::JSON.generate(opts) }.to raise_error(ArgumentError, /full SHA-256/)
+      expect { PWN::Reports::Format::JSON.generate(opts) }.to raise_error(ArgumentError, /full SHA-256/)
     end
   end
 
@@ -154,8 +154,8 @@ describe PWN::Reports do
       artifact = { kind: 'screenshot', label: '"](<script>)', path: source, stored: source, sha256: Digest::SHA256.hexdigest(bytes),
                    size: bytes.bytesize, attachment: 'javascript:alert(1)', inline_image: true }
       opts = { results_hash: { findings: [{ evidence_artifacts: [artifact] }] }, dir_path: dir, report_name: 'safe' }
-      html = File.read(PWN::Reports::HTML.generate(opts))
-      md = File.read(PWN::Reports::Markdown.generate(opts))
+      html = File.read(PWN::Reports::Format::HTML.generate(opts))
+      md = File.read(PWN::Reports::Format::Markdown.generate(opts))
       expect(html).not_to include('<img', 'javascript:', '<script>')
       expect(md).not_to include('![', 'javascript:', '<script>')
       expect(html).to include("attachments/#{artifact[:sha256]}.bin")
@@ -171,12 +171,12 @@ describe PWN::Reports do
       [nil, '', File.join(dir, 'absent')].each do |stored|
         artifact[:stored] = stored
         expect do
-          PWN::Reports::JSON.generate(path: File.join(dir, 'report.json'), results_hash: { findings: [{ evidence_artifacts: [artifact] }] })
+          PWN::Reports::Format::JSON.generate(path: File.join(dir, 'report.json'), results_hash: { findings: [{ evidence_artifacts: [artifact] }] })
         end.to raise_error(IOError, /missing/)
       end
       artifact.delete(:stored)
       expect do
-        PWN::Reports::JSON.generate(path: File.join(dir, 'report.json'), results_hash: { findings: [{ evidence_artifacts: [artifact] }] })
+        PWN::Reports::Format::JSON.generate(path: File.join(dir, 'report.json'), results_hash: { findings: [{ evidence_artifacts: [artifact] }] })
       end.to raise_error(IOError, /missing/)
     end
   end
@@ -186,12 +186,12 @@ describe PWN::Reports do
       code = "raise 'NEVER EXECUTE'\n#{'x' * 20_000}END_OF_SCRIPT"
       finding = { id: 'poc', poc: code, severity_justification: 'fixture only' }
       opts = { results_hash: { findings: [finding] }, dir_path: dir, report_name: 'bounded' }
-      [PWN::Reports::HTML, PWN::Reports::Markdown].each do |writer|
+      [PWN::Reports::Format::HTML, PWN::Reports::Format::Markdown].each do |writer|
         text = File.read(writer.generate(opts))
         expect(text).to include('Preview truncated', Digest::SHA256.hexdigest(code))
         expect(text).not_to include('END_OF_SCRIPT')
       end
-      row = JSON.parse(File.read(PWN::Reports::JSON.generate(opts)))['findings'].first
+      row = JSON.parse(File.read(PWN::Reports::Format::JSON.generate(opts)))['findings'].first
       expect(row['poc']).to eq(code)
       attachment = row.fetch('poc_export')
       expect(File.binread(File.join(dir, attachment.fetch('attachment')))).to eq(code)

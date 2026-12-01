@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'PWN::Config skill catalog' do
+RSpec.describe 'PWN::Config::Mgmt skill catalog' do
   around do |example|
     Dir.mktmpdir('pwn-skill-catalog') do |root|
       @root = root
@@ -10,7 +10,7 @@ RSpec.describe 'PWN::Config skill catalog' do
     end
   end
 
-  before { stub_const('PWN::Skills', {}) }
+  before { stub_const('PWN::AI::Skills', {}) }
 
   def write_fixture(relative, content)
     path = File.join(@root, relative)
@@ -21,27 +21,27 @@ RSpec.describe 'PWN::Config skill catalog' do
 
   it 'reads CRLF frontmatter without changing the skill body' do
     body = "# Fixture\r\n\r\nKeep this body.\r\n"
-    parsed = PWN::Config.parse_skill_frontmatter(content: "---\r\nname: fixture\r\ndescription: Fixture instructions\r\n---\r\n#{body}")
+    parsed = PWN::Config::Mgmt.parse_skill_frontmatter(content: "---\r\nname: fixture\r\ndescription: Fixture instructions\r\n---\r\n#{body}")
     expect(parsed[:frontmatter]).to include('name' => 'fixture', 'description' => 'Fixture instructions')
     expect(parsed[:body]).to eq(body)
   end
 
   it 'reports the root of the published catalog, even for an empty explicit override' do
     configured = File.join(@root, 'configured')
-    stub_const('PWN::Env', { pwn_skills_path: configured })
-    PWN::Config.load_skills
-    expect(PWN::Config.active_skill_root).to eq(configured)
+    stub_const('PWN::Config::Env', { pwn_skills_path: configured })
+    PWN::Config::Mgmt.load_skills
+    expect(PWN::Config::Mgmt.active_skill_root).to eq(configured)
 
-    catalog = Dir.chdir(@root) { PWN::Config.load_skills(pwn_skills_path: 'empty') }
+    catalog = Dir.chdir(@root) { PWN::Config::Mgmt.load_skills(pwn_skills_path: 'empty') }
     expect(catalog).to be_empty
-    expect(PWN::Config.active_skill_root).to eq(File.join(@root, 'empty'))
-    expect(PWN::Config.active_skill_root).to be_frozen
-    expect(PWN::Env[:pwn_skills_path]).to eq(configured)
+    expect(PWN::Config::Mgmt.active_skill_root).to eq(File.join(@root, 'empty'))
+    expect(PWN::Config::Mgmt.active_skill_root).to be_frozen
+    expect(PWN::Config::Env[:pwn_skills_path]).to eq(configured)
 
-    stub_const('PWN::Skills', {})
-    expect(PWN::Config.active_skill_root).to be_nil
-    hide_const('PWN::Skills')
-    expect(PWN::Config.active_skill_root).to be_nil
+    stub_const('PWN::AI::Skills', {})
+    expect(PWN::Config::Mgmt.active_skill_root).to be_nil
+    hide_const('PWN::AI::Skills')
+    expect(PWN::Config::Mgmt.active_skill_root).to be_nil
   end
 
   it 'does not run flat or nested Ruby on discovery or reload', :aggregate_failures do
@@ -54,10 +54,10 @@ RSpec.describe 'PWN::Config skill catalog' do
     %w[first second].each do |name|
       flat = write_fixture("#{name}.rb", source)
       helper = write_fixture("guide/scripts/#{name}.rb", source)
-      skills = PWN::Config.load_skills(pwn_skills_path: @root)
+      skills = PWN::Config::Mgmt.load_skills(pwn_skills_path: @root)
 
       expect(executed).to be_empty
-      expect(PWN::Skills).to equal(skills)
+      expect(PWN::AI::Skills).to equal(skills)
       expect(skills.fetch(name.to_sym)).to include(type: :ruby, format: :legacy, path: flat, content: source, loaded: false)
       expect(skills.fetch(:guide)).to include(type: :instruction, format: :agentskills)
       expect(File.read(flat)).to eq(source)
@@ -71,7 +71,7 @@ RSpec.describe 'PWN::Config skill catalog' do
     write_fixture('pwn/guide/scripts/missing_dependency.rb', "require 'pwn_fixture_dependency_that_does_not_exist'\n")
     note = write_fixture('pwn/guide/references/note.md', "# Note\n")
     write_fixture('healthy/SKILL.md', "# Healthy\n")
-    skills = PWN::Config.load_skills(pwn_skills_path: @root)
+    skills = PWN::Config::Mgmt.load_skills(pwn_skills_path: @root)
 
     guide = skills.fetch(:'pwn/guide')
     expect(guide).to include(type: :instruction, format: :module, description: 'Fixture guide', content: doc, references: ['references/note.md'])
@@ -87,7 +87,7 @@ RSpec.describe 'PWN::Config skill catalog' do
     write_fixture('broken.rb', source)
     doc = "# Healthy\nFixture skill\n"
     write_fixture('healthy.md', doc)
-    skills = PWN::Config.load_skills(pwn_skills_path: @root)
+    skills = PWN::Config::Mgmt.load_skills(pwn_skills_path: @root)
 
     expect(skills.fetch(:broken)).to include(type: :ruby, loaded: false, content: source)
     expect(skills.fetch(:broken)).not_to have_key(:error)

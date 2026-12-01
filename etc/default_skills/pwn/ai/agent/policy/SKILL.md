@@ -12,7 +12,7 @@ metadata:
 
 # PWN::AI::Agent::Policy
 
-PWN::AI::Agent::Policy is the LIVE tabular RL controller that pwn-ai did not have before R5. Everything else in the harness is retrieval-plus-policy: scores are written to disk and re-injected as prose, or exported later for optional LoRA. This module is the missing MDP: state s — discretized (kind, task, plan, completeness, usable, last, fail) action a — tool name, or "final" reward r — step: 0 (spam cost −0.01 after 8 tools); terminal: judge × confidence next s' — state after the tool result Each Loop turn is one episode. Trusted environment/prerequisite bins scope fallback history; independently evidenced terminal attribution uses isolated action targets, not future-return credit for busywork. Transitions land in ~/.pwn/policy_traj.jsonl. Q(s,a) and REINFORCE logits H(s,a) are updated from those tuples and persisted in ~/.pwn/policy.json. The learned Q values are an ADVISORY term in Registry.rank. They never replace TaskSummarizer planning, plan_first, or CORE_TOOLS. Disable with PWN::Env[:ai][:agent][:policy] = false.
+PWN::AI::Agent::Policy is the LIVE tabular RL controller that pwn-ai did not have before R5. Everything else in the harness is retrieval-plus-policy: scores are written to disk and re-injected as prose, or exported later for optional LoRA. This module is the missing MDP: state s — discretized (kind, task, plan, completeness, usable, last, fail) action a — tool name, or "final" reward r — step: 0 (spam cost −0.01 after 8 tools); terminal: judge × confidence next s' — state after the tool result Each Loop turn is one episode. Trusted environment/prerequisite bins scope fallback history; independently evidenced terminal attribution uses isolated action targets, not future-return credit for busywork. Transitions land in ~/.pwn/policy_traj.jsonl. Q(s,a) and REINFORCE logits H(s,a) are updated from those tuples and persisted in ~/.pwn/policy.json. The learned Q values are an ADVISORY term in Registry.rank. They never replace TaskSummarizer planning, plan_first, or CORE_TOOLS. Disable with PWN::Config::Env[:ai][:agent][:policy] = false.
 
 ## When to use
 
@@ -36,14 +36,14 @@ PWN::AI::Agent::Policy.state(opts)
 - `state`
 - `observed_state`
 - `observed_context`
-- `cold`
-- `warm`
-- `episode_budget_met`
+- `cold?`
+- `warm?`
+- `episode_budget_met?`
 - `begin_episode`
 - `observe_step`
 - `finish`
-- `update_q`
-- `update_pg`
+- `update_q!`
+- `update_pg!`
 - `q`
 - `value`
 - `advantage`
@@ -51,32 +51,21 @@ PWN::AI::Agent::Policy.state(opts)
 - `current_state`
 - `current_episode`
 - `current_context_state`
-- `detach_episode`
-- `attach_episode`
+- `detach_episode!`
+- `attach_episode!`
 - `load`
 - `save`
 - `trajectories`
 - `stats`
 - `evaluate`
 - `to_context`
-- `lean`
-- `reset`
-- `enabled`
-- `authors`
-- `help`
-- `warmup`
-- `maybe_warmup`
-- `attach_episode!`
-- `cold?`
-- `detach_episode!`
-- `enabled?`
-- `episode_budget_met?`
 - `lean!`
-- `maybe_warmup!`
-- `update_pg!`
-- `update_q!`
-- `warm?`
+- `reset`
+- `enabled?`
+- `authors`
 - `warmup!`
+- `maybe_warmup!`
+- `help`
 
 ## Source
 

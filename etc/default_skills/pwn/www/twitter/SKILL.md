@@ -12,7 +12,7 @@ metadata:
 
 # PWN::WWW::Twitter
 
-This plugin supports twitter.com actions.
+This plugin supports twitter.com actions. YubiKey OATH MFA requires explicit confirm: true because HOTP advances counters and protected OATH accounts may require authentication; no automatic repair or deletion occurs.
 
 ## When to use
 

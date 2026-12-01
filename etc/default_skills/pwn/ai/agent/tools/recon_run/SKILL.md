@@ -12,7 +12,7 @@ metadata:
 
 # recon_run registry tool
 
-Use the registered `recon_run` tool or `PWN::Plugins::Recon.run`; this file
+Use the registered `recon_run` tool or `PWN::Recon::Recon.run`; this file
 registers a tool, not a Ruby class named `PWN::Ai::Agent::Tools::ReconRun`.
 
 ## When to use

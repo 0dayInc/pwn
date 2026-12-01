@@ -21,7 +21,7 @@ Do not mark CWE-91 complete because a scanner listed it. Complete means every in
 
 ## Tooling (PWN)
 
-PWN::Plugins::OpenAPI, PWN::SAST, crafted XML via RestClient / TransparentBrowser
+PWN::HTTP::OpenAPI, PWN::SAST, crafted XML via RestClient / TransparentBrowser
 
 ## Procedure
 

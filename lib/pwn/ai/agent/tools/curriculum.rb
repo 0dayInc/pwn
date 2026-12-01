@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'pwn/ai/agent/registry'
-require 'pwn/ai/agent/curriculum'
+require 'pwn/ai/agent/learning/curriculum'
 
 # Expose the self-play / weight-loop layer so the model (or a cron job) can
 # trigger practice on its own weaknesses, and so an operator can kick off
@@ -27,8 +27,8 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Curriculum) },
-  handler: ->(args) { PWN::AI::Agent::Curriculum.practice(limit: args[:limit], prompts_per: args[:prompts_per], dry_run: args[:dry_run]) }
+  check: -> { defined?(PWN::AI::Agent::Learning::Curriculum) },
+  handler: ->(args) { PWN::AI::Agent::Learning::Curriculum.practice(limit: args[:limit], prompts_per: args[:prompts_per], dry_run: args[:dry_run]) }
 )
 
 PWN::AI::Agent::Registry.register(
@@ -52,8 +52,8 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Curriculum) },
-  handler: ->(args) { PWN::AI::Agent::Curriculum.train_and_gate(base_model: args[:base_model], trainer: args[:trainer], dry_run: args.key?(:dry_run) ? args[:dry_run] : true) }
+  check: -> { defined?(PWN::AI::Agent::Learning::Curriculum) },
+  handler: ->(args) { PWN::AI::Agent::Learning::Curriculum.train_and_gate(base_model: args[:base_model], trainer: args[:trainer], dry_run: args.key?(:dry_run) ? args[:dry_run] : true) }
 )
 
 PWN::AI::Agent::Registry.register(
@@ -75,8 +75,8 @@ PWN::AI::Agent::Registry.register(
       required: %w[request final session_id]
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Curriculum) },
-  handler: ->(args) { PWN::AI::Agent::Curriculum.hindsight(request: args[:request], final: args[:final], session_id: args[:session_id]) }
+  check: -> { defined?(PWN::AI::Agent::Learning::Curriculum) },
+  handler: ->(args) { PWN::AI::Agent::Learning::Curriculum.hindsight(request: args[:request], final: args[:final], session_id: args[:session_id]) }
 )
 
 PWN::AI::Agent::Registry.register(
@@ -84,14 +84,14 @@ PWN::AI::Agent::Registry.register(
   toolset: 'learning',
   schema: {
     name: 'learning_purge_noise',
-    description: 'One-shot GC of pre-R1 garbage in PWN::Memory: drops every ' \
+    description: 'One-shot GC of pre-R1 garbage in PWN::AI::Memory: drops every ' \
                  '`SUCCESS: <req> — <final>` and `Avoid repeating failure ' \
                  'pattern from X: {"success":true` shaped :lesson. Run once ' \
                  'after upgrading — subsequent writes never produce these.',
     parameters: { type: 'object', properties: {}, required: [] }
   },
-  check: -> { defined?(PWN::AI::Agent::Learning) },
-  handler: ->(_args) { PWN::AI::Agent::Learning.purge_noise }
+  check: -> { defined?(PWN::AI::Agent::Learning::Learning) },
+  handler: ->(_args) { PWN::AI::Agent::Learning::Learning.purge_noise }
 )
 
 PWN::AI::Agent::Registry.register(
@@ -114,9 +114,9 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Curriculum) && PWN::AI::Agent::Curriculum.respond_to?(:offline_judge) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Curriculum) && PWN::AI::Agent::Learning::Curriculum.respond_to?(:offline_judge) },
   handler: lambda { |args|
-    PWN::AI::Agent::Curriculum.offline_judge(
+    PWN::AI::Agent::Learning::Curriculum.offline_judge(
       since_hours: args[:since_hours],
       limit: args[:limit],
       prm: args.key?(:prm) ? args[:prm] : true,
@@ -141,8 +141,8 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Curriculum) && PWN::AI::Agent::Curriculum.respond_to?(:preference_balance) },
-  handler: ->(args) { PWN::AI::Agent::Curriculum.preference_balance(limit: args[:limit]) }
+  check: -> { defined?(PWN::AI::Agent::Learning::Curriculum) && PWN::AI::Agent::Learning::Curriculum.respond_to?(:preference_balance) },
+  handler: ->(args) { PWN::AI::Agent::Learning::Curriculum.preference_balance(limit: args[:limit]) }
 )
 
 PWN::AI::Agent::Registry.register(
@@ -159,11 +159,11 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Curriculum) && PWN::AI::Agent::Curriculum.respond_to?(:repeating_trend) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Curriculum) && PWN::AI::Agent::Learning::Curriculum.respond_to?(:repeating_trend) },
   handler: lambda { |args|
     {
-      trend: PWN::AI::Agent::Curriculum.repeating_trend(limit: args[:limit]),
-      snapshot: PWN::AI::Agent::Curriculum.practice_kpi(results: [])
+      trend: PWN::AI::Agent::Learning::Curriculum.repeating_trend(limit: args[:limit]),
+      snapshot: PWN::AI::Agent::Learning::Curriculum.practice_kpi(results: [])
     }
   }
 )

@@ -18,9 +18,9 @@ describe 'PWN::AI::Agent::Tools fuzz_campaign' do
   end
 
   it 'starts AFL with a durable six-hour supervisor and correctly quoted paths' do
-    expect(PWN::Plugins::Jobs).to receive(:start).with(hash_including(max_runtime: 21_600, idempotency_key: 'afl-one', session_id: 'session-one')) do |opts|
+    expect(PWN::Runtime::Jobs).to receive(:start).with(hash_including(max_runtime: 21_600, idempotency_key: 'afl-one', session_id: 'session-one')) do |opts|
       argv = Shellwords.split(opts[:command])
-      expect(argv.any? { |part| part.include?('PWN::Plugins::AFLplusplus.campaign') }).to eq(true)
+      expect(argv.any? { |part| part.include?('PWN::Fuzz::AFLplusplus.campaign') }).to eq(true)
       payload = JSON.parse(Base64.decode64(argv.last), symbolize_names: true)
       expect(payload[:in_dir]).to eq('/tmp/input dir')
       expect(payload[:out_dir]).to eq('/tmp/output dir')
@@ -36,10 +36,10 @@ describe 'PWN::AI::Agent::Tools fuzz_campaign' do
       crashes = File.join(dir, 'crashes')
       FileUtils.mkdir_p(crashes)
       File.binwrite(File.join(crashes, 'id:000000,sig:11'), 'CRASH')
-      allow(PWN::Plugins::Jobs).to receive(:status).and_return(id: 'job1', status: 'COMPLETED')
-      allow(PWN::Plugins::GDBMI).to receive(:run_to_crash).and_return(signal: 'SIGSEGV', pc: '0x1', fault_addr: '0x1', backtrace: ['main'])
-      allow(PWN::Plugins::BinaryParser).to receive(:triage).and_return(file_type: 'elf')
-      allow(PWN::Plugins::ExploitDev).to receive(:from_crash).and_return(offset: 8)
+      allow(PWN::Runtime::Jobs).to receive(:status).and_return(id: 'job1', status: 'COMPLETED')
+      allow(PWN::RE::GDBMI).to receive(:run_to_crash).and_return(signal: 'SIGSEGV', pc: '0x1', fault_addr: '0x1', backtrace: ['main'])
+      allow(PWN::RE::BinaryParser).to receive(:triage).and_return(file_type: 'elf')
+      allow(PWN::RE::ExploitDev).to receive(:from_crash).and_return(offset: 8)
       tool = PWN::AI::Agent::Registry.lookup(name: 'fuzz_campaign')
       row = tool.handler.call(action: 'status', id: 'job1', out_dir: dir, target: '/bin/true')
       expect(row[:triage][:unique].length).to eq(1)
@@ -49,7 +49,7 @@ describe 'PWN::AI::Agent::Tools fuzz_campaign' do
   end
 
   it 'starts a libFuzzer campaign through the same Jobs supervisor' do
-    expect(PWN::Plugins::Jobs).to receive(:start) do |opts|
+    expect(PWN::Runtime::Jobs).to receive(:start) do |opts|
       payload = JSON.parse(Base64.decode64(Shellwords.split(opts[:command]).last), symbolize_names: true)
       expect(payload[:engine].to_s).to include('libfuzzer')
       { id: 'libf1' }

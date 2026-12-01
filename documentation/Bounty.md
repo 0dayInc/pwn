@@ -1,23 +1,24 @@
-# `PWN::Bounty` - Bug-Bounty Lifecycle Tooling
+# `PWN::Bounty` - Bug-Bounty Tooling
+
+Programme navigation that used to live under `PWN::WWW` now lives here.
+Source: `lib/pwn/bounty/*.rb`.
 
 | Module | Purpose |
 |---|---|
-| `PWN::Bounty::LifecycleAuthzReplay` | Plan actor/surface/checkpoint coverage, record caller-supplied observations, and summarize stale-access evidence; it does not automatically replay HAR requests |
+| `PWN::Bounty::HackerOne` | One module for both surfaces. Hacker API (credentials from `bounty.hackerone.{username,api_key}` or `HACKERONE_USERNAME` / `HACKERONE_API_KEY`): `login`, `api`, `get_programs`, `get_program`, `get_structured_scopes`, `get_scope_exclusions`, `get_weaknesses`, `get_hacktivity`, `get_me_reports`, `get_report`, `create_report`, report intents, `get_balance` / `get_earnings` / `get_payouts`, `logout`. Browser session: `browser_login`, `browser_logout`, `browser_hacktivity`. Shared by both: `open`, `close`, `get_bounty_programs`, `get_scope_details`, `save_burp_target_config_file` |
+| `PWN::Bounty::BugCrowd` | Bugcrowd programme navigation |
+| `PWN::Bounty::Synack` | Synack programme navigation |
+| `PWN::Bounty::AppCobaltIO` | Cobalt programme navigation |
 
-Pairs naturally with:
-
-- [`PWN::WWW::HackerOne`](WWW.md) / `BugCrowd` / `Synack` - programme navigation
-- `PWN::Plugins::HackerOne` - submissions API
-- [`PWN::Plugins::BurpSuite`](BurpSuite.md) - capture the session to replay
+Pairs naturally with [`PWN::Scan::BurpSuite`](BurpSuite.md) when the browser
+session should be captured. `bin/pwn_web_cache_deception -l` lists every module
+across `PWN::WWW`, `PWN::Bounty`, `PWN::Recon` and `PWN::SCM` that exposes the
+`open` / `login` / `logout` / `close` browser-authentication contract, and `-m`
+selects one as the authentication adapter.
 
 ```ruby
-replay = PWN::Bounty::LifecycleAuthzReplay
-plan = replay.load_plan(yaml_path: '/path/to/lifecycle_authz_replay.yaml')
-run = replay.start_run(plan: plan, output_dir: '/tmp/authz-evidence')
-# Perform the authorized requests separately and record their actual results
-# with replay.record_observation(run_obj: run, checkpoint:, actor:, surface:,
-#                                status:, request:, response:, artifact_paths:).
-summary = replay.finalize_run(run_obj: run)
+PWN::Bounty::HackerOne.help
+PWN::Bounty::BugCrowd.help
 ```
 
 [← Home](Home.md) · [WWW](WWW.md)

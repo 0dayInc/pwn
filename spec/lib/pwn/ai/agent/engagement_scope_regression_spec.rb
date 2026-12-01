@@ -2,13 +2,13 @@
 
 require 'spec_helper'
 
-describe PWN::AI::Agent::Engagement, 'explicit and IPv6 scope' do
+describe PWN::Engagement, 'explicit and IPv6 scope' do
   include_context 'pwn tmp sandbox'
 
   before do
     allow(Dir).to receive(:home).and_return(@tmp)
-    stub_const('PWN::AI::Agent::Engagement::ROOT', File.join(@tmp, 'engagements'))
-    stub_const('PWN::AI::Agent::Engagement::ACTIVE_FILE', File.join(described_class::ROOT, 'active'))
+    stub_const('PWN::Engagement::ROOT', File.join(@tmp, 'engagements'))
+    stub_const('PWN::Engagement::ACTIVE_FILE', File.join(described_class::ROOT, 'active'))
   end
 
   it 'matches IPv6 addresses and bracketed URL hosts without truncating the address' do

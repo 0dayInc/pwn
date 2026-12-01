@@ -189,7 +189,7 @@ PWN::AI::Agent::Registry.register(
                  '(c) recorded :intel observations against installed ' \
                  'component versions, (d) :web DOM drift on watched targets ' \
                  'against Learning failures citing that host, (e) refuted ' \
-                 'extro_verify claims against stale PWN::Memory :fact ' \
+                 'extro_verify claims against stale PWN::AI::Memory :fact ' \
                  'entries. Returns actionable findings so the ' \
                  'agent can distinguish "I did it wrong" from "the world ' \
                  'changed under me".',
@@ -257,8 +257,8 @@ PWN::AI::Agent::Registry.register(
   schema: {
     name: 'extro_auto_toggle',
     description: 'Enable/disable OPTIONAL ambient baseline after every ' \
-                 'final answer (PWN::Env[:ai][:agent][:auto_extrospect]). ' \
-                 'When on, Learning.auto_introspect runs Extrospection.' \
+                 'final answer (PWN::Config::Env[:ai][:agent][:auto_extrospect]). ' \
+                 'When on, Learning::Learning.auto_introspect runs Extrospection.' \
                  'auto_extrospect with AUTO_SECTIONS (host/repo/env only) - ' \
                  'never toolchain/rf/web, never launches burpsuite/zaproxy/' \
                  'msfconsole/gqrx. Primary sensing stays on-demand (intel/' \
@@ -271,10 +271,10 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::Env) && PWN::Env.is_a?(Hash) },
+  check: -> { defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash) },
   handler: lambda { |args|
-    ai = PWN::Env[:ai]
-    raise 'PWN::Env[:ai] is unavailable or immutable' unless ai.is_a?(Hash) && !ai.frozen?
+    ai = PWN::Config::Env[:ai]
+    raise 'PWN::Config::Env[:ai] is unavailable or immutable' unless ai.is_a?(Hash) && !ai.frozen?
 
     ai[:agent] = (ai[:agent] || {}).dup if ai[:agent].nil? || ai[:agent].frozen?
     prev = ai[:agent][:auto_extrospect] ? true : false
@@ -289,7 +289,7 @@ PWN::AI::Agent::Registry.register(
   schema: {
     name: 'extro_verify',
     description: 'Browser-backed SELF FACT-CHECK. Drives ' \
-                 'PWN::Plugins::TransparentBrowser (:headless) against a ' \
+                 'PWN::HTTP::TransparentBrowser (:headless) against a ' \
                  'canonical source for the claim class (NVD/CVE.org for ' \
                  ':cve, rubygems/PyPI/GitHub for :version, the cited URL ' \
                  'for :doc, DuckDuckGo HTML for :generic), renders the DOM ' \
@@ -298,7 +298,7 @@ PWN::AI::Agent::Registry.register(
                  'action_taken:}. On :refuted → Mistakes.record(tool:' \
                  "'assumption') so KNOWN MISTAKES warns every future run; " \
                  'on :confirmed → observe(:intel, ttl:30d); on :unknown → ' \
-                 'Learning.note_outcome(tags:[needs_human]). This is the ' \
+                 'Learning::Learning.note_outcome(tags:[needs_human]). This is the ' \
                  'PROACTIVE trigger that catches the model being wrong ' \
                  'about the world before a human does - the extrospective ' \
                  'mirror of mistakes_record.',
@@ -333,7 +333,7 @@ PWN::AI::Agent::Registry.register(
     description: 'Passive change-detection on an external web artifact you ' \
                  'care about (a target /api/version, a vendor changelog, a ' \
                  'bug-bounty scope page). Renders the URL headlessly via ' \
-                 'PWN::Plugins::TransparentBrowser, hashes the RENDERED DOM ' \
+                 'PWN::HTTP::TransparentBrowser, hashes the RENDERED DOM ' \
                  'text (JS-delivered changes count), captures title / TLS ' \
                  'cert fp / screenshot, and persists it as observe(' \
                  'category: :web). Re-running against the same URL returns ' \
@@ -501,7 +501,7 @@ PWN::AI::Agent::Registry.register(
   schema: {
     name: 'extro_serial',
     description: 'Serial sense organ - open a USB-UART / modem / Arduino / ' \
-                 'RFID reader (PWN::Plugins::Serial), optional payload write ' \
+                 'RFID reader (PWN::Hardware::Serial), optional payload write ' \
                  '(AT commands, hex bytes), drain response, disconnect. ' \
                  'Returns text + hex + line-state + modem-params + device ' \
                  'inventory. Never holds the port across calls. ' \
@@ -579,7 +579,7 @@ PWN::AI::Agent::Registry.register(
   schema: {
     name: 'extro_packet',
     description: 'Packet sense organ - L2/L3 capture & pcap summarisation via ' \
-                 'tshark/tcpdump + PWN::Plugins::Packet. Actions: :inventory, ' \
+                 'tshark/tcpdump + PWN::Net::Packet. Actions: :inventory, ' \
                  ':capture (bounded count/timeout → ~/.pwn/extrospection/packet/*.pcap), ' \
                  ':summarize_pcap. observe(category: :packet).',
     parameters: {
@@ -611,7 +611,7 @@ PWN::AI::Agent::Registry.register(
   toolset: 'extrospection',
   schema: {
     name: 'extro_vision',
-    description: 'Vision / OCR sense organ - OCR an image via PWN::Plugins::OCR ' \
+    description: 'Vision / OCR sense organ - OCR an image via PWN::Doc::OCR ' \
                  '(tesseract / RTesseract) or decode barcodes/QR via zbarimg. ' \
                  'Actions: :ocr, :barcode, :inventory. observe(category: :vision).',
     parameters: {
@@ -644,7 +644,7 @@ PWN::AI::Agent::Registry.register(
   schema: {
     name: 'extro_voice',
     description: 'Voice sense organ - text-to-speech (espeak-ng / festival / ' \
-                 'spd-say via PWN::Plugins::Voice) and speech-to-text (whisper). ' \
+                 'spd-say via PWN::Comms::Voice) and speech-to-text (whisper). ' \
                  'Actions: :inventory, :tts, :stt. Artifacts under ' \
                  '~/.pwn/extrospection/voice/. observe(category: :voice).',
     parameters: {

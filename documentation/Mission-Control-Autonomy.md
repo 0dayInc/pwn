@@ -1,0 +1,163 @@
+# MISSION CONTROL autonomy: assessment and the mission efficiency loop
+
+This page records how pwn-ai carries a MISSION CONTROL request to completion
+without an operator in the loop, what was measured when that path was
+assessed, and the closed loop that now measures speed, cost and accuracy per
+request class so the agent can tell whether it is getting better.
+
+Everything below names the code that does the work. When a statement and the
+tree disagree, the tree wins; this page is a map, not a contract.
+
+## 1. The path of one request
+
+1. Composer -> mission worker. `PWN::Runtime::REPL::AIConsole` hands the
+   draft to `PWN::AI::Agent::MissionNamespace`, which forks the mission into
+   its own process group under the capability sandbox
+   (`PWN::AI::Sandbox`, Landlock on Linux). CTRL+C terminates that group,
+   providers, tools and detached descendants; MISSION CONTROL returns to
+   ready only after cleanup.
+2. Admission. `PWN::AI::Agent::Loop.run` opens a `Submission::Scope`, takes
+   the exclusive execution lease, builds the `RequestRuntime` (cwd, engine
+   route, verification contract, cancellation) and begins a `Policy`
+   episode. The original operator request is the only goal the model sees.
+3. Prompt. `PWN::AI::Agent::PromptBuilder.build` assembles the system prompt:
+   a static head (role, ENVIRONMENT, SKILLS index) that `PromptCache` marks
+   cacheable for Anthropic, OpenAI, xAI and Gemini, then the dynamic blocks:
+   RECENT TURNS, MEMORY, LEARNING (recent outcomes and failures with a cause
+   crumb), KNOWN FIXES (`Mistakes.to_context`), MISSION PRIORS (new, see
+   section 3), TOOL EFFECTIVENESS, POLICY and EXTROSPECTION when the run is
+   stuck or the harness is expanded, then TOOL USE.
+4. Tool schema. `PWN::AI::Agent::Registry.definitions` ranks tools for the
+   request text (`Registry.rank`: keyword fit, tool advantage, UCB
+   exploration, PRM advantage, policy Q and operator preference) and filters
+   by prerequisites and trusted context, so the model sees a slim, relevant
+   schema rather than the whole catalog. The schema is refreshed after every
+   observation so routing changes reach the next hop.
+5. Provider hop. `Loop.call_engine` -> `RequestRuntime#call` (timeout
+   mutation, transient retry, provider hop debug line) -> the engine module's
+   `chat_with_tools`. Usage is published to the TUI and to the mission
+   counters.
+6. Tool execution. `RequestRuntime#scheduled_calls` batches the assistant's
+   tool calls (at most 8 per batch, `Dispatch.scheduling` decides exclusivity
+   and shared resources) and runs the read-like calls of a batch concurrently
+   (`dispatch_reads`), then the loop processes results in order:
+   `Dispatch.call` (ToolGuard, Confirmation tiers, sandbox), repeated-payload
+   extinguishing (`note_same_payload!`, `checkpoint_result`),
+   `Result.condition`, artifact and verification snapshots,
+   `Metrics.record`, `Policy.observe_step`, `Mistakes.record` with a
+   correction hint, counterfactual A/B at the repeat threshold
+   (`Curriculum.counterfactual`) and frontier escalation when a local engine
+   is stuck (`escalate`).
+7. Completion. A reply without tool calls is a candidate final answer, never
+   a decision. `may_finalize?` / `completion_unmet` check the world: declared
+   deliverables exist and were written, named hosts/skills/techniques were
+   touched, a named duration elapsed, the verification contract passed
+   (`Learning::Reward.run_verification`), issue work has PoC evidence.
+   Unmet clauses bounce the model with a `completion_nudge`; a hard gap
+   (`completion_gap.stop_reason`) returns a blocked notice instead of a
+   claim.
+8. Learning. `Learning::Learning.auto_introspect` (deferred off the reply
+   path by `TurnFinalizer` when a user is waiting) runs the judge
+   (`Reward.judge`, LLM ORM first, heuristic capped at 0.70), critic,
+   reflection into memory lessons, `rsi_tick`, `SkillReview`, then
+   `Policy.finish` pays terminal reward only for attributed, verified
+   outcomes. `Curriculum` jobs (practice 03:00, offline judge 03:30, weekly
+   train 04:00 Sunday) replay and re-judge; `PolicyEvaluation` keeps policy
+   promotion frozen, held out and reversible.
+9. Ledger. `Loop.run`'s ensure block closes the mission row (section 3)
+   whatever the exit path: complete, blocked, incomplete, verification error
+   or cancelled.
+
+## 2. Assessment by dimension
+
+Speed. Latency is dominated by provider hops and the number of iterations.
+Already in place before this pass: prompt caching of the static prefix,
+concurrent read-like tool dispatch, relevance-slimmed tool schemas, history
+compaction (`compact_history!`, tool-body spill), same-payload extinguishing
+so a stuck model cannot burn iterations on an identical call, and the
+timeout mutation ladder for slow engines. Gap found: nothing measured wall
+time per request, so a slower week was invisible unless the operator
+noticed.
+
+Efficiency. Token spend is bounded by `PromptBuilder.budget`, compaction and
+the per-tool session budget; `Metrics.record_tokens` keeps engine totals.
+Gap found: cost was never attributed to a request, so "this kind of mission
+now costs twice the hops it used to" could not be stated or acted on.
+
+Accuracy. Completion is evidence-gated (world-check, verification contracts,
+artifact observations, PoC requirements for issue work), the judge cannot
+promote a heuristic guess into success, the false-completion rate uses
+checked claims only, and `Submission` keeps blocked/incomplete/cancelled
+distinct from complete. Gap found: the agent had no record of which tool
+paths actually completed requests like the current one, so every mission
+rediscovered the path from the catalog.
+
+Learning. Lessons (memory), mistakes with fixes, exemplars, distilled skills,
+policy routing values, calibration and the exploit success rate (ESR) are all
+persisted and fed back. Gap found: `rsi_tick` compared only ESR, an attack
+metric; a mission that stayed correct but became slow, expensive or stopped
+completing did not count as a regression anywhere.
+
+Breadth. New work is absorbed through module skills (one per PWN module),
+operator skills, `skills_recall`, `pwn_eval` over the whole `PWN` namespace,
+host preflight (`PreflightChecker`, living off the land), and escalation to a
+frontier engine when a local one is stuck. No gap was closed here in this
+pass; the ledger's class label now also tells which request classes have
+never completed, which is the input for the next round.
+
+## 3. The mission efficiency loop
+
+Record. `PWN::AI::Agent::Metrics.mission_begin!` installs per-mission
+counters when `Loop.run` admits a top-level request (nested critic and swarm
+loops add to the parent's counters and never write their own row).
+`call_engine` counts provider hops, `record_metrics` counts tool calls and
+tool names, `publish_usage` counts tokens. `Metrics.mission_close!` writes
+one JSON row to `~/.pwn/logs/mission_metrics.jsonl` from the `ensure` of
+`Loop.run`: request (first 200 chars), request class, intent, engine,
+elapsed seconds, hops, tool calls, tokens, tools, outcome status and
+`success` (true only for a host-verified `complete`, nil when cancelled,
+false otherwise). The flag `ai.agent.mission_ledger: false` disables it.
+
+Classify. `Metrics.request_class` labels a request by its intent plus the
+two toolsets `Registry.rank` puts first for its text (for example
+`act/net+pwn`). Only missions of one class are compared, so an hour-long
+exploit campaign never skews the numbers of a two-minute lookup.
+
+Measure. `Metrics.mission_trend(request_class:)` compares the newest six
+missions of a class with the six before them: median elapsed, hops, tool
+calls and tokens, plus the host-verified completion rate. A dimension
+regresses when its median is more than 25% worse; completion regresses when
+the rate drops by 0.15 or more. Both windows need at least four rows, and
+cancelled missions are excluded. `Metrics.scoreboard[:missions]` summarises
+the newest twenty missions across classes.
+
+Steer. `PromptBuilder` injects a MISSION PRIORS block into every full prompt
+(acting requests; thin greeting, recall and how-to prompts never carry it)
+once a class has three host-verified completions: typical cost (hops, tool calls,
+seconds), the tools the cheapest completions used most, and the tool that
+most often appeared in missions of that class that did not complete. It is
+advisory evidence in the dynamic (uncached) part of the prompt; the request
+stays the only goal, and `ai.agent.mission_priors: false` removes it.
+
+Correct. `Learning::Learning.rsi_tick` now evaluates the trend of the
+current mission class after the ESR comparison. A regression writes the
+outcome `RSI mission efficiency regressed` (success false, tags `rsi`,
+`efficiency` and the regressed dimensions, details with both windows). That
+outcome surfaces under RECENT FAILURES in the next prompts' LEARNING block
+and in `Learning.stats`, so the agent and the operator both see that
+requests of that class are getting slower or failing more, and nightly
+curriculum reviews it with the other failed outcomes.
+
+Observe. `tail ~/.pwn/logs/mission_metrics.jsonl`,
+`PWN::AI::Agent::Metrics.mission_trend(request_class: 'act/net+pwn')`,
+`PWN::AI::Agent::Metrics.scoreboard`, `PWN::AI::Agent::Learning::Learning.outcomes(success: false)`.
+
+## 4. Limits
+
+The class label is coarse by design; a class with fewer than four missions
+per window reports no regression. The ledger records what the host observed,
+not what the model claimed: a `complete` row means the world-check passed.
+Priors are correlational (tools used by cheap completions), so they are
+offered as evidence rather than as a plan. Iteration budgets and provider
+timeouts are not yet tuned from the ledger; that is the next measurable
+step, and the data for it is now being collected.

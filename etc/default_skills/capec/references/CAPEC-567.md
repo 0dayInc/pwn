@@ -20,7 +20,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-567 test. Co
 
 ## Tooling (PWN)
 
-social-engineering skill, PWN::Plugins::MailAgent
+social-engineering skill, PWN::Comms::MailAgent
 
 ## Procedure
 

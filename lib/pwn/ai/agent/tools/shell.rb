@@ -96,7 +96,7 @@ PWN::AI::Agent::Registry.register(
     sandboxed = PWN::AI::Sandbox.wrap_shell(command: cmd, timeout: timeout)
     return sandboxed unless sandboxed.nil?
 
-    return PWN::Plugins::Jobs.start(command: cmd, max_runtime: args[:max_runtime], session_id: Thread.current[:pwn_session_id]).merge(routed: 'job_run') if args[:background] == true || (args[:timeout].to_i <= 0 && PWN::AI::Agent::ToolGuard.auto_job?(payload: cmd))
+    return PWN::Runtime::Jobs.start(command: cmd, max_runtime: args[:max_runtime], session_id: Thread.current[:pwn_session_id]).merge(routed: 'job_run') if args[:background] == true || (args[:timeout].to_i <= 0 && PWN::AI::Agent::ToolGuard.auto_job?(payload: cmd))
 
     stdout = +''
     stderr = +''

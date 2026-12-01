@@ -73,42 +73,6 @@ module PWN
           "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
         end
 
-        public_class_method def self.help
-          puts "USAGE:
-            # List host binaries this module expects to be installed.
-            #{self}.required_bins
-
-            # Emit a YAML-serializable DAG with zero tool side effects.
-            #{self}.plan(
-              request: 'required - operator request to decompose',
-              steps: 'optional - Array of step hashes; inferred from the request when omitted'
-            )
-
-            # Run an approved DAG; completed checkpoints are skipped on resume.
-            #{self}.execute(
-              dag: 'optional - Hash DAG; required unless path or run_id is set',
-              path: 'optional - YAML DAG path',
-              run_id: 'optional - existing run to resume; generated when omitted',
-              root: 'optional - runs directory; defaults to ~/.pwn/runs',
-              halt_after: 'optional - step id used by tests to stop after a checkpoint',
-              approved: 'optional - true allows shell steps on an unattended mission',
-              unattended: 'optional - true refuses inferred shell steps unless approved',
-              operator: 'optional - true rejects inferred shell steps even when approved',
-              mission_id: 'optional - mission that records a hand-written shell exception'
-            )
-
-            # Resume a checkpointed run, skipping completed steps.
-            #{self}.resume(
-              run_id: 'required - run id previously returned by execute',
-              root: 'optional - runs directory; defaults to ~/.pwn/runs'
-            )
-
-            # Print the AUTHOR(S) string for this module.
-            #{self}.authors
-          "
-          constants.sort
-        end
-
         private_class_method def self.refuse_operator_shell!(opts = {})
           return unless opts[:operator]
           return unless opts[:path] || opts[:dag]
@@ -252,6 +216,42 @@ module PWN
           { id: step['id'], ok: ok, result: result }
         rescue StandardError => e
           { id: step['id'], ok: false, error: "#{e.class}: #{e.message}" }
+        end
+
+        public_class_method def self.help
+          puts "USAGE:
+            # List host binaries this module expects to be installed.
+            #{self}.required_bins
+
+            # Emit a YAML-serializable DAG with zero tool side effects.
+            #{self}.plan(
+              request: 'required - operator request to decompose',
+              steps: 'optional - Array of step hashes; inferred from the request when omitted'
+            )
+
+            # Run an approved DAG; completed checkpoints are skipped on resume.
+            #{self}.execute(
+              dag: 'optional - Hash DAG; required unless path or run_id is set',
+              path: 'optional - YAML DAG path',
+              run_id: 'optional - existing run to resume; generated when omitted',
+              root: 'optional - runs directory; defaults to ~/.pwn/runs',
+              halt_after: 'optional - step id used by tests to stop after a checkpoint',
+              approved: 'optional - true allows shell steps on an unattended mission',
+              unattended: 'optional - true refuses inferred shell steps unless approved',
+              operator: 'optional - true rejects inferred shell steps even when approved',
+              mission_id: 'optional - mission that records a hand-written shell exception'
+            )
+
+            # Resume a checkpointed run, skipping completed steps.
+            #{self}.resume(
+              run_id: 'required - run id previously returned by execute',
+              root: 'optional - runs directory; defaults to ~/.pwn/runs'
+            )
+
+            # Print the AUTHOR(S) string for this module.
+            #{self}.authors
+          "
+          constants.sort
         end
       end
     end

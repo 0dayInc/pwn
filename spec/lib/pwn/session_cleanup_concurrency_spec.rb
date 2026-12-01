@@ -2,15 +2,15 @@
 
 require 'spec_helper'
 require 'timeout'
-require File.expand_path('../../../etc/default_cron/session_cleanup', __dir__)
+require File.expand_path('../../../lib/pwn/ai/sessions/cleanup', __dir__)
 
-RSpec.describe PWN::SessionCleanup, 'concurrent maintenance' do
+RSpec.describe PWN::AI::Sessions::Cleanup, 'concurrent maintenance' do
   include_context 'pwn tmp sandbox'
 
   before do
     allow(Dir).to receive(:home).and_return(File.join(@tmp, 'home'))
     FileUtils.mkdir_p(File.join(Dir.home, '.pwn'))
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
     @processes = File.join(@tmp, 'processes')
     FileUtils.mkdir_p(@processes)
     @children = []
@@ -64,48 +64,48 @@ RSpec.describe PWN::SessionCleanup, 'concurrent maintenance' do
   end
 
   it 'registers a forked session owner while the parent is iterating its owner markers' do
-    sid = PWN::Sessions.create[:id]
-    owners = PWN::Sessions.instance_variable_get(:@activity_owners)
+    sid = PWN::AI::Sessions.create[:id]
+    owners = PWN::AI::Sessions.instance_variable_get(:@activity_owners)
     # Fork with a live Hash iterator, rather than racing the scheduler to catch one.
     iterator = owners.each_key
     iterator.next
     input, output = worker do |commands, replies|
-      lease = PWN::Sessions.activate(session_id: sid)
+      lease = PWN::AI::Sessions.activate(session_id: sid)
       replies.puts('leased')
       commands.gets
-      PWN::Sessions.deactivate(lease: lease)
+      PWN::AI::Sessions.deactivate(lease: lease)
       replies.puts('released')
     end
     expect(message(output)).to eq('leased')
-    expect(PWN::Sessions.active?(session_id: sid)).to be(true)
-    expect(described_class.legacy_owners(@processes)).to be_empty
+    expect(PWN::AI::Sessions.active?(session_id: sid)).to be(true)
+    expect(described_class.legacy_owners(proc_root: @processes)).to be_empty
     input.puts('release')
     expect(message(output)).to eq('released')
-    expect(PWN::Sessions.active?(session_id: sid)).to be(false)
+    expect(PWN::AI::Sessions.active?(session_id: sid)).to be(false)
   end
 
   it 'retains two real active clients, deletes unrelated work and revisits released evidence' do
-    ids = 3.times.map { PWN::Sessions.create[:id] }
-    learning = PWN::AI::Agent::Learning
+    ids = 3.times.map { PWN::AI::Sessions.create[:id] }
+    learning = PWN::AI::Agent::Learning::Learning
     File.write(learning::LEARNING_FILE, "#{JSON.generate(session_id: ids.first, lesson: 'résumé 日本語')}\n")
     clients = ids.first(2).map do |id|
       worker do |input, output|
-        lease = PWN::Sessions.activate(session_id: id)
+        lease = PWN::AI::Sessions.activate(session_id: id)
         output.puts('ready')
         input.gets
-        PWN::Sessions.append(session_id: id, role: 'assistant', content: 'final 日本語 evidence')
-        PWN::Sessions.deactivate(lease: lease)
+        PWN::AI::Sessions.append(session_id: id, role: 'assistant', content: 'final 日本語 evidence')
+        PWN::AI::Sessions.deactivate(lease: lease)
         output.puts('released')
         input.gets
       end
     end
     clients.each { |client| expect(message(client.last)).to eq('ready') }
-    expect(described_class.legacy_owners(@processes)).to eq([])
+    expect(described_class.legacy_owners(proc_root: @processes)).to eq([])
     first = maintain
     expect(first[:deleted_ids]).to eq([ids.last])
     expect(first[:evidence_migration][:deferred_active_sessions]).to eq(1)
     expect(JSON.parse(File.read(learning::LEARNING_FILE))).not_to have_key('evidence_ref')
-    ids.first(2).each { |id| expect(File).to exist(File.join(PWN::Sessions.sessions_dir, "#{id}.jsonl")) }
+    ids.first(2).each { |id| expect(File).to exist(File.join(PWN::AI::Sessions.sessions_dir, "#{id}.jsonl")) }
     clients.each do |input, output|
       input.puts('release')
       expect(message(output)).to eq('released')
@@ -117,10 +117,10 @@ RSpec.describe PWN::SessionCleanup, 'concurrent maintenance' do
   end
 
   it 'defers promptly behind a real learning writer and retries without losing its write' do
-    id = PWN::Sessions.create[:id]
-    learning = PWN::AI::Agent::Learning
+    id = PWN::AI::Sessions.create[:id]
+    learning = PWN::AI::Agent::Learning::Learning
     input, output = worker do |commands, replies|
-      PWN::Sessions.send(:register_activity_owner)
+      PWN::AI::Sessions.send(:register_activity_owner)
       lock = learning.send(:learning_lock)
       replies.puts('locked')
       commands.gets
@@ -133,7 +133,7 @@ RSpec.describe PWN::SessionCleanup, 'concurrent maintenance' do
     result = maintain
     expect(result[:evidence_migration]).to include(deferred: 'learning_writer_active', migrated_rows: 0)
     expect(result[:apply_blocked]).to be(true)
-    expect(File).to exist(File.join(PWN::Sessions.sessions_dir, "#{id}.jsonl"))
+    expect(File).to exist(File.join(PWN::AI::Sessions.sessions_dir, "#{id}.jsonl"))
     input.puts('write')
     expect(message(output)).to eq('written')
     expect(maintain[:deleted_ids]).to eq([id])
@@ -142,33 +142,33 @@ RSpec.describe PWN::SessionCleanup, 'concurrent maintenance' do
   end
 
   it 'retains a real provider-blocked title worker without delaying unrelated cleanup' do
-    id = PWN::Sessions.create[:id]
-    other = PWN::Sessions.create[:id]
-    PWN::Sessions.append(session_id: id, role: 'user', content: 'Title fixture topic')
+    id = PWN::AI::Sessions.create[:id]
+    other = PWN::AI::Sessions.create[:id]
+    PWN::AI::Sessions.append(session_id: id, role: 'user', content: 'Title fixture topic')
     input, output = worker do |commands, replies|
       allow(PWN::AI::Router).to receive(:summarize) do
         replies.puts('provider entered')
         commands.gets
         JSON.generate(title: 'Fixture conversation summary', summary: 'Offline provider fixture summary')
       end
-      PWN::Sessions.refresh_title(session_id: id)
+      PWN::AI::Sessions.refresh_title(session_id: id)
       replies.puts('titled')
       commands.gets
     end
     expect(message(output)).to eq('provider entered')
-    expect(described_class.legacy_owners(@processes)).to eq([])
+    expect(described_class.legacy_owners(proc_root: @processes)).to eq([])
     expect(maintain[:deleted_ids]).to eq([other])
     input.puts('finish provider')
     expect(message(output)).to eq('titled')
-    expect(PWN::Sessions.title_status(session_id: id)[:is_summarized]).to be(true)
+    expect(PWN::AI::Sessions.title_status(session_id: id)[:is_summarized]).to be(true)
     expect(maintain[:deleted_ids]).to eq([])
   end
 
   it 'serializes two real outcome writers with repeated maintenance and preserves every row' do
-    learning = PWN::AI::Agent::Learning
+    learning = PWN::AI::Agent::Learning::Learning
     clients = 2.times.map do |index|
       worker do |commands, replies|
-        PWN::Sessions.send(:register_activity_owner)
+        PWN::AI::Sessions.send(:register_activity_owner)
         replies.puts('ready')
         commands.gets
         5.times { |turn| learning.note_outcome(task: "concurrent fixture #{index}/#{turn}", success: true) }
@@ -187,9 +187,9 @@ RSpec.describe PWN::SessionCleanup, 'concurrent maintenance' do
   end
 
   it 'admits only one real maintenance owner and leaves a retry possible' do
-    id = PWN::Sessions.create[:id]
+    id = PWN::AI::Sessions.create[:id]
     input, output = worker do |commands, replies|
-      PWN::Sessions.send(:register_activity_owner)
+      PWN::AI::Sessions.send(:register_activity_owner)
       described_class.send(:with_maintenance_lock, dry_run: false) do
         replies.puts('locked')
         commands.gets
@@ -199,24 +199,24 @@ RSpec.describe PWN::SessionCleanup, 'concurrent maintenance' do
     end
     expect(message(output)).to eq('locked')
     expect { maintain }.to raise_error(IOError, /maintenance already running/)
-    expect(File).to exist(File.join(PWN::Sessions.sessions_dir, "#{id}.jsonl"))
+    expect(File).to exist(File.join(PWN::AI::Sessions.sessions_dir, "#{id}.jsonl"))
     input.puts('release')
     expect(message(output)).to eq('released')
     expect(maintain[:deleted_ids]).to eq([id])
   end
 
   it 'does not mistake a genuinely untracked real client for a cooperating owner' do
-    id = PWN::Sessions.create[:id]
+    id = PWN::AI::Sessions.create[:id]
     _, output = worker do |commands, replies|
-      PWN::Sessions.instance_variable_get(:@activity_owners)&.each_value { |file| file.close unless file.closed? }
+      PWN::AI::Sessions.instance_variable_get(:@activity_owners)&.each_value { |file| file.close unless file.closed? }
       replies.puts('legacy')
       commands.gets
     end
     expect(message(output)).to eq('legacy')
-    expect(described_class.legacy_owners(@processes)).to include(hash_including(reason: 'legacy_session_ownership_unknown'))
+    expect(described_class.legacy_owners(proc_root: @processes)).to include(hash_including(reason: 'legacy_session_ownership_unknown'))
     result = maintain
     expect(result[:apply_blocked]).to be(true)
     expect(result[:deleted_ids]).to eq([])
-    expect(File).to exist(File.join(PWN::Sessions.sessions_dir, "#{id}.jsonl"))
+    expect(File).to exist(File.join(PWN::AI::Sessions.sessions_dir, "#{id}.jsonl"))
   end
 end

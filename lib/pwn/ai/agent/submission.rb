@@ -177,48 +177,6 @@ module PWN
           "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
         end
 
-        public_class_method def self.help
-          puts "USAGE:
-            # Reserve one top-level receipt before admission.
-            #{self}.open!(
-              claimed: 'optional - true for a Loop that opens its own receipt; false reserves it for a child'
-            )
-            # Claim a pending parent reservation exactly once.
-            #{self}.claim!(
-              submission_id: 'required - opaque identity returned by open!'
-            )
-            # Close a still-pending reservation after admission fails or a worker is reaped.
-            #{self}.abandon!(
-              submission_id: 'required - identity of the reserved submission',
-              status: 'required - blocked, incomplete or cancelled',
-              stage: 'required - admission, controller or cancellation'
-            )
-            # Record the controller decision without storing private request content.
-            #{self}.close!(
-              submission_id: 'required - claimed submission identity',
-              outcome: 'required - terminal status and optional goal_status and stage',
-              request_key: 'optional - SHA-256 of the stable runtime request identifier',
-              request_digest: 'optional - SHA-256 of the effective request, needed for independent adjudication'
-            )
-            # Record what the presentation owner actually observed.
-            #{self}.delivery!(
-              submission_id: 'required - submission whose presentation was observed',
-              delivery: 'required - displayed or not_displayed; do not infer this from controller completion'
-            )
-            # Attach a separately observed native acceptance check to its submission.
-            #{self}.adjudicate!(
-              submission_id: 'required - identity of the closed submission checked by the host',
-              report: 'required - native Verification.run report bound by the host to this submission_id and effective request digest'
-            )
-            # Count submissions, checked disagreements, and unknown observations.
-            #{self}.stats
-            # Isolate optional receipt I/O without swallowing an invalid explicit claim.
-            #{self}.optional { ... }
-            # Display module author information.
-            #{self}.authors
-          "
-        end
-
         private_class_method def self.checked_verdict(opts = {})
           row = opts[:row]
           report = opts[:report]
@@ -277,7 +235,7 @@ module PWN
         end
 
         private_class_method def self.root
-          File.join(PWN::Sessions.sessions_dir(read_only: true), 'support', 'submissions')
+          File.join(PWN::AI::Sessions.sessions_dir(read_only: true), 'support', 'submissions')
         end
 
         private_class_method def self.locked(opts = {})
@@ -360,6 +318,48 @@ module PWN
           ensure
             File.unlink(temp) if owned
           end
+        end
+
+        public_class_method def self.help
+          puts "USAGE:
+            # Reserve one top-level receipt before admission.
+            #{self}.open!(
+              claimed: 'optional - true for a Loop that opens its own receipt; false reserves it for a child'
+            )
+            # Claim a pending parent reservation exactly once.
+            #{self}.claim!(
+              submission_id: 'required - opaque identity returned by open!'
+            )
+            # Close a still-pending reservation after admission fails or a worker is reaped.
+            #{self}.abandon!(
+              submission_id: 'required - identity of the reserved submission',
+              status: 'required - blocked, incomplete or cancelled',
+              stage: 'required - admission, controller or cancellation'
+            )
+            # Record the controller decision without storing private request content.
+            #{self}.close!(
+              submission_id: 'required - claimed submission identity',
+              outcome: 'required - terminal status and optional goal_status and stage',
+              request_key: 'optional - SHA-256 of the stable runtime request identifier',
+              request_digest: 'optional - SHA-256 of the effective request, needed for independent adjudication'
+            )
+            # Record what the presentation owner actually observed.
+            #{self}.delivery!(
+              submission_id: 'required - submission whose presentation was observed',
+              delivery: 'required - displayed or not_displayed; do not infer this from controller completion'
+            )
+            # Attach a separately observed native acceptance check to its submission.
+            #{self}.adjudicate!(
+              submission_id: 'required - identity of the closed submission checked by the host',
+              report: 'required - native Verification.run report bound by the host to this submission_id and effective request digest'
+            )
+            # Count submissions, checked disagreements, and unknown observations.
+            #{self}.stats
+            # Isolate optional receipt I/O without swallowing an invalid explicit claim.
+            #{self}.optional { ... }
+            # Display module author information.
+            #{self}.authors
+          "
         end
       end
     end

@@ -50,7 +50,7 @@ module PWN
       # )
       public_class_method def self.list(opts = {})
         engine = opts[:engine].to_s.downcase.to_sym
-        return PWN::AI::OpenWebUI.workspace_tools(refresh: opts[:refresh]) if engine == :openwebui
+        return PWN::AI::Providers::OpenWebUI.workspace_tools(refresh: opts[:refresh]) if engine == :openwebui
 
         catalog(engine: engine, model: opts[:model])[:tools]
       end
@@ -81,7 +81,7 @@ module PWN
         return false unless %i[anthropic gemini openai].include?(engine)
         return true unless engine == :openai
 
-        PWN::AI::OpenAI.api_endpoint(model: opts[:model]) == 'responses'
+        PWN::AI::Providers::OpenAI.api_endpoint(model: opts[:model]) == 'responses'
       end
 
       # Supported Method Parameters::
@@ -124,7 +124,7 @@ module PWN
         return { available: false, engine: engine, reason: 'Ollama has no server-side tool workspace' } if engine == :ollama
         return openwebui_call(name: name, request: request, model: opts[:model]) if engine == :openwebui
 
-        mod = Object.const_get(PWN::AI::Agent::Reflect::ENGINE_MODS.fetch(engine))
+        mod = Object.const_get(PWN::AI::Agent::Learning::Reflect::ENGINE_MODS.fetch(engine))
         response = mod.chat_with_tools(
           messages: [{ role: 'user', content: request }],
           server_tools: [name],
@@ -136,6 +136,48 @@ module PWN
 
       public_class_method def self.authors
         "AUTHOR(S):\n          0day Inc. <support@0dayinc.com>\n"
+      end
+
+      private_class_method def self.selected(opts = {})
+        Array(opts.dig(:request, :server_tools)).map(&:to_s).reject(&:empty?)
+      end
+
+      private_class_method def self.route(opts = {})
+        name = opts[:name].to_s
+        engine = opts[:engine].to_s.downcase
+        engine = PWN::Config::Env.dig(:ai, :active).to_s.downcase if engine.empty? && defined?(PWN::Config::Env)
+        return :openwebui if name.match?(/ask[[:space:]]*jev/i) && openwebui_ready?
+
+        engine.empty? ? :openwebui : engine.to_sym
+      end
+
+      private_class_method def self.openwebui_ready?
+        engine = PWN::Config::Env.dig(:ai, :providers, :openwebui) if defined?(PWN::Config::Env)
+        return false unless engine.is_a?(Hash)
+
+        PWN::AI::Providers::OpenWebUI.send(:real_config_value?, value: engine[:base_uri]) &&
+          PWN::AI::Providers::OpenWebUI.send(:real_config_value?, value: engine[:key])
+      rescue StandardError
+        false
+      end
+
+      private_class_method def self.openwebui_call(opts = {})
+        name = opts[:name].to_s
+        listed = PWN::AI::Providers::OpenWebUI.workspace_tools
+        return { available: true, engine: :openwebui, tools: listed } if name.empty?
+
+        response = PWN::AI::Providers::OpenWebUI.chat(request: opts[:request], server_tools: [name], model: opts[:model], spinner: false)
+        { available: true, engine: :openwebui, name: name, content: answer_text(response: response), sources: response[:sources] || response['sources'] }
+      end
+
+      private_class_method def self.answer_text(opts = {})
+        response = opts[:response]
+        return '' unless response.is_a?(Hash)
+
+        message = response[:assistant_message] || response.dig(:choices, -1)
+        message = message[:message] if message.is_a?(Hash) && message[:message]
+        text = message.is_a?(Hash) ? (message[:content] || message['content']) : nil
+        text.to_s
       end
 
       public_class_method def self.help
@@ -183,48 +225,6 @@ module PWN
           # Print the AUTHOR(S) string for this module.
           #{self}.authors
         "
-      end
-
-      private_class_method def self.selected(opts = {})
-        Array(opts.dig(:request, :server_tools)).map(&:to_s).reject(&:empty?)
-      end
-
-      private_class_method def self.route(opts = {})
-        name = opts[:name].to_s
-        engine = opts[:engine].to_s.downcase
-        engine = PWN::Env.dig(:ai, :active).to_s.downcase if engine.empty? && defined?(PWN::Env)
-        return :openwebui if name.match?(/ask[[:space:]]*jev/i) && openwebui_ready?
-
-        engine.empty? ? :openwebui : engine.to_sym
-      end
-
-      private_class_method def self.openwebui_ready?
-        engine = PWN::Env.dig(:ai, :openwebui) if defined?(PWN::Env)
-        return false unless engine.is_a?(Hash)
-
-        PWN::AI::OpenWebUI.send(:real_config_value?, value: engine[:base_uri]) &&
-          PWN::AI::OpenWebUI.send(:real_config_value?, value: engine[:key])
-      rescue StandardError
-        false
-      end
-
-      private_class_method def self.openwebui_call(opts = {})
-        name = opts[:name].to_s
-        listed = PWN::AI::OpenWebUI.workspace_tools
-        return { available: true, engine: :openwebui, tools: listed } if name.empty?
-
-        response = PWN::AI::OpenWebUI.chat(request: opts[:request], server_tools: [name], model: opts[:model], spinner: false)
-        { available: true, engine: :openwebui, name: name, content: answer_text(response: response), sources: response[:sources] || response['sources'] }
-      end
-
-      private_class_method def self.answer_text(opts = {})
-        response = opts[:response]
-        return '' unless response.is_a?(Hash)
-
-        message = response[:assistant_message] || response.dig(:choices, -1)
-        message = message[:message] if message.is_a?(Hash) && message[:message]
-        text = message.is_a?(Hash) ? (message[:content] || message['content']) : nil
-        text.to_s
       end
     end
   end

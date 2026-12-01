@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-470 test. Co
 
 ## Tooling (PWN)
 
-PWN::SAST SQL modules, PWN::Plugins::BurpSuite, PWN::Plugins::Fuzz; PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite
+PWN::SAST SQL modules, PWN::Scan::BurpSuite, PWN::Fuzz::Fuzz; PWN::Scan::BurpSuite
 
 ## Procedure
 

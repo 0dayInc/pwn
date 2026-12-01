@@ -20,7 +20,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-214 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::Fuzz
+PWN::Fuzz::Fuzz
 
 ## Procedure
 

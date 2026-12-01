@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-tFQDN', '--target-fqdn=FQDN', '<Required - FQDN to Target>') do |t|
     opts[:target_fqdn] = t
   end
@@ -95,12 +95,12 @@ begin
   end
 
   if proxy
-    browser_obj = PWN::Plugins::TransparentBrowser.open(
+    browser_obj = PWN::HTTP::TransparentBrowser.open(
       browser_type: browser_type,
       proxy: proxy
     )
   else
-    browser_obj = PWN::Plugins::TransparentBrowser.open(browser_type: browser_type)
+    browser_obj = PWN::HTTP::TransparentBrowser.open(browser_type: browser_type)
   end
 
   browser = browser_obj[:browser]
@@ -113,7 +113,7 @@ begin
       puts "#{@dark_red}Using Existing Spider Results: #{spider_results}#{@end_of_color}"
     else
       puts "#{@dark_red}Spidering Target FQDN: #{target_fqdn}#{@end_of_color}"
-      PWN::Plugins::Spider.crawl(
+      PWN::HTTP::Spider.crawl(
         target_fqdn: target_fqdn,
         results_path: spider_results
       )
@@ -145,5 +145,5 @@ begin
 rescue StandardError => e
   raise e
 ensure
-  browser_obj = PWN::Plugins::TransparentBrowser.close(browser_obj: browser_obj) unless browser_obj.nil?
+  browser_obj = PWN::HTTP::TransparentBrowser.close(browser_obj: browser_obj) unless browser_obj.nil?
 end

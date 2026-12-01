@@ -19,7 +19,7 @@ Do not mark CWE-8 complete because a scanner listed it. Complete means every in-
 
 ## Tooling (PWN)
 
-PWN::SAST Token/Password/PrivateKey/HTTPAuthorizationHeader, PWN::Plugins::Git
+PWN::SAST Token/Password/PrivateKey/HTTPAuthorizationHeader, PWN::SCM::Git
 
 ## Procedure
 

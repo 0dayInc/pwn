@@ -264,7 +264,7 @@ module PWN
         end
 
         public_class_method def self.shell_bash?
-          v = (PWN::Env.dig(:ai, :agent, :shell_bash) if defined?(PWN::Env))
+          v = (PWN::Config::Env.dig(:ai, :agent, :shell_bash) if defined?(PWN::Config::Env))
           v == true || v.to_s.match?(/\A(1|true|yes|on)\z/i)
         rescue StandardError
           false
@@ -572,10 +572,10 @@ module PWN
 
         public_class_method def self.timeout_prior_count(opts = {})
           return 0 unless opts.is_a?(Hash)
-          return 0 unless defined?(PWN::AI::Agent::Mistakes)
+          return 0 unless defined?(PWN::AI::Agent::Learning::Mistakes)
 
           tool = opts[:tool].to_s
-          PWN::AI::Agent::Mistakes.for_tool(tool: tool, unresolved_only: true).count do |m|
+          PWN::AI::Agent::Learning::Mistakes.for_tool(tool: tool, unresolved_only: true).count do |m|
             m[:shape].to_s == 'timeout' || m[:error].to_s.match?(/timeout/)
           end
         rescue StandardError

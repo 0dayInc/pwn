@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.name = 'pwn'
   spec.version = PWN::VERSION
   spec.authors = ['0day Inc.']
-  spec.email = ['request.pentest@0dayinc.com']
+  spec.email = ['support@0dayinc.com']
   spec.summary = 'Automated Security Testing for CI/CD Pipelines & Beyond'
   spec.description = 'https://github.com/0dayinc/pwn/README.md'
   spec.homepage = 'https://github.com/0dayinc/pwn'

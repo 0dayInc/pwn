@@ -1,4 +1,4 @@
-# `PWN::Plugins::BurpSuite` ⭐
+# `PWN::Scan::BurpSuite` ⭐
 
 The **preferred** web proxy / scanner in PWN (see
 [Burp vs ZAP](Diagrams.md#burp--vs-zap-selection)). Wraps Burp Suite
@@ -20,19 +20,19 @@ must be provisioned separately. Use `.help` for the exact installed contract.
 ## Core methods
 
 ```ruby
-burp = PWN::Plugins::BurpSuite.start(headless: true, burp_port: 8080)
+burp = PWN::Scan::BurpSuite.start(headless: true, burp_port: 8080)
 
 # drive traffic through it
-b = PWN::Plugins::TransparentBrowser.open(
+b = PWN::HTTP::TransparentBrowser.open(
       browser_type: :headless, proxy: 'http://127.0.0.1:8080')
 b[:browser].goto 'https://target'
 
 # scan
-PWN::Plugins::BurpSuite.active_scan(burp_obj: burp,
+PWN::Scan::BurpSuite.active_scan(burp_obj: burp,
                                     target_url: 'https://target')
-issues = PWN::Plugins::BurpSuite.get_scan_issues(burp_obj: burp)
+issues = PWN::Scan::BurpSuite.get_scan_issues(burp_obj: burp)
 
-PWN::Plugins::BurpSuite.stop(burp_obj: burp)
+PWN::Scan::BurpSuite.stop(burp_obj: burp)
 ```
 
 ## CLI drivers

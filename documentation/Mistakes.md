@@ -1,6 +1,6 @@
 # Mistakes - The Negative-Feedback Loop
 
-`PWN::AI::Agent::Mistakes` is the **negative** half of the pwn-ai learning
+`PWN::AI::Agent::Learning::Mistakes` is the **negative** half of the pwn-ai learning
 loop. Where [Learning](Skills-Memory-Learning.md) records *what worked* and
 [Metrics](Skills-Memory-Learning.md) records *how often* a tool worked,
 Mistakes records **specific failure patterns** with a stable fingerprint so
@@ -24,7 +24,7 @@ detector**, and it survives across sessions.
 | `tool` | component the failure was in (`shell`, `pwn_eval`, `assumption`, `assistant_answer`, a module name...) |
 | `error` | normalized error text (paths/lines/addrs/ts stripped) |
 | `count` | **cross-session** recurrence count - drives `[REPEATING]` at ≥ 3 |
-| `resolved` / `fix` | set by `mistakes_resolve` - promoted to a `PWN::Memory` `:lesson` |
+| `resolved` / `fix` | set by `mistakes_resolve` - promoted to a `PWN::AI::Memory` `:lesson` |
 | `regressed` | auto-set when a *resolved* signature recurs - reopened as `[REGRESSED]` |
 | `sessions` | last 10 session_ids that hit it |
 
@@ -61,7 +61,7 @@ Repeating shell failures with a known recipe (`command is required`, missing pat
 |---|---|
 | `mistakes_list` | count-sorted fingerprints (signature · tool · error · count · resolved · fix) |
 | `mistakes_record` | proactively fingerprint a semantic mistake YOU just made |
-| `mistakes_resolve` | attach the **fix** → promoted to `PWN::Memory` `:lesson` **and** handed straight back inline via `correction_hint` on the next recurrence. If the same sig recurs it auto-reopens as `[REGRESSED]`. |
+| `mistakes_resolve` | attach the **fix** → promoted to `PWN::AI::Memory` `:lesson` **and** handed straight back inline via `correction_hint` on the next recurrence. If the same sig recurs it auto-reopens as `[REGRESSED]`. |
 | `mistakes_reset` | wipe `~/.pwn/mistakes.json` (new engagement) |
 
 ## What the model sees every turn
@@ -74,7 +74,7 @@ KNOWN MISTAKES (do NOT repeat - call mistakes_resolve once fixed)
   ✗ [a1b2c3d4e5f6] shell ×4 [REPEATING]: nmpa: command not found
   ✗ [7f8e9d0c1b2a] pwn_eval ×2 [REGRESSED]: nomethoderror: undefined method `scan_range' - last fix (insufficient): use fast_scan_range
 KNOWN FIXES (apply these instead of repeating the mistake)
-  ✓ [c0ffee123456] shell: connection refused port N - FIX: start ZAP first via PWN::Plugins::Zaproxy.start
+  ✓ [c0ffee123456] shell: connection refused port N - FIX: start ZAP first via PWN::Scan::Zaproxy.start
 ```
 
 ...and every failed dispatch gets an **inline** postscript:

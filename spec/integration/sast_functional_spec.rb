@@ -13,7 +13,7 @@ require 'logger'
 #  tmpdir → mod.scan(dir_path:) → assert ≥1 / 0 findings AND that every
 #  finding hash carries the report contract keys.
 #
-#  NON-BLOCKING: pure grep + file I/O in tmpdir; PWN::AI::Agent::SAST
+#  NON-BLOCKING: pure grep + file I/O in tmpdir; PWN::AI::Agent::Tasks::SAST
 #  (LLM analysis) and the class-var Logger are stubbed. Fixtures avoid
 #  the .js-beautify path in TestCaseEngine so no external bin is needed.
 #
@@ -34,13 +34,13 @@ RSpec.describe 'PWN::SAST — functional hit/miss', :aggregate_failures do
   }
 
   before do
-    allow(PWN::AI::Agent::SAST).to receive(:analyze).and_return('N/A') if defined?(PWN::AI::Agent::SAST)
+    allow(PWN::AI::Agent::Tasks::SAST).to receive(:analyze).and_return('N/A') if defined?(PWN::AI::Agent::Tasks::SAST)
     PWN::SAST::TestCaseEngine.class_variable_set(:@@logger, Logger.new(File::NULL))
-    @prev_ai = PWN::Env[:ai]
-    PWN::Env[:ai] = { active: :ollama, module_reflection: false, agent: {} }
+    @prev_ai = PWN::Config::Env[:ai]
+    PWN::Config::Env[:ai] = { active: :ollama, module_reflection: false, agent: {} }
   end
 
-  after { PWN::Env[:ai] = @prev_ai }
+  after { PWN::Config::Env[:ai] = @prev_ai }
 
   fixtures.each do |const, fx|
     describe const do

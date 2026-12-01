@@ -13,7 +13,7 @@ begin
     File.write(File.join(work, 'marker'), 'started')
   end
 rescue PWN::AI::Sandbox::NotStarted => e
-  File.write('fingerprint.json', JSON.generate(PWN::RuntimeFingerprint.report))
+  File.write('fingerprint.json', JSON.generate(PWN::Runtime::Fingerprint.report))
   puts JSON.generate(outcome: 'NOT_STARTED', error: e.message, activated_gem_root: Gem.loaded_specs.fetch('pwn').full_gem_path,
                      sandbox_source: File.realpath(sandbox.method(:protect_call).source_location.fetch(0)))
 else

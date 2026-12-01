@@ -1455,8 +1455,8 @@ module PWN
       banner = "#{banner}\nUse the #help command & methods for more options.\n"
       banner = "#{banner}e.g help\n"
       banner = "#{banner}e.g PWN.help\n"
-      banner = "#{banner}e.g PWN::Plugins.help\n"
-      banner = "#{banner}e.g PWN::Plugins::TransparentBrowser.help\n"
+      banner = "#{banner}e.g PWN::RE.help\n"
+      banner = "#{banner}e.g PWN::HTTP::TransparentBrowser.help\n"
     end
 
     # Author(s):: 0day Inc. <support@0dayinc.com>

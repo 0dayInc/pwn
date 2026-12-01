@@ -28,6 +28,7 @@ module PWN
           'OPERATOR INBOX',
           'KNOWN MISTAKES',
           'KNOWN FIXES',
+          'MISSION PRIORS',
           'TOOL EFFECTIVENESS',
           'POLICY',
           'EXTROSPECTION',
@@ -196,6 +197,42 @@ module PWN
           "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
         end
 
+        private_class_method def self.first_dynamic_index(opts = {})
+          text = opts[:text].to_s
+          idxs = DYNAMIC_HEADS.filter_map do |head|
+            i = text.index(/^#{Regexp.escape(head)}\b/)
+            i
+          end
+          idxs.min
+        end
+
+        private_class_method def self.extract_skills(opts = {})
+          text = opts[:text].to_s
+          m = text.match(%r{^SKILLS[^\n]*\n(?:.*\n)*?(?=\n[A-Z][A-Z /]|\z)})
+          m ? m[0] : ''
+        rescue StandardError
+          ''
+        end
+
+        private_class_method def self.active_engine
+          return :openai unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
+
+          PWN::Config::Env.dig(:ai, :active).to_s.downcase.to_sym
+        rescue StandardError
+          :openai
+        end
+
+        private_class_method def self.agent_flag(opts = {})
+          key = opts[:key]
+          default = opts[:default]
+          return default unless defined?(PWN::Config::Env)
+
+          val = PWN::Config::Env.dig(:ai, :agent, key)
+          val.nil? ? default : val
+        rescue StandardError
+          opts[:default]
+        end
+
         public_class_method def self.help
           puts "USAGE:
             # Run enabled and return its result
@@ -241,42 +278,6 @@ module PWN
             #{self}.authors
           "
           constants.sort
-        end
-
-        private_class_method def self.first_dynamic_index(opts = {})
-          text = opts[:text].to_s
-          idxs = DYNAMIC_HEADS.filter_map do |head|
-            i = text.index(/^#{Regexp.escape(head)}\b/)
-            i
-          end
-          idxs.min
-        end
-
-        private_class_method def self.extract_skills(opts = {})
-          text = opts[:text].to_s
-          m = text.match(%r{^SKILLS[^\n]*\n(?:.*\n)*?(?=\n[A-Z][A-Z /]|\z)})
-          m ? m[0] : ''
-        rescue StandardError
-          ''
-        end
-
-        private_class_method def self.active_engine
-          return :openai unless defined?(PWN::Env) && PWN::Env.is_a?(Hash)
-
-          PWN::Env.dig(:ai, :active).to_s.downcase.to_sym
-        rescue StandardError
-          :openai
-        end
-
-        private_class_method def self.agent_flag(opts = {})
-          key = opts[:key]
-          default = opts[:default]
-          return default unless defined?(PWN::Env)
-
-          val = PWN::Env.dig(:ai, :agent, key)
-          val.nil? ? default : val
-        rescue StandardError
-          opts[:default]
         end
       end
     end

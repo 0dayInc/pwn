@@ -2,7 +2,7 @@
 
 ## Housekeeping deployment and diagnostics
 
-The packaged `etc/default_cron/session_cleanup.rb` is the shared implementation
+The packaged `lib/pwn/ai/sessions/cleanup.rb` is the shared implementation
 for `/maintenance run`, `/maintenance dry-run`, `/sessions cleanup`, and the
 managed `session_cleanup` cron job. `/maintenance status` reports physical file
 counts, bytes, configured retention, budgets, incomplete scans and safe error
@@ -70,7 +70,7 @@ the overall maintenance run marked `incomplete`/`interrupted`; raise the explici
 work budget to process it. Once admitted, backup/commit finishes even if the
 deadline expires mid-write.
 
-Producer integration uses `PWN::SessionCleanup.register_disposable(path:,
+Producer integration uses `PWN::AI::Sessions::Cleanup.register_disposable(path:,
 category:, expires_at:)` after closing a reproducible file. Producers must hold
 its permanent `<path>.lease` exclusively while writing, and readers hold it
 shared throughout use. The registry records exact SHA-256, inode and byte count.
@@ -111,7 +111,7 @@ hardlink replacement. Recovery filenames remain intact; the last copy is never
 removed. Unknown/uncommitted records are excluded. A cross-filesystem link failure
 retains the original. Prepared/committed compaction journals are resumable.
 
-`PWN::SessionCleanup.recovery_status(ledger: absolute_ledger_path)` identifies
+`PWN::AI::Sessions::Cleanup.recovery_status(ledger: absolute_ledger_path)` identifies
 supported actions. `recover(ledger:, action:, dry_run: true)` is explicit:
 - `restore`: quarantine or legacy session copies, with no overwrite of different bytes;
 - `rollback`: Learning's validated rollback or an unchanged continuation retirement;
@@ -149,7 +149,7 @@ deployment or provider run is implied.
 
 The audit covers `Dir.tmpdir`, `Tempfile`, `mktmpdir` and atomic replacement
 call sites, not a filesystem filename sweep:
-- Festival speech input now uses `SessionCleanup.temporary` in `~/.pwn/workspaces/runtime`, with
+- Festival speech input now uses `Sessions::Cleanup.temporary` in `~/.pwn/workspaces/runtime`, with
   a lifetime lease and exact registration. Concurrent calls have unique names;
   normal completion unlinks the input and a crashed consumer leaves registered bytes.
 - Ghidra/BinaryParser canonical cache publication and managed temporary inputs
@@ -251,20 +251,20 @@ PWN vCURRENT_VERSION · ruby 4.0.5 · linux x86_64 · pkg-manager: apt
 AI engine                  ok   anthropic (key set)
 
 Ruby extensions
-  pg             MISSING  (needs: postgresql-server-dev-all)  → PWN::Plugins::DAOPostgres
-  pcaprub        ok                                            → PWN::Plugins::Packet, extro_packet
-  nokogiri       ok                                            → PWN::Plugins::TransparentBrowser, PWN::WWW
+  pg             MISSING  (needs: postgresql-server-dev-all)  → PWN::DB::DAOPostgres
+  pcaprub        ok                                            → PWN::Net::Packet, extro_packet
+  nokogiri       ok                                            → PWN::HTTP::TransparentBrowser, PWN::WWW
   ...
 
 External toolchain                              used by
-  nmap           ok    /usr/bin/nmap            PWN::Plugins::NmapIt
-  gqrx           MISSING                        PWN::SDR, extro_rf_tune
+  nmap           ok    /usr/bin/nmap            PWN::Scan::NmapIt
+  gqrx           MISSING                        PWN::Hardware::SDR, extro_rf_tune
   ...
 
 ~/.pwn state files                              owner
-  pwn.yaml       ok                             PWN::Config
-  memory.json    ok                             PWN::Memory
-  skills/        drift  1 legacy flat file(s)   PWN::Config     → run --migrate --fix
+  pwn.yaml       ok                             PWN::Config::Mgmt
+  memory.json    ok                             PWN::AI::Memory
+  skills/        drift  1 legacy flat file(s)   PWN::Config::Mgmt     → run --migrate --fix
   ...
 
 cron worker                 ok   internal worker pid=...
@@ -274,6 +274,15 @@ cron worker                 ok   internal worker pid=...
 Run `pwn setup --deps` to install missing OS headers/tools, or
     `pwn setup --profile <name>` for a subset. See `pwn setup --list-profiles`.
 ```
+
+The `AI engine` row describes **the active engine's local configuration**. For
+Gemini and Open WebUI, `OAuth credential configured for the model catalog only;
+not validated` refers to `get_models` and `get_model`, not chat. A keyless
+self-hosted Ollama server can report `ok`; direct access to `https://ollama.com`
+without `ai.providers.ollama.key` reports `MISSING`. A request to enroll is not a grant.
+The doctor does not sign in or check model permissions or billing. Run the
+[model catalog check](AI-Integration.md#test-model-catalog-access) for the
+provider you configured to test actual catalog access.
 
 ### Install dependencies
 
@@ -289,7 +298,7 @@ pwn setup --list-profiles
 
 1. Resolve the profile → set of native gems + external binaries.
 2. Map those to OS packages for **this** distro and version
-   (`PWN::Plugins::DetectOS.distro` / `.version`, e.g. Kali `2026.3` vs Ubuntu
+   (`PWN::Runtime::DetectOS.distro` / `.version`, e.g. Kali `2026.3` vs Ubuntu
    `24.04`) via `PWN::Setup.packages_for`. Family fallbacks still live in
    `PWN::Setup::NATIVE_GEMS` / `::TOOLCHAIN`. Tools with no OS package on this
    distro (Frida, one_gadget, ROPgadget, checksec, ropper, kube-hunter, or
@@ -307,13 +316,13 @@ pwn setup --list-profiles
 | Profile | Unlocks |
 |---|---|
 | `core` | `~/.pwn` bootstrap · vault · REPL - always applied |
-| `ai` | verify at least one AI engine key/oauth in `~/.pwn/pwn.yaml` |
+| `ai` | Report the active AI engine's credential configuration or keyless local access; no provider sign-in. |
 | `web` | `TransparentBrowser` · `BurpSuite` · `Zaproxy` · `extro_verify` · `extro_watch` · `sqlmap` · `tor` |
 | `net` | `NmapIt` · `Packet` · `extro_packet` · `extro_osint` · `tshark`/`tcpdump` |
 | `db` | `DAOPostgres` · `DAOSQLite3` · `DAOMongo` |
-| `sdr` | `PWN::SDR` · GQRX · `PWN::FFI` DSP backends · `extro_rf_tune` · rtl-sdr / hackrf / SoapySDR |
+| `sdr` | `PWN::Hardware::SDR` · GQRX · `PWN::FFI` DSP backends · `extro_rf_tune` · rtl-sdr / hackrf / SoapySDR |
 | `vision` | `OCR` · `ScannableCodes` · `Reports` · `extro_vision` · tesseract / zbar / graphviz |
-| `voice` | `PWN::Plugins::Voice` · `extro_voice` · espeak-ng / sox |
+| `voice` | `PWN::Comms::Voice` · `extro_voice` · espeak-ng / sox |
 | `exploit` | `Metasploit` · `sqlmap` |
 | `hardware` | `Serial` · `BusPirate` · `Android` · `BareSIP` · `YubiKey` (HIDAPI/PC/SC, no `ykman`) · `extro_serial` · `extro_telecomm` |
 | `re` | `Radare2` · `GDB` · `ExploitDev` · `Frida` · Android RE (`apktool`/`jadx`) · `pwndbg` · `ropper` · `rizin` |
@@ -339,12 +348,12 @@ pwn setup [--check] [--deps] [--profile NAME] [--list-profiles]
 
 ---
 
-## Upgrading - `~/.pwn` state migration (`PWN::Migrate`)
+## Upgrading - `~/.pwn` state migration (`PWN::Config::Migrate`)
 
 PWN persists a growing set of files under `~/.pwn` (encrypted config,
 memory, learning, metrics, mistakes, extrospection, cron, agents, skills,
 sessions, swarm, curriculum, finetune, ...). Each file is owned by a different
-module and each release can add keys or change shape. `PWN::Migrate` closes
+module and each release can add keys or change shape. `PWN::Config::Migrate` closes
 that gap so `gem update pwn` never leaves you with a `KeyError` or a silent
 empty-fallback.
 
@@ -359,10 +368,10 @@ What `--migrate` does:
 
 1. **Stamp** `~/.pwn/.schema` with `{ schema:, pwn_version:, at: }`. Any
    release that changes the on-disk shape of a `~/.pwn` file bumps
-   `PWN::Migrate::SCHEMA_VERSION` and appends an idempotent lambda to
-   `PWN::Migrate::MIGRATIONS`.
+   `PWN::Config::Migrate::SCHEMA_VERSION` and appends an idempotent lambda to
+   `PWN::Config::Migrate::MIGRATIONS`.
 2. **Verify** every state file against its owning module's *own* loader
-   (`PWN::Migrate::STATE_FILES` - no re-implemented parsers). If the raw
+   (`PWN::Config::Migrate::STATE_FILES` - no re-implemented parsers). If the raw
    file has bytes but the owner returned its empty-fallback, the file is
    flagged incompatible.
 3. **Autofix** (with `--fix`): one shared recovery generation under
@@ -371,17 +380,26 @@ What `--migrate` does:
    `~/.pwn/quarantine/`, re-seed missing dirs, strip unparsable JSONL lines,
    convert legacy flat skills to the [agentskills.io](https://agentskills.io)
    directory layout) → **deep-merge** any keys the current
-   `PWN::Config.env_template` added into your encrypted `~/.pwn/pwn.yaml`
+   `PWN::Config::Mgmt.env_template` added into your encrypted `~/.pwn/pwn.yaml`
    **without overwriting your values** (re-encrypted with the same key/IV).
    Schema 5 adds `ai.agent.skill_review` (`recommend` when the key is absent).
 
 Everything is idempotent and dry-run capable. The plain `pwn` launcher also
 prints a one-line drift warning on startup whenever `~/.pwn/.schema`
-predates the running gem (`PWN::Migrate.needed?`).
+predates the running gem (`PWN::Config::Migrate.needed?`).
 
-Schema `v1` also seeds `PWN::Cron.install_defaults` - the nightly
-`curriculum_practice` and weekly `curriculum_train` self-improvement jobs
-(see [Reinforcement Learning](Reinforcement-Learning.md)). `pwn setup`
+Schema `v1` also seeds `PWN::AI::Cron.install_defaults`. Today that is the one
+`session_cleanup` housekeeping coordinator; the nightly `curriculum_practice`,
+`curriculum_offline_judge` and weekly `curriculum_train` templates are explicit
+opt-ins (see [Cron](Cron.md) and [Reinforcement Learning](Reinforcement-Learning.md)).
+The current schema is 24: steps 16-18 rewrite relocated constants in stored cron
+payloads, 19 nests provider credentials under `ai.providers.<engine>`, 20-22 move
+the remaining vault keys onto module paths (`plugins.*` → `runtime.repl.mesh`,
+`bounty.hackerone`, `scm.github`, `recon.*`, `triage.jiradatacenter`,
+`cloud.gcp.googleworkspace`; `ai.tui` → `runtime.repl.aiconsole`), 23 adds the
+`runtime.repl.{mesh,asm}.theme` defaults and 24 folds stray nested `ai` keys and
+adds the mesh `local` / `peer` colors. `pwn setup --migrate --fix` applies them
+without overwriting operator values. `pwn setup`
 also starts or reuses the single portable background cron worker. Setup,
 migration and startup seeding never install, enable, repair or remove OS
 scheduler units. Defaults live only in `~/.pwn/cron/jobs.yml`; the worker
@@ -392,7 +410,7 @@ is on.
 
 Schema `v8` seeds the enabled `session_cleanup` hygiene job, daily at 03:45
 in the scheduler's local timezone. First launch also seeds it through
-`PWN::Cron.install_defaults`. The bundled `etc/default_cron/session_cleanup.rb`
+`PWN::AI::Cron.install_defaults`. The bundled `lib/pwn/ai/sessions/cleanup.rb`
 is installed to `~/.pwn/cron/session_cleanup.rb`; managed copies refresh on
 subsequent launches/migrations, while unmarked custom helpers are preserved.
 An existing job named `session_cleanup` keeps its ID, schedule, enabled state,
@@ -401,7 +419,7 @@ operator-approved removal; they are never refreshed or re-enabled by setup.
 New jobs defer cleanup until their first scheduled time, rather than deleting
 during initial catch-up.
 
-Fresh installs now seed only this job, with `SessionCleanup.coordinate`: shared
+Fresh installs now seed only this job, with `Sessions::Cleanup.coordinate`: shared
 evidence-first maintenance, memory consolidation, then separate learning,
 mistakes and policy retention phases. Existing split maintenance schedules are
 preserved until explicitly consolidated after a safe matched-code deployment.
@@ -416,7 +434,7 @@ PWN's built-in cron worker or a manual command. Older split names
 (`learning_consolidate_nightly`, `pwn_stores_lean_nightly`) are not seeded and
 are not removed automatically. Native job
 installers explicitly skip them with `housekeeping_internal_only`; this also
-covers renamed payloads that invoke `SessionCleanup` or `session_cleanup.rb`.
+covers renamed payloads that invoke `Sessions::Cleanup` or `session_cleanup.rb`.
 Generic scheduler APIs remain available for unrelated custom jobs. Native
 worker launchers mark their execution context and exclude housekeeping;
 legacy PWN systemd cgroups are also excluded. An inherited terminal
@@ -644,7 +662,7 @@ The first `pwn` launch creates `~/.pwn/` and an **encrypted**
 - `att&ck`
 - `humanizer`
 
-Source lives in the gem at `etc/default_skills/`. `PWN::Config.install_default_skills`
+Source lives in the gem at `etc/default_skills/`. `PWN::Config::Mgmt.install_default_skills`
 walks every `SKILL.md` recursively (idempotent SOP copies; never overwrites an
 edited SOP `SKILL.md`). Generated module skills under `etc/default_skills/pwn/`
 (one per `PWN::` module, plus `references/` when the source has CWE/NIST/URLs) are
@@ -671,14 +689,16 @@ generated files and can recreate the conflict. The one-time command saves all
 edits under that skill subtree, including any hand-edited skills; recover those
 selectively after reviewing them. Other local changes are not stashed.
 
-`pwn setup --migrate` and `pwn-ai` start copy that tree to `~/.pwn/skills/pwn`. Add at least one
-LLM engine key with the `pwn-vault` REPL command to enable `pwn-ai` - see
-[Configuration](Configuration.md). `pwn setup` will report the AI-engine
-row as `MISSING` until a key is set.
+`pwn setup --migrate` and `pwn-ai` start copy that tree to `~/.pwn/skills/pwn`.
+Choose `ai.active` and configure that provider through the `pwn-vault` REPL
+command. A migration supplies missing settings; it does not grant access or
+convert old tokens into a new credential type. See [Configuration](Configuration.md)
+for the provider keys and [AI Integration](AI-Integration.md#test-model-catalog-access)
+for a check that does not send a prompt.
 
 ---
 
-## Programmatic API - `PWN::Setup` / `PWN::Migrate`
+## Programmatic API - `PWN::Setup` / `PWN::Config::Migrate`
 
 Everything above is a thin CLI over two autoloaded modules:
 
@@ -686,7 +706,7 @@ Everything above is a thin CLI over two autoloaded modules:
 PWN::Setup.check                          # → { ok:, native_gems_missing:, toolchain_missing:, state:, pkg_manager:, os:, arch:, native_libraries_missing: }
 PWN::Setup.deps(profile: :web, yes: true) # install, then re-check
 PWN::Setup.list_profiles
-PWN::Setup.migrate(fix: true)             # thin wrapper → PWN::Migrate.run
+PWN::Setup.migrate(fix: true)             # thin wrapper → PWN::Config::Migrate.run
 PWN::Setup.pkg_manager                    # → { key: :apt, install: 'sudo apt-get install -y', sudo: true }
 
 # The data tables - single source of truth, versioned with the gem:
@@ -694,21 +714,21 @@ PWN::Setup::NATIVE_GEMS   # native ext  → { apt:, dnf:, pacman:, brew:, port:,
 PWN::Setup::TOOLCHAIN     # external bin → { apt:, dnf:, pacman:, brew:, port:, plugins: }
 PWN::Setup::PROFILES      # profile      → { desc:, gems:, bins: }
 
-# ~/.pwn state doctor / auto-migrator (lib/pwn/migrate.rb)
-PWN::Migrate.needed?                      # cheap: schema stamp < SCHEMA_VERSION ?
-PWN::Migrate.status                       # per-file compatibility rows (never writes)
-PWN::Migrate.check                        # human report + { compatible:[], incompatible:[], missing:[] }
-PWN::Migrate.run(fix: true, dry_run:false)# backup → ordered migrations → per-file repair → vault backfill
-PWN::Migrate.vault_drift                  # keys env_template has that your pwn.yaml is missing
-PWN::Migrate.backfill_vault               # deep-merge those keys under your values, re-encrypt
-PWN::Migrate::STATE_FILES                 # declarative registry of every ~/.pwn artifact
-PWN::Migrate::SCHEMA_VERSION              # bump when a state file changes shape
+# ~/.pwn state doctor / auto-migrator (lib/pwn/config/migrate.rb)
+PWN::Config::Migrate.needed?                      # cheap: schema stamp < SCHEMA_VERSION ?
+PWN::Config::Migrate.status                       # per-file compatibility rows (never writes)
+PWN::Config::Migrate.check                        # human report + { compatible:[], incompatible:[], missing:[] }
+PWN::Config::Migrate.run(fix: true, dry_run:false)# backup → ordered migrations → per-file repair → vault backfill
+PWN::Config::Migrate.vault_drift                  # keys env_template has that your pwn.yaml is missing
+PWN::Config::Migrate.backfill_vault               # deep-merge those keys under your values, re-encrypt
+PWN::Config::Migrate::STATE_FILES                 # declarative registry of every ~/.pwn artifact
+PWN::Config::Migrate::SCHEMA_VERSION              # bump when a state file changes shape
 ```
 
 Adding a new native dependency or wrapped binary? Add **one row** to the
 appropriate constant in `lib/pwn/setup.rb`. Adding a new persisted state
-file under `~/.pwn`? Add **one entry** to `PWN::Migrate::STATE_FILES` in
-`lib/pwn/migrate.rb` - every install path (gem, git, Docker, Packer,
+file under `~/.pwn`? Add **one entry** to `PWN::Config::Migrate::STATE_FILES` in
+`lib/pwn/config/migrate.rb` - every install path (gem, git, Docker, Packer,
 Vagrant, CI) picks it up automatically.
 
 ---
@@ -717,9 +737,9 @@ Vagrant, CI) picks it up automatically.
 
 ```ruby
 pwn[CURRENT_VERSION]:001 >>> PWN::Setup.check[:ok]          # => true
-pwn[CURRENT_VERSION]:002 >>> PWN::Migrate.needed?           # => false
-pwn[CURRENT_VERSION]:003 >>> PWN::Plugins.constants.count   # => 108
-pwn[CURRENT_VERSION]:004 >>> PWN::SAST.constants.count      # => 48
+pwn[CURRENT_VERSION]:002 >>> PWN::Config::Migrate.needed?           # => false
+pwn[CURRENT_VERSION]:003 >>> PWN::RE.constants.sort      # reverse-engineering modules
+pwn[CURRENT_VERSION]:004 >>> PWN::SAST.constants.count      # => 49
 pwn[CURRENT_VERSION]:005 >>> pwn-ai                         # launches agent TUI
 ```
 

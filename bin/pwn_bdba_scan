@@ -4,8 +4,8 @@
 require 'cgi'
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-cCONFIG', '--config=CONFG', '<Required - Black Duck Binary Analysis YAML config>') do |g|
     opts[:config] = g
   end
@@ -83,7 +83,7 @@ begin
 
   unless report_only
     puts "Uploading/Scanning: #{target_file}"
-    PWN::Plugins::BlackDuckBinaryAnalysis.upload_file(
+    PWN::SBOM::BlackDuckBinaryAnalysis.upload_file(
       token: token,
       file: target_file,
       group_id: parent_group_id,
@@ -95,7 +95,7 @@ begin
   scan_progress_resp = {}
   scan_progress_busy_duration = 0
   loop do
-    scan_progress_resp = PWN::Plugins::BlackDuckBinaryAnalysis.get_apps_by_group(
+    scan_progress_resp = PWN::SBOM::BlackDuckBinaryAnalysis.get_apps_by_group(
       token: token,
       group_id: parent_group_id
     )
@@ -111,7 +111,7 @@ begin
       puts "Scan Queued for More than #{queue_timeout} Seconds."
       scan_progress_resp[:products].select { |p| p[:status] == 'B' }.each do |p|
         puts "Abort Queued Scan: #{p[:name]}"
-        PWN::Plugins::BlackDuckBinaryAnalysis.abort_product_scan(
+        PWN::SBOM::BlackDuckBinaryAnalysis.abort_product_scan(
           token: token,
           product_id: p[:product_id]
         )
@@ -152,7 +152,7 @@ begin
       sleep 1
     end
 
-    scan_progress_resp = PWN::Plugins::BlackDuckBinaryAnalysis.get_apps_by_group(
+    scan_progress_resp = PWN::SBOM::BlackDuckBinaryAnalysis.get_apps_by_group(
       token: token,
       group_id: parent_group_id
     )
@@ -161,7 +161,7 @@ begin
 
   product_id = find_product[:product_id]
 
-  scan_report_resp = PWN::Plugins::BlackDuckBinaryAnalysis.generate_product_report(
+  scan_report_resp = PWN::SBOM::BlackDuckBinaryAnalysis.generate_product_report(
     token: token,
     product_id: product_id,
     type: report_type,

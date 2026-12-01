@@ -62,7 +62,7 @@ describe 'PWN::AI::Agent::Tools shell' do
 
   it 'on timeout keeps the same command and increments timeout' do
     tmp = Dir.mktmpdir
-    stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
+    stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
     r = handler.call(command: 'sleep 3', timeout: 1)
     expect(r[:error].to_s).to match(/timeout after 1s/)
     expect(r[:hint].to_s).to match(/timeout \+= 180|next_timeout|same .*payload/i)

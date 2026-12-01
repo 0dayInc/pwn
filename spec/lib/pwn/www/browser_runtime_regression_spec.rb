@@ -15,8 +15,8 @@ RSpec.describe 'WWW browser runtime regressions' do
     allow(button).to receive(:wait_until).and_return(button)
     allow(element).to receive(:wait_until).and_return(element)
     allow(browser).to receive_messages(goto: nil, text_field: field, button: button, input: button, span: element, div: element, li: element, link: element, img: element, i: element)
-    allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(handle)
-    allow(PWN::Plugins::TransparentBrowser).to receive(:close).and_return(nil)
+    allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(handle)
+    allow(PWN::HTTP::TransparentBrowser).to receive(:close).and_return(nil)
   end
 
   destinations = {
@@ -32,21 +32,21 @@ RSpec.describe 'WWW browser runtime regressions' do
     it "opens #{name} through the browser transport and returns its handle" do
       allow(browser).to receive(:html).and_return('<pre>192.0.2.1</pre>')
       options = { browser_type: :firefox, proxy: 'http://fixture.invalid:8080' }
-      expect(PWN::Plugins::TransparentBrowser).to receive(:open).with(options).and_return(handle)
+      expect(PWN::HTTP::TransparentBrowser).to receive(:open).with(options).and_return(handle)
       expect(browser).to receive(:goto).with(destination)
-      expect(PWN::WWW.const_get(name).open(options)).to equal(handle)
+      expect(PWNBrowserWrappers.fetch(name).open(options)).to equal(handle)
     end
 
     it "closes the newly opened #{name} transport when initial navigation fails" do
       error = IOError.new('fixture navigation failure')
       allow(browser).to receive(:goto).and_raise(error)
-      expect(PWN::Plugins::TransparentBrowser).to receive(:close).with(browser_obj: handle)
-      expect { PWN::WWW.const_get(name).open(browser_type: :firefox) }.to(raise_error { |actual| expect(actual).to equal(error) })
+      expect(PWN::HTTP::TransparentBrowser).to receive(:close).with(browser_obj: handle)
+      expect { PWNBrowserWrappers.fetch(name).open(browser_type: :firefox) }.to(raise_error { |actual| expect(actual).to equal(error) })
     end
 
     it "closes #{name} through the browser transport" do
-      expect(PWN::Plugins::TransparentBrowser).to receive(:close).with(browser_obj: handle).and_return(nil)
-      expect(PWN::WWW.const_get(name).close(browser_obj: handle)).to be_nil
+      expect(PWN::HTTP::TransparentBrowser).to receive(:close).with(browser_obj: handle).and_return(nil)
+      expect(PWNBrowserWrappers.fetch(name).close(browser_obj: handle)).to be_nil
     end
   end
 
@@ -64,7 +64,7 @@ RSpec.describe 'WWW browser runtime regressions' do
       allow(password_field).to receive(:wait_until).and_return(password_field)
       expect(browser).to receive(:text_field).with(selector).and_return(password_field)
       expect(password_field).to receive(:set).with(password)
-      expect(PWN::WWW.const_get(name).login(browser_obj: handle, username: 'fixture@example.invalid', password: password)).to equal(handle)
+      expect(PWNBrowserWrappers.fetch(name).public_send(PWNBrowserWrappers.method_for(name, :login), browser_obj: handle, username: 'fixture@example.invalid', password: password)).to equal(handle)
     end
   end
 
@@ -73,7 +73,7 @@ RSpec.describe 'WWW browser runtime regressions' do
       allow(browser).to receive(:url).and_return('https://duckduckgo.com/')
       expect(field).to receive(:set).with('fixture query')
       expect(button).to receive(:click!)
-      expect(PWN::WWW.const_get(name).search(browser_obj: handle, q: 'fixture query')).to equal(handle)
+      expect(PWNBrowserWrappers.fetch(name).search(browser_obj: handle, q: 'fixture query')).to equal(handle)
     end
   end
 
@@ -90,11 +90,11 @@ RSpec.describe 'WWW browser runtime regressions' do
   it 'submits Wayback search using a supported Watir element action' do
     expect(field).to receive(:set).with('fixture query').and_return(nil)
     expect(field).to receive(:send_keys).with(:enter)
-    expect(PWN::WWW::WaybackMachine.search(browser_obj: handle, q: 'fixture query')).to equal(handle)
+    expect(PWN::Recon::WaybackMachine.search(browser_obj: handle, q: 'fixture query')).to equal(handle)
   end
 
   it 'accepts the documented browser options for Torch onion navigation' do
     expect(browser).to receive(:goto).with('http://xmh57jrzrnw6insl.onion')
-    expect(PWN::WWW::Torch.onion(browser_obj: handle)).to equal(handle)
+    expect(PWN::Recon::Torch.onion(browser_obj: handle)).to equal(handle)
   end
 end

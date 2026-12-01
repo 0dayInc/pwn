@@ -13,7 +13,7 @@ describe PWN::AI::Agent::Submission do
   it 'writes only fixed metadata in private files and rejects content in correlation fields' do
     expect { described_class.open!(claimed: 'private candidate') }.to raise_error(ArgumentError)
     id = described_class.open!(claimed: true)
-    root = File.join(PWN::Sessions.sessions_dir, 'support', 'submissions')
+    root = File.join(PWN::AI::Sessions.sessions_dir, 'support', 'submissions')
     path = File.join(root, id)
     expect(File.stat(root).mode & 0o777).to eq(0o700)
     expect(File.stat(path).mode & 0o777).to eq(0o600)
@@ -60,7 +60,7 @@ describe PWN::AI::Agent::Submission do
 
   it 'treats a nonprivate or invalid record as unreadable instead of publishing its contents' do
     id = described_class.open!(claimed: true)
-    root = File.join(PWN::Sessions.sessions_dir, 'support', 'submissions')
+    root = File.join(PWN::AI::Sessions.sessions_dir, 'support', 'submissions')
     path = File.join(root, id)
     data = JSON.parse(File.read(path)).merge('private' => 'not a receipt field')
     File.write(path, JSON.generate(data))
@@ -71,7 +71,7 @@ describe PWN::AI::Agent::Submission do
   end
 
   it 'does not scan submissions for prompt context or let a reporting failure break existing learning statistics' do
-    learning = PWN::AI::Agent::Learning
+    learning = PWN::AI::Agent::Learning::Learning
     learning.note_outcome(task: 'test note', success: true, score: 0.9)
     allow(described_class).to receive(:stats).and_raise(Errno::EACCES)
     expect(learning.to_context).to include('RECENT OUTCOMES')

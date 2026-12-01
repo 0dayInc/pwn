@@ -7,8 +7,8 @@ RSpec.describe 'PWN::Engagement storage boundaries' do
 
   before do
     allow(Dir).to receive(:home).and_return(@tmp)
-    stub_const('PWN::AI::Agent::Engagement::ROOT', File.join(@tmp, 'engagements'))
-    stub_const('PWN::AI::Agent::Engagement::ACTIVE_FILE', File.join(@tmp, 'engagements', 'active'))
+    stub_const('PWN::Engagement::ROOT', File.join(@tmp, 'engagements'))
+    stub_const('PWN::Engagement::ACTIVE_FILE', File.join(@tmp, 'engagements', 'active'))
   end
 
   it 'rejects traversal names before reading or writing host and scan state' do

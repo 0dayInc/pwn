@@ -10,7 +10,7 @@ describe PWN::AI do
 
   it 'exposes the runtime sandbox separately from the plugin sandbox' do
     expect(PWN::AI::Sandbox.workspace).to eq(File.join(Dir.home, '.pwn', 'workspaces', 'runtime'))
-    expect(PWN::AI::Sandbox).not_to equal(PWN::Plugins::Sandbox)
+    expect(PWN::AI::Sandbox).not_to equal(PWN::Isolate::Cleanroom)
   end
 
   it 'does not expose plan-usage helpers' do

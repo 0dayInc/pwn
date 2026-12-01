@@ -69,35 +69,6 @@ module PWN
           "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
         end
 
-        public_class_method def self.help
-          puts "USAGE:
-            # List host binaries this module expects to be installed.
-            #{self}.required_bins
-
-            # Classify a tool call into a PWN-AI-005 side-effect tier.
-            #{self}.tier(
-              name: 'required - registry tool name',
-              args: 'optional - Hash of tool arguments'
-            )
-
-            # Return an ACK pause hash, or nil when the call may proceed.
-            #{self}.gate(
-              name: 'required - registry tool name',
-              args: 'optional - Hash of tool arguments',
-              engagement_id: 'optional - engagement id used to cache the ACK',
-              operator_ack: 'optional - true records a one-time ACK for this engagement',
-              scope_path: 'optional - scope.yaml path; defaults to ~/.pwn/scope.yaml',
-              unattended: 'optional - true denies exploit and destructive when confirmation is absent',
-              ack_scope: 'optional - true scopes the ACK to tool, host, and arguments',
-              ack_ttl: 'optional - seconds before a scoped ACK expires'
-            )
-
-            # Print the AUTHOR(S) string for this module.
-            #{self}.authors
-          "
-          constants.sort
-        end
-
         private_class_method def self.scoped_ack(opts = {})
           host = (opts[:args][:host] || opts[:args]['host'] || opts[:host]).to_s
           digest = Digest::SHA256.hexdigest("#{opts[:name]}:#{host}:#{JSON.generate(opts[:args])}")
@@ -189,6 +160,35 @@ module PWN
           tier = opts[:tier]
           args = JSON.generate(opts[:args] || {})
           "+ tool: #{name}\n+ tier: #{tier}\n+ args: #{args}"
+        end
+
+        public_class_method def self.help
+          puts "USAGE:
+            # List host binaries this module expects to be installed.
+            #{self}.required_bins
+
+            # Classify a tool call into a PWN-AI-005 side-effect tier.
+            #{self}.tier(
+              name: 'required - registry tool name',
+              args: 'optional - Hash of tool arguments'
+            )
+
+            # Return an ACK pause hash, or nil when the call may proceed.
+            #{self}.gate(
+              name: 'required - registry tool name',
+              args: 'optional - Hash of tool arguments',
+              engagement_id: 'optional - engagement id used to cache the ACK',
+              operator_ack: 'optional - true records a one-time ACK for this engagement',
+              scope_path: 'optional - scope.yaml path; defaults to ~/.pwn/scope.yaml',
+              unattended: 'optional - true denies exploit and destructive when confirmation is absent',
+              ack_scope: 'optional - true scopes the ACK to tool, host, and arguments',
+              ack_ttl: 'optional - seconds before a scoped ACK expires'
+            )
+
+            # Print the AUTHOR(S) string for this module.
+            #{self}.authors
+          "
+          constants.sort
         end
       end
     end

@@ -17,7 +17,7 @@ module PWN
         (?:\A|/)[^/]+\.(?:test|spec)\.[^/]+\z
       }ix
 
-      @@logger = PWN::Plugins::PWNLogger.create
+      @@logger = PWN::Log::PWNLogger.create
 
       # Supported Method Parameters::
       # PWN::SAST::TestCaseEngine.execute(
@@ -75,10 +75,10 @@ module PWN
         git_repo_root_uri = opts[:git_repo_root_uri].to_s.scrub
 
         result_arr = []
-        ai_module_reflection = PWN::Env.dig(:ai, :module_reflection)
+        ai_module_reflection = PWN::Config::Env.dig(:ai, :module_reflection)
         logger_results = "AI Module Reflection => #{ai_module_reflection} => "
 
-        PWN::Plugins::FileFu.recurse_in_dir(
+        PWN::Runtime::FileFu.recurse_in_dir(
           dir_path: dir_path,
           include_extensions: include_extensions,
           exclude_extensions: exclude_extensions
@@ -156,7 +156,7 @@ module PWN
                 if Dir.exist?('.git')
                   repo_root = '.'
 
-                  author = PWN::Plugins::Git.get_author(
+                  author = PWN::SCM::Git.get_author(
                     repo_root: repo_root,
                     from_line: line_no,
                     to_line: line_no,
@@ -172,7 +172,7 @@ module PWN
                   source_code_snippet: contents
                 }.to_json
 
-                ai_analysis = (PWN::AI::Agent::SAST.analyze(request: request) if ai_module_reflection)
+                ai_analysis = (PWN::AI::Agent::Tasks::SAST.analyze(request: request) if ai_module_reflection)
                 ai_analysis ||= 'N/A'
 
                 hash_line[:line_no_and_contents] = line_no_and_contents_arr.push(

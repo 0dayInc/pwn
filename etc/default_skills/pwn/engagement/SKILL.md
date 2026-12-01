@@ -36,16 +36,19 @@ PWN::Engagement.open(opts)
 - `open`
 - `close`
 - `status`
-- `in_scope`
+- `in_scope?`
 - `warn_unless_in_scope`
 - `record_host`
 - `hosts`
 - `merge_scan`
 - `record_scan`
 - `scans`
+- `current_name`
+- `validate_name`
+- `deny_if_out_of_scope`
+- `load_roe`
 - `authors`
 - `help`
-- `in_scope?`
 
 ## Source
 

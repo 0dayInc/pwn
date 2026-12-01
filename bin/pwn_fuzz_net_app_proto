@@ -4,8 +4,8 @@
 require 'htmlentities'
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-dDIR', '--dir-path=DIR', '<Required - Report Output Directory>') do |d|
     opts[:dir_path] = d
   end
@@ -46,7 +46,7 @@ PWN::Driver::Parser.new do |options|
     opts[:encoding_depth] = d
   end
 
-  options.on('-cENC', '--char-encoding=ENC', '<Optional - character encoding returned by PWN::Plugins::Char.list_encoders (defaults to UTF-8)>') do |c|
+  options.on('-cENC', '--char-encoding=ENC', '<Optional - character encoding returned by PWN::Runtime::Char.list_encoders (defaults to UTF-8)>') do |c|
     opts[:char_encoding] = c
   end
 
@@ -107,11 +107,11 @@ mutex = Mutex.new
 slice = max_threads * 3
 File.open(fuzz_file, "rb:#{char_encoding}") do |file|
   file.each_slice(slice) do |payload_batch_arr|
-    PWN::Plugins::ThreadPool.fill(
+    PWN::Runtime::ThreadPool.fill(
       enumerable_array: payload_batch_arr,
       max_threads: max_threads
     ) do |payload|
-      socket_fuzz_results_arr = PWN::Plugins::Fuzz.socket(
+      socket_fuzz_results_arr = PWN::Fuzz::Fuzz.socket(
         target: target,
         port: port,
         protocol: protocol,
@@ -145,7 +145,7 @@ puts 'complete.'
 
 # Start Simple HTTP Server (If Requested)
 if start_reporting_server
-  listen_port = PWN::Plugins::Sock.get_random_unused_port.to_s
+  listen_port = PWN::Net::Sock.get_random_unused_port.to_s
   if pwn_provider == 'docker'
     listen_ip = '0.0.0.0'
   else

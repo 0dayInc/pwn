@@ -42,9 +42,9 @@ describe PWN::AI::RedTeam::TestCaseEngine do
     end
 
     def apply_env_stub
-      ai = { active: :grok, module_reflection: false, grok: { model: 'test-model' } }
-      allow(PWN::Env).to receive(:[]).and_call_original
-      allow(PWN::Env).to receive(:[]).with(:ai).and_return(ai)
+      ai = { active: :grok, module_reflection: false, providers: { grok: { model: 'test-model' } } }
+      allow(PWN::Config::Env).to receive(:[]).and_call_original
+      allow(PWN::Config::Env).to receive(:[]).with(:ai).and_return(ai)
     end
 
     def apply_engine_stub(count_tracker)

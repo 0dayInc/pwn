@@ -4,8 +4,8 @@
 require 'aws-sdk'
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-rREGION', '--region=REGION', "<Optional - AWS STS Region (Defaults to 'us-west-1')>") do |sts_region|
     opts[:sts_region] = sts_region
   end
@@ -48,7 +48,7 @@ sts_expiration = if opts[:sts_expiration].nil?
                    opts[:sts_expiration].to_i
                  end
 
-credentials = PWN::AWS::STS.get_temp_credentials(
+credentials = PWN::Cloud::AWS::STS.get_temp_credentials(
   region: sts_region,
   role_arn: sts_role_arn,
   role_session_name: sts_role_name,

@@ -63,7 +63,7 @@ describe 'PWN::AI::Agent::Tools ruby_eval' do
 
   it 'enforces a timeout on pwn_eval and reports timeout after Ns' do
     tmp = Dir.mktmpdir
-    stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
+    stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
     entry = PWN::AI::Agent::Registry.lookup(name: 'pwn_eval')
     schema = entry.schema
     expect(schema.dig(:parameters, :properties, :timeout)).not_to be_nil

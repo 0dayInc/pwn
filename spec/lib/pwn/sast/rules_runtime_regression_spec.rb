@@ -13,8 +13,8 @@ RSpec.describe 'SAST rule runtime regressions' do
   end
 
   before do
-    stub_const('PWN::Env', { ai: { module_reflection: false } })
-    allow(PWN::AI::Agent::SAST).to receive(:analyze).and_return(nil)
+    stub_const('PWN::Config::Env', { ai: { module_reflection: false } })
+    allow(PWN::AI::Agent::Tasks::SAST).to receive(:analyze).and_return(nil)
   end
 
   fixtures = {

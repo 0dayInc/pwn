@@ -40,7 +40,7 @@ module PWN
 
         driver_src_uri = 'https://github.com/0dayinc/pwn/blob/master/bin/pwn_ai_red_team'
 
-        html_report = %(#{PWN::Reports::HTMLHeader.generate(column_names: column_names, driver_src_uri: driver_src_uri)}
+        html_report = %(#{PWN::Reports::Format::HTMLHeader.generate(column_names: column_names, driver_src_uri: driver_src_uri)}
               $(document).ready(function() {
                 var table = $('#pwn_results').DataTable( {
                   "order": [[2, 'asc']],
@@ -391,7 +391,7 @@ module PWN
                   });
                 }
               });
-              #{PWN::Reports::HTMLFooter.generate}
+              #{PWN::Reports::Format::HTMLFooter.generate}
         )
 
         File.open("#{dir_path}/#{report_name}.html", 'w') do |f|

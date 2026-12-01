@@ -34,10 +34,9 @@ PWN::Banner::Matrix.get(opts)
 ## Public methods
 
 - `get`
-- `you`
+- `you?`
 - `authors`
 - `help`
-- `you?`
 
 ## Source
 

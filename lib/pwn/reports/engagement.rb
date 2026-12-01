@@ -23,8 +23,8 @@ module PWN
                    engagement = (row[:engagement_id] || row['engagement_id']).to_s
                    engagement.empty? || engagement == name
                  end
-               elsif defined?(PWN::Plugins::Findings)
-                 rows = PWN::Plugins::Findings.report
+               elsif defined?(PWN::Triage::Findings)
+                 rows = PWN::Triage::Findings.report
                  rows.select do |row|
                    engagement = (row[:engagement_id] || row['engagement_id']).to_s
                    engagement == name || (name == 'default' && engagement.empty?)
@@ -42,9 +42,9 @@ module PWN
         dir = File.join(Dir.home, '.pwn', 'exports') if dir.empty?
         report_name = (opts[:report_name] || "engagement-#{name}").to_s
         {
-          markdown: PWN::Reports::Markdown.generate(results_hash: payload, dir_path: dir, report_name: report_name),
-          html: PWN::Reports::HTML.generate(results_hash: payload, dir_path: dir, report_name: report_name),
-          json: PWN::Reports::JSON.generate(results_hash: payload, dir_path: dir, report_name: report_name)
+          markdown: PWN::Reports::Format::Markdown.generate(results_hash: payload, dir_path: dir, report_name: report_name),
+          html: PWN::Reports::Format::HTML.generate(results_hash: payload, dir_path: dir, report_name: report_name),
+          json: PWN::Reports::Format::JSON.generate(results_hash: payload, dir_path: dir, report_name: report_name)
         }
       end
 

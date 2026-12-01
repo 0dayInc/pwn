@@ -4,10 +4,10 @@ require 'spec_helper'
 require 'rest-client'
 require 'tmpdir'
 
-RSpec.describe PWN::AI::OpenAI, 'file API regressions' do
+RSpec.describe PWN::AI::Providers::OpenAI, 'file API regressions' do
   before do
-    stub_const('PWN::Env', { ai: { openai: { model: 'gpt-4o', key: 'fixture-key' } } })
-    allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
+    stub_const('PWN::Config::Env', { ai: { providers: { openai: { model: 'gpt-4o', key: 'fixture-key' } } } })
+    allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
     allow(RestClient::Request).to receive(:execute).and_raise('Unexpected fixture HTTP request')
   end
 

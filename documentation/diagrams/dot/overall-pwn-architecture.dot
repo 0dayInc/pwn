@@ -28,7 +28,7 @@ digraph PWN_Architecture {
     label="03  EXECUTION  ·  host-owned tools"; fontsize=12;
     style="rounded,filled"; color="#334155"; fillcolor="#1e293b";
     Execute [fillcolor="#6ee7b7", width=5.1,
-      label="Dispatch + ToolGuard + confirmation + sandbox\nPlugins / SAST / AWS / WWW / SDR / Blockchain / Reports\nShell, Ruby and MCP integrations\nDirect REPL / driver calls can also use these capabilities"];
+      label="Dispatch + ToolGuard + confirmation + sandbox\n24 capability namespaces (RE · Scan · HTTP · Recon · Bounty · ...)\nSAST / AWS / WWW / SDR / Blockchain / Reports\nShell, Ruby and MCP integrations\nDirect REPL / driver calls can also use these capabilities"];
   }
   subgraph cluster_evidence {
     label="04  ACCEPTANCE  ·  evidence, not model prose"; fontsize=12;

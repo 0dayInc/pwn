@@ -59,5 +59,5 @@ task default: default_tasks
 desc 'Regenerate etc/default_skills/pwn from live PWN modules. Not a spec dependency: writing the checkout blocks git merge on upgrade.'
 task :module_skills do
   require 'pwn'
-  PWN::ModuleSkills.refresh!
+  PWN::AI::ModuleSkills.refresh!
 end

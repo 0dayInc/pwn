@@ -6,7 +6,7 @@ require 'digest'
 require 'fileutils'
 require 'tmpdir'
 require 'fcntl'
-require 'pwn/ai/agent/mistakes'
+require 'pwn/ai/agent/learning/mistakes'
 
 module PWN
   module AI
@@ -16,7 +16,7 @@ module PWN
       #   build system prompt → call LLM with tools → if tool_calls: dispatch,
       #   append role:'tool' results, loop → else: return text.
       #
-      # This replaces the regex-ReAct in PWN::Plugins::REPL :pwn_ai_hook with
+      # This replaces the regex-ReAct in PWN::Runtime::REPL :pwn_ai_hook with
       # native function-calling. State (memory, skills, sessions) is all
       # externalised — Loop.run is stateless aside from the messages array it
       # builds.
@@ -26,7 +26,7 @@ module PWN
       # Loop.run is where "learn from mistakes, don't repeat them" is
       # actually enforced. On EVERY failed dispatch it:
       #   1. Records the (tool, normalised_error) fingerprint into
-      #      PWN::AI::Agent::Mistakes with a PERSISTENT cross-session count.
+      #      PWN::AI::Agent::Learning::Mistakes with a PERSISTENT cross-session count.
       #   2. Reads that count back and, if it OR the in-turn count reaches
       #      REPEAT_THRESHOLD, prepends a hard "REPEATED FAILURE — change
       #      approach" guard to the tool result the model sees next.
@@ -171,6 +171,40 @@ module PWN
             receive(&provider)
           end
 
+          # A verification contract or an earlier unfinished goal can require
+          # ordinary finalization without authorizing the model to use tools.
+          private_class_method def self.tools_off?(opts = {})
+            runtime = opts.fetch(:runtime)
+            nested = opts.fetch(:nested)
+            input_pages = opts.fetch(:input_pages, nil)
+            opts = opts.fetch(:request_opts)
+            return false if nested || opts.values_at(:force_tools, :solve_handoff, :mission_id, :unattended).any?
+            return true if opts[:enabled_toolsets] == [] || runtime&.blocker
+            return false if opts[:conversation] || input_pages || !opts[:enabled_toolsets].nil? || opts[:core_only] == false
+            return false if opts.values_at(:trusted_context, :steering_history, :min_seconds, :require_resumable, :request_id).any?
+
+            request = opts.fetch(:request)
+            Loop.world_knowledge?(request: request) && !request.match?(TurnFinalizer::Conversation::EXTERNAL) && !Mission.active_id
+          end
+
+          # Only public assistant text is eligible for finalization. Never give
+          # the dispatcher a proposal, its arguments, or private reasoning.
+          private_class_method def self.text_message(opts = {})
+            message = opts.fetch(:message)
+            chat = opts.fetch(:chat)
+            text = message[:content] if message[:content].is_a?(String) && [nil, 'assistant'].include?(message[:role])
+            pending = message[:function_call] || Array(message[:tool_calls]).any?
+            return DisplayReply.new('Tools disabled', text.to_s, true) if pending && !chat
+
+            reply = { role: 'assistant', content: text.to_s, tool_calls: [] }
+            if pending
+              reply[:_unprocessed] = 'unprocessed_action'
+            elsif chat && text.to_s.match?(DisplayReply::BLANK) && message.values_at(:thinking, :reasoning_content).any? { |part| part.is_a?(String) && !part.empty? }
+              reply[:_unprocessed] = 'public_reply_missing'
+            end
+            reply
+          end
+
           private
 
           def receive
@@ -181,7 +215,7 @@ module PWN
             e
           rescue StandardError => e
             runtime = Thread.current[:pwn_request_runtime]
-            denied = e.respond_to?(:http_code) && [401, 403].include?(e.http_code)
+            denied = PWN::AI::HttpRetry.denial_status(error: e)
             runtime.finish!(status: 'blocked', stage: :provider, unmet: runtime.unmet + ['provider_access_denied', runtime.blocker].compact) if denied && runtime && !runtime.outcome
             raise
           ensure
@@ -356,7 +390,7 @@ module PWN
 
         public_class_method def self.debug_on?(opts = {})
           return true if opts[:debug]
-          return true if defined?(PWN::Plugins::Log) && PWN::Plugins::Log.debug_enabled?
+          return true if defined?(PWN::Log::Log) && PWN::Log::Log.debug_enabled?
 
           pry_on = defined?(Pry) && Pry.respond_to?(:config) &&
                    Pry.config.respond_to?(:pwn_ai_debug) && Pry.config.pwn_ai_debug
@@ -367,7 +401,7 @@ module PWN
 
         private_class_method def self.debug_progress(opts = {})
           return false unless debug_on?(opts)
-          return false unless defined?(PWN::Plugins::Log)
+          return false unless defined?(PWN::Log::Log)
 
           payload = {
             msg: opts[:msg],
@@ -376,7 +410,7 @@ module PWN
           }
           payload[:cap] = opts[:cap] if opts.key?(:cap)
           payload[:tee] = opts[:tee] if opts.key?(:tee)
-          PWN::Plugins::Log.progress(payload)
+          PWN::Log::Log.progress(payload)
         end
 
         private_class_method def self.debug_tools_line(opts = {})
@@ -433,13 +467,13 @@ module PWN
 
         private_class_method def self.wait_trace_step!(opts = {})
           return if Thread.current[:pwn_steering_input]
-          return unless defined?(PWN::Plugins::Log) && PWN::Plugins::Log.respond_to?(:wait_trace_step!)
+          return unless defined?(PWN::Log::Log) && PWN::Log::Log.respond_to?(:wait_trace_step!)
 
-          PWN::Plugins::Log.wait_trace_step!(label: opts[:label], nested: opts[:nested])
+          PWN::Log::Log.wait_trace_step!(label: opts[:label], nested: opts[:nested])
         end
 
         private_class_method def self.start_debug_session(opts = {})
-          return unless debug_on?(opts) && defined?(PWN::Plugins::Log)
+          return unless debug_on?(opts) && defined?(PWN::Log::Log)
 
           if opts[:nested] || (defined?(TurnFinalizer) && TurnFinalizer.user_path?)
             debug_progress(msg: 'nested Loop.run skip_roll', debug: opts[:debug])
@@ -452,34 +486,34 @@ module PWN
           rescue StandardError
             nil
           end
-          want_trace ||= PWN::Plugins::Log.trace_enabled? if PWN::Plugins::Log.respond_to?(:trace_enabled?)
-          PWN::Plugins::Log.start_debug(tee: opts[:debug_tee] || $stdout, session_id: opts[:session_id], trace: want_trace) if !PWN::Plugins::Log.debug_enabled? || want_trace
-          PWN::Plugins::Log.next_request_log!(session_id: opts[:session_id])
+          want_trace ||= PWN::Log::Log.trace_enabled? if PWN::Log::Log.respond_to?(:trace_enabled?)
+          PWN::Log::Log.start_debug(tee: opts[:debug_tee] || $stdout, session_id: opts[:session_id], trace: want_trace) if !PWN::Log::Log.debug_enabled? || want_trace
+          PWN::Log::Log.next_request_log!(session_id: opts[:session_id])
         rescue Errno::EACCES, Errno::EPERM, Errno::EROFS
-          PWN::Plugins::Log.stop_debug
+          PWN::Log::Log.stop_debug
           msg = 'Permission denied opening the debug log. Continuing without request tracing.'
           opts[:on_notice] ? opts[:on_notice].call(msg) : (opts[:debug_tee] || $stderr).puts(msg)
         end
 
         private_class_method def self.finish_debug_request!(opts = {})
-          return unless debug_on?(opts) && defined?(PWN::Plugins::Log)
+          return unless debug_on?(opts) && defined?(PWN::Log::Log)
           return if opts[:nested]
 
-          PWN::Plugins::Log.finish_request_log!(opts.slice(:iter, :tools_called, :engine_s, :final_chars, :nested))
+          PWN::Log::Log.finish_request_log!(opts.slice(:iter, :tools_called, :engine_s, :final_chars, :nested))
         end
 
         private_class_method def self.quiet_debug_tui!(opts = {})
           return unless debug_on?(opts)
-          return unless defined?(PWN::Plugins::Log)
+          return unless defined?(PWN::Log::Log)
 
-          PWN::Plugins::Log.quiet_tui!(reason: opts[:reason])
+          PWN::Log::Log.quiet_tui!(reason: opts[:reason])
         end
 
         private_class_method def self.loud_debug_tui!(opts = {})
           return unless debug_on?(opts)
-          return unless defined?(PWN::Plugins::Log)
+          return unless defined?(PWN::Log::Log)
 
-          PWN::Plugins::Log.loud_tui!(reason: opts[:reason])
+          PWN::Log::Log.loud_tui!(reason: opts[:reason])
         end
 
         private_class_method def self.dispatch_fail_n(opts = {})
@@ -493,12 +527,12 @@ module PWN
         end
 
         ENGINE_MODS = {
-          openai: 'PWN::AI::OpenAI',
-          grok: 'PWN::AI::Grok',
-          ollama: 'PWN::AI::Ollama',
-          openwebui: 'PWN::AI::OpenWebUI',
-          anthropic: 'PWN::AI::Anthropic',
-          gemini: 'PWN::AI::Gemini'
+          openai: 'PWN::AI::Providers::OpenAI',
+          grok: 'PWN::AI::Providers::Grok',
+          ollama: 'PWN::AI::Providers::Ollama',
+          openwebui: 'PWN::AI::Providers::OpenWebUI',
+          anthropic: 'PWN::AI::Providers::Anthropic',
+          gemini: 'PWN::AI::Providers::Gemini'
         }.freeze
 
         private_class_method def self.degrade_text_only(opts = {})
@@ -594,10 +628,10 @@ module PWN
         end
 
         private_class_method def self.maybe_park_budget_scars!
-          return unless defined?(Mistakes)
-          return unless Mistakes.respond_to?(:park)
+          return unless defined?(Learning::Mistakes)
+          return unless Learning::Mistakes.respond_to?(:park)
 
-          top = Mistakes.top(limit: 24, unresolved_only: true)
+          top = Learning::Mistakes.top(limit: 24, unresolved_only: true)
           now = Time.now
           budget = top.select do |mistake|
             next false if mistake[:parked]
@@ -609,20 +643,20 @@ module PWN
             stamp = mistake_ts(mistake: mistake)
             next if stamp && (now - stamp) <= PARK_COOL_SECS
 
-            Mistakes.park(
+            Learning::Mistakes.park(
               signature: mistake[:signature].to_s,
               reason: 'p17 rate-cool: outside PARK_COOL_SECS'
             )
           end
           live = budget.reject do |mistake|
-            row = Mistakes.find(signature: mistake[:signature].to_s)
+            row = Learning::Mistakes.find(signature: mistake[:signature].to_s)
             row.nil? || row[:parked]
           end
           return if live.length <= 1
 
           # Never let 2+ budget scars latch hot forever. Keep only the newest.
           live.sort_by { |mistake| mistake_ts(mistake: mistake) || Time.at(0) }[0...-1].each do |mistake|
-            Mistakes.park(
+            Learning::Mistakes.park(
               signature: mistake[:signature].to_s,
               reason: 'p17 keep-newest budget scar; extras parked so tomorrow is not hot'
             )
@@ -632,17 +666,17 @@ module PWN
         end
 
         private_class_method def self.maybe_extinguish_parked!
-          return unless defined?(Mistakes) && Mistakes.respond_to?(:extinguish_parked!)
+          return unless defined?(Learning::Mistakes) && Learning::Mistakes.respond_to?(:extinguish_parked!)
 
-          Mistakes.extinguish_parked!(limit: 12)
+          Learning::Mistakes.extinguish_parked!(limit: 12)
         rescue StandardError
           nil
         end
 
         private_class_method def self.budget_exhaustion_hot?
-          return false unless defined?(Mistakes)
+          return false unless defined?(Learning::Mistakes)
 
-          top = Mistakes.top(limit: 24, unresolved_only: true)
+          top = Learning::Mistakes.top(limit: 24, unresolved_only: true)
           return false if top.empty?
 
           now = Time.now
@@ -752,6 +786,15 @@ module PWN
         LOOKUP_REQUEST_RX = /
           \b(what\s+is\s+my|hostname|uname|cwd|whoami|status|version|how\s+many)\b
         /ix
+        # Time-varying external facts are lookups, not stable world knowledge.
+        CURRENT_SOURCE_RX = /
+          \b(?:
+            weather|forecast|
+            (?:news|headlines?|stock\s+prices?|exchange\s+rates?)\b|
+            (?:temperature|conditions|humidity|wind)\b.{0,40}\b(?:today|tonight|now|current|latest|right\s+now)|
+            (?:today|tonight|right\s+now|currently|latest)\b.{0,40}\b(?:weather|temperature|forecast|news|price|score|conditions)
+          )\b
+        /ix
         SKILLS_CATALOG_RX = /
           \bskills?\b.{0,40}\b(available|installed|loaded|catalog|list)\b |
           \b(what|which|list)\b.{0,40}\bskills?\b
@@ -787,6 +830,7 @@ module PWN
           return false if request.match?(HOST_PATH_RX)
           return false if request.match?(BROWSER_REQUEST_RX)
           return false if request.match?(HOWTO_RX)
+          return false if request.match?(CURRENT_SOURCE_RX)
           return false if request.match?(%r{\b(this\s+(?:host|machine|box|system|subnet|file|repo)|/opt/|implement|scan|hosts?)\b}i)
 
           request.match?(/\A(?:what|why|who|when|where|which|how)\b/i)
@@ -808,6 +852,7 @@ module PWN
         private_class_method def self.request_need(opts = {})
           request = opts[:request].to_s
           return :read if opts[:input_pages]
+          return :read if request.match?(CURRENT_SOURCE_RX)
           return :none if world_knowledge?(request: request)
           return :read if catalog_lookup?(request: request)
           return :read if request.match?(LOOKUP_REQUEST_RX)
@@ -950,8 +995,8 @@ module PWN
           end
           unmet.concat(Thread.current[:pwn_request_runtime].unmet) if Thread.current[:pwn_request_runtime]
           unmet << 'issue_work_proofs' if contract[:issue_work] && files.empty?
-          if contract[:issue_work] && defined?(PWN::Plugins::Findings)
-            gaps = PWN::Plugins::Findings.issue_work_gaps(session_id: Thread.current[:pwn_session_id].to_s)
+          if contract[:issue_work] && defined?(PWN::Triage::Findings)
+            gaps = PWN::Triage::Findings.issue_work_gaps(session_id: Thread.current[:pwn_session_id].to_s)
             unmet << 'issue_work_unverified' if Array(gaps[:recorded]).any? && Array(gaps[:reproduced]).empty?
             unmet << 'issue_work_unchained' if gaps[:unchained]
           end
@@ -974,9 +1019,9 @@ module PWN
           req = opts[:request].to_s.downcase
           names = names.select { |name| req.include?(name.downcase) }
           return false if names.empty?
-          return true unless defined?(PWN::Skills) && PWN::Skills.is_a?(Hash)
+          return true unless defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash)
 
-          have = PWN::Skills.keys.map(&:to_s)
+          have = PWN::AI::Skills.keys.map(&:to_s)
           names.any? { |name| !have.include?(name) }
         end
 
@@ -1067,7 +1112,7 @@ module PWN
 
         private_class_method def self.operator_bound_refusal(opts = {})
           want = begin
-            PWN::Env.dig(:ai, :agent, :operator_account) if defined?(PWN::Env)
+            PWN::Config::Env.dig(:ai, :agent, :operator_account) if defined?(PWN::Config::Env)
           rescue StandardError
             nil
           end
@@ -1102,7 +1147,7 @@ module PWN
                          '"proofs":["/abs/poc"],"hosts":["ip-or-hostname"],' \
                          '"techniques":["T1059"],"issue_work":false}. ' \
                          'issue_work=true when the ask needs findings, PoCs, or severity — then proofs must be non-empty absolute paths. ' \
-                         'Write reports with PWN::Reports::PDF.generate / HTML / Markdown / XML / CSV / JSON (path: or dir_path: + report_name:). ' \
+                         'Write reports with PWN::Reports::Format::PDF.generate / HTML / Markdown / XML / CSV / JSON (path: or dir_path: + report_name:). ' \
                          'Use [] or 0 when a field is not required. Do not invent work. Paths must be absolute.'
               }
             ],
@@ -1176,10 +1221,10 @@ module PWN
         end
 
         private_class_method def self.record_artifact_bounce(opts = {})
-          return unless defined?(Mistakes)
+          return unless defined?(Learning::Mistakes)
 
-          Mistakes.record(tool: 'artifact_contract', error: 'False delivery: requested artifact lacks a successful write and stat/head-tail readback',
-                          source: :model, meta: { request: opts[:request], unmet: opts[:unmet] })
+          Learning::Mistakes.record(tool: 'artifact_contract', error: 'False delivery: requested artifact lacks a successful write and stat/head-tail readback',
+                                    source: :model, meta: { request: opts[:request], unmet: opts[:unmet] })
         rescue StandardError
           nil
         end
@@ -1274,7 +1319,7 @@ module PWN
         end
 
         private_class_method def self.max_iters
-          v = (PWN::Env.dig(:ai, :agent, :max_iters) if defined?(PWN::Env))
+          v = (PWN::Config::Env.dig(:ai, :agent, :max_iters) if defined?(PWN::Config::Env))
           return v.to_i if v.to_i.positive?
 
           DEFAULT_MAX_ITERS
@@ -1335,7 +1380,7 @@ module PWN
           tl = Thread.current[:pwn_swarm_engine].to_s
           return tl.downcase.to_sym unless tl.empty?
 
-          e = (PWN::Env.dig(:ai, :active) if defined?(PWN::Env)).to_s.downcase.to_sym
+          e = (PWN::Config::Env.dig(:ai, :active) if defined?(PWN::Config::Env)).to_s.downcase.to_sym
           e == :'' ? :openai : e
         rescue StandardError
           :openai
@@ -1343,14 +1388,14 @@ module PWN
 
         private_class_method def self.agent_flag(opts = {})
           key = opts[:key]
-          v = (PWN::Env.dig(:ai, :agent, key) if defined?(PWN::Env))
+          v = (PWN::Config::Env.dig(:ai, :agent, key) if defined?(PWN::Config::Env))
           v.nil? ? opts[:default] : v
         rescue StandardError
           opts[:default]
         end
 
         # Record per-tool telemetry AND, when the dispatch failed, fingerprint
-        # the failure into PWN::AI::Agent::Mistakes so recurring errors are
+        # the failure into PWN::AI::Agent::Learning::Mistakes so recurring errors are
         # counted, surfaced in the system prompt, and can be resolved with an
         # explicit fix. Returns { ok:, err:, mistake: } — :mistake carries the
         # PERSISTED entry (with cumulative :count and any prior :fix) so the
@@ -1372,11 +1417,12 @@ module PWN
           name    = opts[:name]
           started = opts[:started]
           raw     = opts[:raw].to_s
+          Metrics.mission_count!(key: :tool_calls, tool: name) if defined?(Metrics)
           # R4 — structured result: :ok = handler didn't raise, :semantic_ok
           # additionally knows grep exit 1 / diff exit 1 / xargs 123 are
           # informational. Metrics records :ok; Mistakes only records
           # !semantic_ok. Kills the phantom 31f1871b8a15 class permanently.
-          sem = defined?(Reward) ? Reward.semantic_ok(name: name, raw: raw, args: opts[:args]) : { ok: nil, semantic_ok: nil, err: nil, shape: :unknown }
+          sem = defined?(Learning::Reward) ? Learning::Reward.semantic_ok(name: name, raw: raw, args: opts[:args]) : { ok: nil, semantic_ok: nil, err: nil, shape: :unknown }
           dur = started ? (Time.now - started) : 0.0
           # 1.2 — align Metrics proxy with R4 semantic_ok (handler-ok alone
           # was the reward-signal lie: grep exit 1 looked like 100% success
@@ -1404,7 +1450,7 @@ module PWN
             )
           end
           m = nil
-          if sem[:semantic_ok] == false && defined?(Mistakes) && sem[:shape].to_s != 'invalid_payload' && !raw.include?('extinguished_repeat')
+          if sem[:semantic_ok] == false && defined?(Learning::Mistakes) && sem[:shape].to_s != 'invalid_payload' && !raw.include?('extinguished_repeat')
             cause = attribute_cause(name: name)
             err = sem[:err] || raw[0, 300]
             shape = sem[:shape]
@@ -1418,8 +1464,8 @@ module PWN
               err = lesson[:error] if lesson[:error].to_s.strip.length.positive?
               shape = :timeout
             end
-            m = Mistakes.record(tool: name, error: err, args: opts[:args], session_id: opts[:session_id], source: :tool, cause: cause, shape: shape)
-            m = Mistakes.extinguish!(signature: m[:signature], args: opts[:args], shape: sem[:shape]) || m if m && defined?(Mistakes) && Mistakes.respond_to?(:extinguish!) && !retryable_execution_failure?(raw: raw)
+            m = Learning::Mistakes.record(tool: name, error: err, args: opts[:args], session_id: opts[:session_id], source: :tool, cause: cause, shape: shape)
+            m = Learning::Mistakes.extinguish!(signature: m[:signature], args: opts[:args], shape: sem[:shape]) || m if m && defined?(Learning::Mistakes) && Learning::Mistakes.respond_to?(:extinguish!) && !retryable_execution_failure?(raw: raw)
           end
           { ok: sem[:semantic_ok], err: sem[:err], mistake: m, benign: sem[:benign] }
         rescue StandardError
@@ -1444,7 +1490,7 @@ module PWN
 
         private_class_method def self.engine_transient?(opts = {})
           err = opts[:error]
-          return false unless err
+          return false if err.nil? || PWN::AI::HttpRetry.denial_status(error: err)
 
           return true if defined?(PWN::AI::HttpRetry) && PWN::AI::HttpRetry.respond_to?(:retryable?) &&
                          PWN::AI::HttpRetry.retryable?(error: err)
@@ -1480,15 +1526,15 @@ module PWN
           :self
         end
 
-        # Stash the active session_id under PWN::Env[:ai][:session_id] so
+        # Stash the active session_id under PWN::Config::Env[:ai][:session_id] so
         # tool handlers (sessions_current) can discover it without a Pry
-        # dependency. PWN::Env is frozen at the top level but [:ai] is a
+        # dependency. PWN::Config::Env is frozen at the top level but [:ai] is a
         # nested mutable Hash on all supported config paths — swallow if not.
         private_class_method def self.expose_current_session(opts = {})
           sid = opts[:session_id]
-          return unless sid && defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+          return unless sid && defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
 
-          ai = PWN::Env[:ai]
+          ai = PWN::Config::Env[:ai]
           ai[:session_id] = sid if ai.is_a?(Hash) && !ai.frozen?
         rescue StandardError
           nil
@@ -1496,9 +1542,9 @@ module PWN
 
         private_class_method def self.append_session(opts = {})
           session_id = opts[:session_id]
-          return unless session_id && defined?(PWN::Sessions)
+          return unless session_id && defined?(PWN::AI::Sessions)
 
-          PWN::Sessions.append(session_id: session_id, role: opts[:role], content: opts[:content])
+          PWN::AI::Sessions.append(session_id: session_id, role: opts[:role], content: opts[:content])
         rescue StandardError
           nil
         end
@@ -1629,14 +1675,14 @@ module PWN
           count  = opts[:count].to_i
           result = opts[:result].to_s
           hint   = opts[:hint].to_s
-          thresh = defined?(Mistakes) ? Mistakes::REPEAT_THRESHOLD : 3
+          thresh = defined?(Learning::Mistakes) ? Learning::Mistakes::REPEAT_THRESHOLD : 3
           result = "#{result}\n#{hint}" unless hint.empty?
           return result if retryable_execution_failure?(raw: opts[:raw] || opts[:result])
           return result if count < thresh
 
-          if defined?(Mistakes) && Mistakes.respond_to?(:extinguish!)
+          if defined?(Learning::Mistakes) && Learning::Mistakes.respond_to?(:extinguish!)
             sig = opts[:mistake].is_a?(Hash) ? opts[:mistake][:signature] : nil
-            Mistakes.extinguish!(signature: sig, args: opts[:args], shape: opts[:shape], force: true) if sig
+            Learning::Mistakes.extinguish!(signature: sig, args: opts[:args], shape: opts[:shape], force: true) if sig
           end
           Thread.current[:pwn_extinguished] ||= {}
           Thread.current[:pwn_extinguished][payload_sig(name: opts[:name], args: opts[:args])] = true
@@ -1658,12 +1704,13 @@ module PWN
           def read(nested:, handoff:)
             yield
           rescue StandardError => e
-            raise if nested || handoff || !e.respond_to?(:http_code) || e.http_code != 403
+            status = PWN::AI::HttpRetry.denial_status(error: e)
+            raise if nested || handoff || !status
 
             code = provider_code { e.http_body if e.respond_to?(:http_body) }
             id = provider_request_id { e.http_headers if e.respond_to?(:http_headers) }
-            reason = e.reason if e.is_a?(PWN::AI::Grok::AccessDenied)
-            notice = DeniedPlan.new('The provider rejected the planning request (HTTP 403). No answer was generated.')
+            reason = e.reason if e.is_a?(PWN::AI::Providers::Grok::AccessDenied)
+            notice = DeniedPlan.new("The provider rejected the planning request (HTTP #{status}). No answer was generated.")
             notice << " #{reason}" if reason
             notice << " Provider code: #{code}." if code
             notice << ' No recognized provider error code was available.' unless code || reason
@@ -1750,7 +1797,7 @@ module PWN
           # TUI-only. Do not put PLAN: or red-team text on the model wire —
           # original request stays the only user goal.
           rt = nil
-          rt = Curriculum.red_team_plan(request: opts[:request], plan: plan) if defined?(Curriculum) && !hot
+          rt = Learning::Curriculum.red_team_plan(request: opts[:request], plan: plan) if defined?(Learning::Curriculum) && !hot
           # P2 — unify TaskSummarizer plan object with surviving outline so the
           # task line and adversarial/plan_first plan are one thing. Index-only;
           # credit stays in Reward. Optional: only when ts_state is live.
@@ -1778,7 +1825,7 @@ module PWN
         rescue StandardError => e
           # A forbidden request is not a missing plan. Stop before calling the
           # provider a second time with tools enabled.
-          raise if e.respond_to?(:http_code) && e.http_code == 403
+          raise if PWN::AI::HttpRetry.denial_status(error: e)
 
           warn "[pwn-ai/loop] plan_first swallowed: #{e.class}: #{e.message}"
           nil
@@ -1801,7 +1848,7 @@ module PWN
           persona = :escalator if (persona.nil? || persona.to_s.empty?) && defined?(Swarm) && Swarm.personas.key?(:escalator)
           unless persona && defined?(Swarm)
             unless @escalate_warned
-              warn '[pwn-ai/loop] escalation_persona unset or Swarm unavailable — local thrash will burn iters without a frontier hint. Set PWN::Env[:ai][:agent][:escalation_persona] (default: escalator).'
+              warn '[pwn-ai/loop] escalation_persona unset or Swarm unavailable — local thrash will burn iters without a frontier hint. Set PWN::Config::Env[:ai][:agent][:escalation_persona] (default: escalator).'
               @escalate_warned = true
             end
             return nil
@@ -1823,7 +1870,7 @@ module PWN
             text_only: true
           )
           reply = hint.is_a?(Hash) ? hint[:reply].to_s : hint.to_s
-          Mistakes.record(tool: 'escalation', error: "local stuck after #{turn_fails.values.sum} fails; frontier hint requested", session_id: opts[:session_id], source: :loop) if defined?(Mistakes)
+          Learning::Mistakes.record(tool: 'escalation', error: "local stuck after #{turn_fails.values.sum} fails; frontier hint requested", session_id: opts[:session_id], source: :loop) if defined?(Learning::Mistakes)
           reply.strip.empty? ? nil : "[pwn-ai/escalation] frontier hint (#{persona}):\n#{reply.strip}"
         rescue StandardError => e
           warn "[pwn-ai/loop] escalate swallowed: #{e.class}: #{e.message}"
@@ -1831,8 +1878,8 @@ module PWN
         end
 
         # Publish the last engine response's token usage into
-        # PWN::Env[:ai][<engine>][:response_history] so
-        # PWN::Plugins::REPL.refresh_ps1_proc can render the live
+        # PWN::Config::Env[:ai][<engine>][:response_history] so
+        # PWN::Runtime::REPL.refresh_ps1_proc can render the live
         # context-window fill indicator (e.g. "12K:200K"). The legacy
         # regex-ReAct path in REPL wrote this itself; the native tool
         # loop is the default path now and must do the same or the PS1
@@ -1856,9 +1903,10 @@ module PWN
               nil
             end
           end
-          return unless defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+          Metrics.mission_count!(key: :tokens, by: usage[:total_tokens] || ((usage[:prompt_tokens] || usage[:input_tokens]).to_i + (usage[:completion_tokens] || usage[:output_tokens]).to_i)) if usage.is_a?(Hash) && defined?(Metrics)
+          return unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
 
-          eng_env = PWN::Env.dig(:ai, engine)
+          eng_env = PWN::Config::Env.dig(:ai, :providers, engine) || PWN::Config::Env.dig(:ai, engine)
           return unless eng_env.is_a?(Hash) && !eng_env.frozen?
           return unless usage.is_a?(Hash)
 
@@ -2064,6 +2112,7 @@ module PWN
 
           msg = resp.dig(:choices, 0, :message) || resp[:assistant_message]
           return nil unless msg
+          return ReplyWindow.send(:text_message, message: msg, chat: opts[:chat_only]) if opts[:tools_off] || opts[:chat_only]
 
           content = msg[:content]
           tool_calls = Array(msg[:tool_calls])
@@ -2142,6 +2191,7 @@ module PWN
         private_class_method def self.call_engine(opts = {})
           messages = opts[:messages]
           tools = opts[:tools]
+          Metrics.mission_count!(key: :hops) if defined?(Metrics)
           debug_progress(
             msg: "call_engine #{debug_tools_line(tools: tools)} #{debug_msgs_line(messages: messages)}"
           )
@@ -2153,7 +2203,50 @@ module PWN
             end
           end
 
-          invoke_provider_chat(opts.merge(engine: active_engine))
+          # Outside a running request, a trailing tool result is supplied history,
+          # not permission to start another action. Ask only for the public reply.
+          engine = active_engine
+          last = messages.last if messages.is_a?(Array)
+          return openai_result_reply(opts) if runtime.nil? && engine == :openai && last.is_a?(Hash) && (last[:role] || last['role']).to_s == 'tool'
+
+          invoke_provider_chat(opts.merge(engine: engine))
+        end
+
+        private_class_method def self.openai_result_reply(opts = {})
+          messages = opts.fetch(:messages)
+          raise ArgumentError, 'Each tool result needs an output and a matching tool call from the preceding assistant turn.' unless matched_tool_results?(messages: messages)
+
+          # Supply history, never fresh functions, hosted tools or tool_choice.
+          response = PWN::AI::Providers::OpenAI.chat_with_tools(opts.slice(:model, :temp).merge(messages: Result.utf8_value(value: messages), spinner: true))
+          publish_usage(response: response, engine: :openai)
+          message = response&.[](:assistant_message)
+          raise 'The provider requested another tool on a result-only reply.' if message && (Array(message[:tool_calls]).any? || message[:function_call])
+
+          text = message&.[](:content)
+          raise 'The provider returned no public assistant text.' unless text.is_a?(String) && !text.strip.empty?
+
+          { role: 'assistant', content: text, tool_calls: [] }
+        end
+
+        private_class_method def self.matched_tool_results?(opts = {})
+          messages = opts.fetch(:messages)
+          results = messages.reverse_each.take_while { |row| row.is_a?(Hash) && (row[:role] || row['role']).to_s == 'tool' }
+          previous = messages[-results.length - 1]
+          return false unless previous.is_a?(Hash) && (previous[:role] || previous['role']).to_s == 'assistant'
+          return false if results.any? { |row| row.fetch(:content) { row['content'] }.nil? }
+
+          ids = results.map { |row| row[:tool_call_id] || row['tool_call_id'] }
+          return false unless ids.any? && ids.uniq == ids && ids.all? { |id| id.is_a?(String) && !id.empty? }
+
+          # The Responses serializer prefers native output over normalized calls.
+          native = previous[:_native_content] || previous['_native_content']
+          calls = if native.is_a?(Array) && native.any?
+                    functions = native.grep(Hash).select { |item| (item[:type] || item['type']) == 'function_call' }
+                    functions.map { |item| item[:call_id] || item['call_id'] }
+                  else
+                    Array(previous[:tool_calls] || previous['tool_calls']).grep(Hash).map { |call| call[:id] || call['id'] }
+                  end
+          calls.tally == ids.tally
         end
 
         private_class_method def self.finish_display_reply(opts = {})
@@ -2190,8 +2283,13 @@ module PWN
         private_class_method def self.invoke_provider_chat(opts = {})
           engine = opts[:engine].to_s.to_sym
           messages = opts[:messages]
-          tools = opts[:tools]
-          mod_name = ENGINE_MODS[engine]
+          # A conversational reply can use its selected hosted sources, but
+          # must never advertise local functions, even if one was passed in.
+          chat = opts[:conversation]
+          tools_off = opts.fetch(:tools_off) { opts[:tools] == [] }
+          public_reply = chat || tools_off
+          tools = opts[:tools] unless public_reply
+          mod_name = public_reply ? PWN::AI::Router::ENGINE_MOD[engine.to_s] : ENGINE_MODS[engine]
           raise "ERROR: Unsupported AI engine for agent loop: #{engine}" unless mod_name
 
           mod = Object.const_get(mod_name)
@@ -2221,13 +2319,13 @@ module PWN
             model = opts[:model] || Thread.current[:pwn_swarm_model] || config[:model]
             cwt_opts[:model] = model unless model.to_s.strip.empty?
             cwt_opts[:temp] = opts[:temp] unless opts[:temp].nil?
-            hosted = if (chat = opts[:conversation])
+            hosted = if chat && !tools_off
                        chat.sources(engine, config, cwt_opts[:model])
-                     elsif PWN::AI::ServerTools.mixable?(engine: engine, model: cwt_opts[:model])
+                     elsif !tools_off && PWN::AI::ServerTools.mixable?(engine: engine, model: cwt_opts[:model])
                        Array(config[:server_tools]).map(&:to_s).reject(&:empty?)
                      end
             cwt_opts[:server_tools] = hosted unless Array(hosted).empty?
-            cwt_opts[:messages] = chat.with_instructions(wire_msgs, sources: hosted) if chat
+            cwt_opts[:messages] = chat.with_instructions(wire_msgs, sources: Array(hosted)) if chat
             if tools && !tools.empty?
               env_tc = begin
                 config[:tool_choice]
@@ -2245,26 +2343,28 @@ module PWN
             end
             response = mod.chat_with_tools(cwt_opts)
             publish_usage(response: response, engine: engine)
-            normalize_llm(response: response, chat_only: chat)
+            normalize_llm(response: response, chat_only: chat, tools_off: tools_off)
           else
+            raise "#{engine} does not support conversation history" if public_reply
+
             degrade_text_only(mod: mod, messages: messages)
           end
         end
 
         private_class_method def self.session_chat_history(opts = {})
-          return [] unless defined?(PWN::Sessions) && PWN::Sessions.respond_to?(:to_llm_messages)
+          return [] unless defined?(PWN::AI::Sessions) && PWN::AI::Sessions.respond_to?(:to_llm_messages)
 
           cap = opts[:max_chars].to_i
           if cap <= 0
             cap = local_engine? ? 8_000 : 48_000
             begin
-              n = PWN::Env.dig(:ai, active_engine, :max_prompt_length).to_i
+              n = (PWN::Config::Env.dig(:ai, :providers, active_engine, :max_prompt_length) || PWN::Config::Env.dig(:ai, active_engine, :max_prompt_length)).to_i
               cap = [cap, (n / 4)].min if n.positive?
             rescue StandardError
               nil
             end
           end
-          PWN::Sessions.to_llm_messages(
+          PWN::AI::Sessions.to_llm_messages(
             session_id: opts[:session_id],
             max_chars: cap,
             skip_request: opts[:skip_request]
@@ -2283,6 +2383,33 @@ module PWN
           {
             choices: [{ role: 'system', content: opts[:system_role_content].to_s }] + hist
           }
+        end
+
+        # One plain reply for a statement, question, how-to or recall turn: provider chat when the
+        # engine module offers it outside a request runtime, otherwise the tool-less engine path.
+        # Session history joins the tool-less path only on request.
+        private_class_method def self.single_turn_reply(opts = {})
+          mod = opts[:mod]
+          request = opts[:request]
+          system = opts[:system]
+          session_id = opts[:session_id]
+          if mod.respond_to?(:chat) && !Thread.current[:pwn_request_runtime]
+            r = mod.chat(
+              request: request,
+              system_role_content: system,
+              response_history: chat_response_history(session_id: session_id, request: request, system_role_content: system),
+              spinner: false
+            )
+            return r.to_s unless r.is_a?(Hash)
+
+            return (r.dig(:choices, -1, :content) || r.dig(:choices, -1, :text) || r[:content]).to_s
+          end
+
+          messages = [{ role: 'system', content: system }]
+          messages.concat(session_chat_history(session_id: session_id, skip_request: request)) if opts[:history]
+          messages << { role: 'user', content: request }
+          msg = call_engine(messages: messages, tools: nil)
+          msg.is_a?(Hash) ? msg[:content].to_s : msg.to_s
         end
 
         private_class_method def self.compact_history!(opts = {})
@@ -2723,31 +2850,7 @@ module PWN
               planner monologue, rubocop, rake, or live recon.
           SYS
 
-          txt =
-            if mod.respond_to?(:chat) && !Thread.current[:pwn_request_runtime]
-              r = mod.chat(
-                request: request,
-                system_role_content: q_sys,
-                response_history: chat_response_history(
-                  session_id: session_id,
-                  request: request,
-                  system_role_content: q_sys
-                ),
-                spinner: false
-              )
-              if r.is_a?(Hash)
-                (r.dig(:choices, -1, :content) || r.dig(:choices, -1, :text) || r[:content]).to_s
-              else
-                r.to_s
-              end
-            else
-              messages = [
-                { role: 'system', content: q_sys },
-                { role: 'user', content: request }
-              ]
-              msg = call_engine(messages: messages, tools: nil)
-              msg.is_a?(Hash) ? msg[:content].to_s : msg.to_s
-            end
+          txt = single_turn_reply(mod: mod, request: request, system: q_sys, session_id: session_id)
 
           txt = txt.to_s.strip
           txt = 'I do not have enough context to respond to your statement.' if txt.empty?
@@ -2755,7 +2858,7 @@ module PWN
           append_session(session_id: session_id, role: 'user', content: request)
           append_session(session_id: session_id, role: 'assistant', content: txt)
           if defined?(Learning) && should_auto_introspect?(local: local_engine?, turn_fails: {}, iter: 0)
-            Learning.auto_introspect(
+            Learning::Learning.auto_introspect(
               session_id: session_id,
               request: request,
               final: txt,
@@ -2789,31 +2892,7 @@ module PWN
               planner monologue, rubocop, rake, or live recon.
           SYS
 
-          txt =
-            if mod.respond_to?(:chat) && !Thread.current[:pwn_request_runtime]
-              r = mod.chat(
-                request: request,
-                system_role_content: q_sys,
-                response_history: chat_response_history(
-                  session_id: session_id,
-                  request: request,
-                  system_role_content: q_sys
-                ),
-                spinner: false
-              )
-              if r.is_a?(Hash)
-                (r.dig(:choices, -1, :content) || r.dig(:choices, -1, :text) || r[:content]).to_s
-              else
-                r.to_s
-              end
-            else
-              messages = [
-                { role: 'system', content: q_sys },
-                { role: 'user', content: request }
-              ]
-              msg = call_engine(messages: messages, tools: nil)
-              msg.is_a?(Hash) ? msg[:content].to_s : msg.to_s
-            end
+          txt = single_turn_reply(mod: mod, request: request, system: q_sys, session_id: session_id)
 
           txt = txt.to_s.strip
           txt = 'I do not have enough context to answer that yet.' if txt.empty?
@@ -2824,7 +2903,7 @@ module PWN
           append_session(session_id: session_id, role: 'user', content: request)
           append_session(session_id: session_id, role: 'assistant', content: txt)
           if defined?(Learning) && should_auto_introspect?(local: local_engine?, turn_fails: {}, iter: 0)
-            Learning.auto_introspect(
+            Learning::Learning.auto_introspect(
               session_id: session_id,
               request: request,
               final: txt,
@@ -2848,7 +2927,7 @@ module PWN
           append_session(session_id: session_id, role: 'user', content: request)
           append_session(session_id: session_id, role: 'assistant', content: txt)
           if defined?(Learning) && should_auto_introspect?(local: local_engine?, turn_fails: {}, iter: 0)
-            Learning.auto_introspect(
+            Learning::Learning.auto_introspect(
               session_id: session_id,
               request: request,
               final: txt,
@@ -2881,33 +2960,7 @@ module PWN
               traces or internal planner monologue. Do NOT claim you ran anything.
           SYS
 
-          txt =
-            if mod.respond_to?(:chat) && !Thread.current[:pwn_request_runtime]
-              r = mod.chat(
-                request: request,
-                system_role_content: howto_sys,
-                response_history: chat_response_history(
-                  session_id: session_id,
-                  request: request,
-                  system_role_content: howto_sys
-                ),
-                spinner: false
-              )
-              if r.is_a?(Hash)
-                (r.dig(:choices, -1, :content) || r.dig(:choices, -1, :text) || r[:content]).to_s
-              else
-                r.to_s
-              end
-            else
-              # chat_with_tools without tools
-              messages = [
-                { role: 'system', content: howto_sys }
-              ]
-              messages.concat(session_chat_history(session_id: session_id, skip_request: request))
-              messages << { role: 'user', content: request }
-              msg = call_engine(messages: messages, tools: nil)
-              msg.is_a?(Hash) ? msg[:content].to_s : msg.to_s
-            end
+          txt = single_turn_reply(mod: mod, request: request, system: howto_sys, session_id: session_id, history: true)
 
           txt = txt.to_s.strip
           if txt.empty?
@@ -2930,7 +2983,7 @@ module PWN
           append_session(session_id: session_id, role: 'user', content: request)
           append_session(session_id: session_id, role: 'assistant', content: txt)
           if defined?(Learning) && should_auto_introspect?(local: local_engine?, turn_fails: {}, iter: 0)
-            Learning.auto_introspect(
+            Learning::Learning.auto_introspect(
               session_id: session_id,
               request: request,
               final: txt,
@@ -3001,8 +3054,8 @@ module PWN
           system_role_content = opts[:system_role_content].to_s
           target = recall_target(request: request)
           last_session = request.match?(LAST_SESSION_RX)
-          if last_session && defined?(PWN::Sessions) && PWN::Sessions.respond_to?(:previous_id)
-            prev = PWN::Sessions.previous_id(exclude_session_id: session_id)
+          if last_session && defined?(PWN::AI::Sessions) && PWN::AI::Sessions.respond_to?(:previous_id)
+            prev = PWN::AI::Sessions.previous_id(exclude_session_id: session_id)
             if prev.to_s.empty?
               txt = 'I do not have a previous session transcript yet.'
               append_session(session_id: opts[:session_id], role: 'user', content: request)
@@ -3017,28 +3070,28 @@ module PWN
           prior_asst = nil
           dialog = []
           pair = nil
-          if defined?(PWN::Memory)
+          if defined?(PWN::AI::Memory)
             match = extract_recall_match(request: request)
             # Assistant-target asks: resolve the full user↔assistant pair, not
             # merely the newest assistant line (which is often a prior recall
             # answer after nested follow-ups).
-            if target == :assistant && PWN::Memory.respond_to?(:find_turn_pair)
+            if target == :assistant && PWN::AI::Memory.respond_to?(:find_turn_pair)
               pair =
                 if match == :non_meta || match.nil?
-                  PWN::Memory.find_turn_pair(
+                  PWN::AI::Memory.find_turn_pair(
                     session_id: source_session_id,
                     skip_meta: true,
                     pairs: 12,
                     max_chars: 4_000
                   )
                 else
-                  PWN::Memory.find_turn_pair(
+                  PWN::AI::Memory.find_turn_pair(
                     session_id: source_session_id,
                     match: match,
                     skip_meta: true,
                     pairs: 12,
                     max_chars: 4_000
-                  ) || PWN::Memory.find_turn_pair(
+                  ) || PWN::AI::Memory.find_turn_pair(
                     session_id: source_session_id,
                     skip_meta: true,
                     pairs: 12,
@@ -3055,20 +3108,20 @@ module PWN
               # "what did I just say?" after a nested chain still surfaces the
               # original utterance when appropriate; default stays newest.
               skip_meta = target == :assistant || last_session
-              prior_user = PWN::Memory.prior_user_message(
+              prior_user = PWN::AI::Memory.prior_user_message(
                 session_id: source_session_id,
                 max_chars: 4_000,
                 skip_meta: skip_meta,
                 pairs: 8
               )
-              prior_asst = PWN::Memory.prior_assistant_message(
+              prior_asst = PWN::AI::Memory.prior_assistant_message(
                 session_id: source_session_id,
                 max_chars: 4_000,
                 skip_meta: skip_meta,
                 pairs: 8
               )
             end
-            dialog = PWN::Memory.recent_dialog(session_id: source_session_id, pairs: 4, max_chars: 1_500)
+            dialog = PWN::AI::Memory.recent_dialog(session_id: source_session_id, pairs: 4, max_chars: 1_500)
           end
 
           user_body = prior_user && prior_user[:content].to_s.strip
@@ -3141,7 +3194,7 @@ module PWN
             append_session(session_id: session_id, role: 'user', content: request)
             append_session(session_id: session_id, role: 'assistant', content: txt)
             if defined?(Learning) && should_auto_introspect?(local: local_engine?, turn_fails: {}, iter: 0)
-              Learning.auto_introspect(
+              Learning::Learning.auto_introspect(
                 session_id: session_id,
                 request: request,
                 final: txt,
@@ -3180,31 +3233,7 @@ module PWN
             #{dialog_txt}
           SYS
 
-          txt =
-            if mod.respond_to?(:chat) && !Thread.current[:pwn_request_runtime]
-              r = mod.chat(
-                request: request,
-                system_role_content: recall_sys,
-                response_history: chat_response_history(
-                  session_id: source_session_id,
-                  request: request,
-                  system_role_content: recall_sys
-                ),
-                spinner: false
-              )
-              if r.is_a?(Hash)
-                (r.dig(:choices, -1, :content) || r.dig(:choices, -1, :text) || r[:content]).to_s
-              else
-                r.to_s
-              end
-            else
-              messages = [
-                { role: 'system', content: recall_sys },
-                { role: 'user', content: request }
-              ]
-              msg = call_engine(messages: messages, tools: nil)
-              msg.is_a?(Hash) ? msg[:content].to_s : msg.to_s
-            end
+          txt = single_turn_reply(mod: mod, request: request, system: recall_sys, session_id: source_session_id)
 
           txt = txt.to_s.strip
           txt = 'I do not have a prior user turn in this session transcript yet.' if txt.empty?
@@ -3212,7 +3241,7 @@ module PWN
           append_session(session_id: session_id, role: 'user', content: request)
           append_session(session_id: session_id, role: 'assistant', content: txt)
           if defined?(Learning) && should_auto_introspect?(local: local_engine?, turn_fails: {}, iter: 0)
-            Learning.auto_introspect(
+            Learning::Learning.auto_introspect(
               session_id: session_id,
               request: request,
               final: txt,
@@ -3228,7 +3257,7 @@ module PWN
         # Supported Method Parameters::
         # final = PWN::AI::Agent::Loop.run(
         #   request: 'required - what the human typed',
-        #   session_id: 'optional - PWN::Sessions id (transcript is appended to it)',
+        #   session_id: 'optional - PWN::AI::Sessions id (transcript is appended to it)',
         #   enabled_toolsets: 'optional - subset of Registry.toolsets, or nil for all',
         #   on_tool: 'optional - ->(name, args, result) callback for live UI',
         #   system_role_content: 'optional - override default system prompt (built from session_id if not provided)'
@@ -3237,6 +3266,7 @@ module PWN
         public_class_method def self.run(opts = {})
           previous_runtime = Thread.current[:pwn_request_runtime]
           previous_scope = Thread.current[:pwn_loop_submission_scope]
+          opts = opts.merge(enabled_toolsets: []) if !opts.key?(:enabled_toolsets) && agent_flag(key: :toolsets) == []
           scope = Submission::Scope.new(opts)
           execution_lease = execution_lease(opts)
           opts = opts.merge(conversation: TurnFinalizer::Conversation.new.select(opts))
@@ -3251,7 +3281,9 @@ module PWN
           runtime.bind_verification!(contract: opts[:verification_contract])
           options = opts.merge(request: runtime.request, verification_contract: runtime.verification_contract)
           sid = opts[:session_id].to_s
-          lease = PWN::Sessions.activate(session_id: sid) if !sid.empty? && File.file?(File.join(PWN::Sessions.sessions_dir, "#{sid}.jsonl"))
+          mission_ledger = defined?(Metrics) && agent_flag(key: :mission_ledger, default: true) != false
+          mission_previous = Metrics.mission_begin!(request: runtime.request, intent: request_intent(request: runtime.request), nested: opts[:nested]) if mission_ledger
+          lease = PWN::AI::Sessions.activate(session_id: sid) if !sid.empty? && File.file?(File.join(PWN::AI::Sessions.sessions_dir, "#{sid}.jsonl"))
           original_system = opts[:system_role_content]
           begin
             run_turn(options)
@@ -3279,6 +3311,7 @@ module PWN
           begin
             runtime&.finish!(status: 'incomplete', stage: :controller) unless runtime&.outcome
             row = scope&.close(runtime, opts[:request], interrupted: failure.is_a?(Interrupt))
+            Metrics.mission_close!(previous: mission_previous, status: row.is_a?(Hash) ? row[:status] : runtime&.outcome&.dig(:status), engine: active_engine, session_id: sid, nested: opts[:nested]) if mission_ledger
             previous_runtime.accept_child!(runtime: runtime) if previous_runtime && runtime && previous_runtime != runtime
             scope.notify(opts[:on_outcome], row, failure) if runtime || scope&.id
           ensure
@@ -3288,7 +3321,7 @@ module PWN
               Policy.attach_episode!(episode: previous_episode) if scoped
               Thread.current[:pwn_loop_submission_scope] = previous_scope
               Thread.current[:pwn_request_runtime] = previous_runtime
-              PWN::Sessions.deactivate(lease: lease)
+              PWN::AI::Sessions.deactivate(lease: lease)
               execution_lease&.close
             end
           end
@@ -3302,7 +3335,7 @@ module PWN
 
           return if sid.empty?
 
-          root = PWN::Sessions.sessions_dir
+          root = PWN::AI::Sessions.sessions_dir
           FileUtils.mkdir_p(root)
           lock = File.open(File.join(root, ".#{Digest::SHA256.hexdigest(sid)}.execution.lock"), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600) # rubocop:disable Style/FileOpen -- Loop owns lifetime
           lock.close_on_exec = true
@@ -3356,7 +3389,7 @@ module PWN
         end
 
         private_class_method def self.final_verification(opts = {})
-          Reward.run_verification(request: opts[:request], session_id: opts[:session_id], contract: opts[:contract])
+          Learning::Reward.run_verification(request: opts[:request], session_id: opts[:session_id], contract: opts[:contract])
         rescue StandardError => e
           { status: :unknown, error: "#{e.class}: #{e.message}", checks: [] }
         end
@@ -3378,7 +3411,7 @@ module PWN
           request = opts[:request]
           session_id = opts[:session_id]
           messages = [{ role: 'system', content: system }]
-          messages.concat(Learning.exemplars_for(request: request)) if opts[:local] && defined?(Learning) && Learning.respond_to?(:exemplars_for)
+          messages.concat(Learning::Learning.exemplars_for(request: request)) if opts[:local] && defined?(Learning) && Learning::Learning.respond_to?(:exemplars_for)
           messages.concat(session_chat_history(session_id: session_id, skip_request: request))
           messages << { role: 'user', content: request }
           append_session(session_id: session_id, role: 'user', content: request)
@@ -3427,7 +3460,7 @@ module PWN
         end
 
         private_class_method def self.log_supports?(opts = {})
-          defined?(PWN::Plugins::Log) && PWN::Plugins::Log.respond_to?(opts.fetch(:method))
+          defined?(PWN::Log::Log) && PWN::Log::Log.respond_to?(opts.fetch(:method))
         end
 
         private_class_method def self.debug_provider_hop(opts = {})
@@ -3492,7 +3525,7 @@ module PWN
           end
           debug_progress(msg: "intent=#{intent} engine=#{engine}", debug: opts[:debug])
           expose_current_session(session_id: session_id)
-          Mistakes.check_user_correction(request: request, session_id: session_id) if defined?(Mistakes)
+          Learning::Mistakes.check_user_correction(request: request, session_id: session_id) if defined?(Learning::Mistakes)
 
           allow_text_only = steering.nil? && required_artifacts.empty? && cheap_returns_allowed?(opts)
           cheap = allow_text_only && %i[greeting howto recall].include?(intent)
@@ -3550,7 +3583,8 @@ module PWN
           end
 
           # --- act / recon / autonomous_goal: full context + tools ---
-          ts_state = advisory_state(request: request) unless chat
+          tools_off = ReplyWindow.send(:tools_off?, request_opts: opts, runtime: runtime, nested: nested, input_pages: input_pages)
+          ts_state = advisory_state(request: request) unless chat || tools_off
           system_role_content = opts[:system_role_content] || PromptBuilder.build(session_id: session_id, request: request, mode: (:conversation if chat))
 
           Registry.discover
@@ -3580,7 +3614,7 @@ module PWN
             core_only = true
           end
           pool = { enabled: opts[:enabled_toolsets], core_only: core_only, intent: intent }
-          tools = Registry.definitions(pool.merge(relevance: request, trusted_context: trusted_context)) unless chat
+          tools = Registry.definitions(pool.merge(relevance: request, trusted_context: trusted_context)) unless chat || tools_off
           no_tools = Array(tools).empty?
           Thread.current[:pwn_loop_no_tools] = no_tools
           messages = initial_run_messages(opts.merge(request: request, system_role_content: system_role_content, local: local))
@@ -3655,7 +3689,7 @@ module PWN
               hop_exit = 'unwind'
               t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
               begin
-                msg = reply_window.model(messages: messages) { call_engine(messages: messages, tools: tools, ts_state: ts_state, conversation: chat) }
+                msg = reply_window.model(messages: messages) { call_engine(messages: messages, tools: tools, ts_state: ts_state, conversation: chat, tools_off: tools_off) }
                 hop_exit = 'returned'
               ensure
                 elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
@@ -3683,7 +3717,7 @@ module PWN
               raise
             end
             steering&.checkpoint(messages: messages)
-            PWN::Plugins::TTYSpinner.halt_all! if defined?(PWN::Plugins::TTYSpinner)
+            PWN::Log::TTYSpinner.halt_all! if defined?(PWN::Log::TTYSpinner)
             wait_trace_step!(label: 'engine', nested: nested)
             if msg.is_a?(DisplayReply)
               txt = finish_display_reply(opts.slice(:conversation, :force_tools, :verification_contract, :on_notice, :session_id, :steering, :request)
@@ -3719,7 +3753,7 @@ module PWN
 
             # Belt-and-suspenders: plain-text shell(...) / tool forms from local
             # models under weak TEMPLATE {{ .Prompt }} become real tool_calls.
-            if !chat && calls.empty? && !text.strip.empty? &&
+            if !chat && !tools_off && calls.empty? && !text.strip.empty? &&
                defined?(Dispatch) && Dispatch.respond_to?(:tool_calls_from_text)
               coerced = Dispatch.tool_calls_from_text(text: text)
               if coerced.any?
@@ -3763,7 +3797,7 @@ module PWN
               verification_outcome = nil
               if opts[:verification_contract]
                 report = final_verification(request: request, session_id: session_id, contract: opts[:verification_contract].merge(actions: verified_actions, answer: text))
-                verification_outcome = Reward.resolve_outcome(outcome: { score: nil, source: :verification, verification: report })
+                verification_outcome = Learning::Reward.resolve_outcome(outcome: { score: nil, source: :verification, verification: report })
                 on_tool&.call('verification', {}, JSON.generate(PWN::AI::Agent::Result.utf8_value(value: report)))
                 unless report[:status].to_s == 'pass'
                   status = report[:status].to_s == 'fail' ? 'incomplete' : 'verification_error'
@@ -3807,7 +3841,7 @@ module PWN
               debug_final_text!(text: text)
               final_chars = text.to_s.length
               append_session(session_id: session_id, role: 'assistant', content: text)
-              Learning.auto_introspect(session_id: session_id, request: request, final: text, predicted: predicted, ts_state: ts_state) if defined?(Learning) && !nested && !no_tools && should_auto_introspect?(local: local, turn_fails: turn_fails, iter: i)
+              Learning::Learning.auto_introspect(session_id: session_id, request: request, final: text, predicted: predicted, ts_state: ts_state) if defined?(Learning) && !nested && !no_tools && should_auto_introspect?(local: local, turn_fails: turn_fails, iter: i)
               maybe_finish_policy(session_id: session_id, proxy_ok: true, ts_state: ts_state,
                                   score: verification_outcome&.dig(:training_score), confidence: verification_outcome&.dig(:confidence),
                                   verdict: verification_outcome&.dig(:verdict), attribution: verification_outcome&.dig(:verification, :attribution))
@@ -3876,7 +3910,7 @@ module PWN
                 persist = tele.dig(:mistake, :count).to_i
                 count   = [turn_fails[fkey], persist].max
                 begin
-                  hint = defined?(Mistakes) ? Mistakes.correction_hint(tool: name, error: tele[:err] || raw[0, 300]) : ''
+                  hint = defined?(Learning::Mistakes) ? Learning::Mistakes.correction_hint(tool: name, error: tele[:err] || raw[0, 300]) : ''
                 rescue Errno::EACCES, Errno::EPERM, Errno::EROFS
                   on_tool&.call(name, args, result)
                   txt = terminal_effect_blocker(runtime: runtime)
@@ -3891,12 +3925,12 @@ module PWN
                 # S2 — counterfactual A/B: at the repeat threshold, fork an
                 # alt-persona branch, judge both, inject the winner. Real
                 # advantage estimation; (loser, winner) → DPO preference.
-                thresh = defined?(Mistakes) ? Mistakes::REPEAT_THRESHOLD : 3
+                thresh = defined?(Learning::Mistakes) ? Learning::Mistakes::REPEAT_THRESHOLD : 3
                 # P17 — never fork counterfactual when budget fingerprints dominate:
                 # CF is another mini agent loop and is the #1 amplifier of
                 # iteration-budget exhaustion on this host.
-                if count >= thresh && !retryable_execution_failure?(raw: raw) && !escalated && defined?(Curriculum) && !budget_exhaustion_hot? && !opts[:solve_handoff]
-                  cf = (turn_fails["cf:#{fkey}"] += 1) == 1 ? Curriculum.counterfactual(request: request, name: name, args: args, error: tele[:err] || raw[0, 200], hint: hint) : nil
+                if count >= thresh && !retryable_execution_failure?(raw: raw) && !escalated && defined?(Learning::Curriculum) && !budget_exhaustion_hot? && !opts[:solve_handoff]
+                  cf = (turn_fails["cf:#{fkey}"] += 1) == 1 ? Learning::Curriculum.counterfactual(request: request, name: name, args: args, error: tele[:err] || raw[0, 200], hint: hint) : nil
                   hint = "#{hint}\n[pwn-ai/counterfactual] branch #{cf[:branch]} (score=#{cf[:score].round(2)}): #{cf[:content]}" if cf
                 end
                 result = guard_repeated_failure(name: name, count: count, hint: hint, raw: raw, result: result, mistake: tele[:mistake], args: args, shape: tele.dig(:mistake, :shape))
@@ -3938,7 +3972,7 @@ module PWN
         rescue Interrupt
           Thread.current[:pwn_log_progress] = false
           if log_supports?(method: :note_interrupt!)
-            PWN::Plugins::Log.note_interrupt!(where: 'CTRL+C', which_self: self)
+            PWN::Log::Log.note_interrupt!(where: 'CTRL+C', which_self: self)
           else
             debug_progress(msg: 'Interrupt CTRL+C')
           end
@@ -3950,7 +3984,7 @@ module PWN
             return msg
           end
           if log_supports?(method: :note_exception!)
-            PWN::Plugins::Log.note_exception!(error: e, where: 'Loop.run', which_self: self)
+            PWN::Log::Log.note_exception!(error: e, where: 'Loop.run', which_self: self)
           else
             debug_progress(msg: "exception Loop.run #{e.class}: #{e.message}\n#{Array(e.backtrace).join("\n")}", keep_newlines: true, cap: 0)
           end
@@ -4095,7 +4129,7 @@ module PWN
             # Run run and return its result
             #{self}.run(
               request: 'required - what the human typed',
-              session_id: 'optional - PWN::Sessions id (transcript is appended to it)',
+              session_id: 'optional - PWN::AI::Sessions id (transcript is appended to it)',
               submission_id: 'optional - a pending receipt reserved by the caller; nested loops do not claim it',
               runtime: 'optional - request-owned RequestRuntime, including a restored checkpoint',
               request_id: 'optional - stable request identity for the durable evidence checkpoint',
@@ -4113,7 +4147,7 @@ module PWN
               account: 'optional - operator account id to bind',
               force_tools: 'optional - force tools value consumed by #run',
               nested: 'optional - true for Swarm/child Loop.run (skip RN footer)',
-              engine: 'optional - provider name; defaults to PWN::Env ai.active',
+              engine: 'optional - provider name; defaults to PWN::Config::Env ai.active',
               core_only: 'optional - restrict to CORE_TOOLS plus relevant MCP discovery when true',
               trace: 'optional - enable TracePoint debug for this run',
               debug_tee: 'optional - IO to tee debug logs',

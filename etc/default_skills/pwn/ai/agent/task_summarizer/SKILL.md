@@ -28,21 +28,21 @@ Class methods take `(opts = {})` and read `opts`.
 
 ```ruby
 PWN::AI::Agent::TaskSummarizer.help
-PWN::AI::Agent::TaskSummarizer.enabled(opts)
+PWN::AI::Agent::TaskSummarizer.enabled?(opts)
 ```
 
 ## Public methods
 
-- `enabled`
-- `verbose`
-- `llm_plan_enabled`
+- `enabled?`
+- `verbose?`
+- `llm_plan_enabled?`
 - `every_n`
 - `interval_s`
 - `fresh`
-- `needs_task_breakdown`
+- `needs_task_breakdown?`
 - `plan`
 - `format_plan`
-- `emit_plan`
+- `emit_plan!`
 - `chat_for_plan`
 - `parse_llm_tasks`
 - `fallback_decompose`
@@ -50,32 +50,20 @@ PWN::AI::Agent::TaskSummarizer.enabled(opts)
 - `about_to`
 - `active_task`
 - `unfinished_tasks`
-- `plan_open`
+- `plan_open?`
 - `plan_context`
 - `relevance_query`
 - `active_task_prompt`
 - `canonical_request`
-- `tool_jargon_task`
+- `tool_jargon_task?`
 - `parse_outline_tasks`
-- `unify_plan`
-- `apply_prm_advancement`
-- `record`
-- `emit`
-- `flush`
+- `unify_plan!`
+- `apply_prm_advancement!`
+- `record!`
+- `emit!`
+- `flush!`
 - `authors`
 - `help`
-- `apply_prm_advancement!`
-- `emit!`
-- `emit_plan!`
-- `enabled?`
-- `flush!`
-- `llm_plan_enabled?`
-- `needs_task_breakdown?`
-- `plan_open?`
-- `record!`
-- `tool_jargon_task?`
-- `unify_plan!`
-- `verbose?`
 
 ## Source
 
@@ -83,5 +71,5 @@ PWN::AI::Agent::TaskSummarizer.enabled(opts)
 
 ## Verification
 
-`PWN::AI::Agent::TaskSummarizer.respond_to?(:enabled)` after the
+`PWN::AI::Agent::TaskSummarizer.respond_to?(:enabled?)` after the
 module is loaded. Read the source for parameter names.

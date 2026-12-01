@@ -12,7 +12,7 @@ metadata:
 
 # PWN::WWW::Paypal
 
-This plugin supports paypal.com actions.
+This plugin supports paypal.com actions. Its legacy login adapter selects SMS MFA; YubiKey OATH is unsupported even with confirm: true; it is rejected before login rather than submitting an authenticator code as SMS.
 
 ## When to use
 

@@ -20,14 +20,14 @@ digraph "PWN_Hardware" {
     RF    [label="RF spectrum",                  fillcolor="#fda4af"];
   }
   subgraph cluster_pl {
-    label="PWN::Plugins / SDR"; fontcolor="#a7f3d0"; style=rounded;
+    label="PWN::Hardware / SDR"; fontcolor="#a7f3d0"; style=rounded;
     color="#047857"; bgcolor="#022c22";
     Serial [label="Serial · BusPirate", fillcolor="#6ee7b7"];
     MSR    [label="MSR206",             fillcolor="#6ee7b7"];
     Adb    [label="Android (adb)",      fillcolor="#6ee7b7"];
     Sip    [label="BareSIP · Voice",    fillcolor="#6ee7b7"];
     Sdr    [label="SDR::GQRX · Flipper\nDecoder::* (run_iq)",fillcolor="#6ee7b7"];
-    FfiSdr [label="FFI::RTLSdr · HackRF\nAdalmPluto · SoapySDR\nVolk · Liquid · FFTW",fillcolor="#34d399"];
+    FfiSdr [label="Hardware::SDR\nRTLSdr · HackRF · Pluto\nSoapySDR · Volk · Liquid · FFTW",fillcolor="#34d399"];
     Sdr -> FfiSdr;
   }
   subgraph cluster_out {

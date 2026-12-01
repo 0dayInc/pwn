@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-describe PWN::AI::Agent::Engagement, 'RoE parse failures' do
+describe PWN::Engagement, 'RoE parse failures' do
   include_context 'pwn tmp sandbox'
 
   before do

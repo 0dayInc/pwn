@@ -12,10 +12,10 @@ RSpec.describe 'PWN::AI::CLI' do
     include_context 'pwn tmp sandbox'
 
     it 'resumes an explicitly selected prior session without creating a replacement objective' do
-      allow(PWN::Config).to receive(:refresh_env)
-      session = PWN::Sessions.create(source: 'fixture')
+      allow(PWN::Config::Mgmt).to receive(:refresh_env)
+      session = PWN::AI::Sessions.create(source: 'fixture')
       PWN::AI::Agent::OpenGoal.begin!(request: 'Original objective', session_id: session[:id])
-      expect(PWN::Sessions).not_to receive(:create)
+      expect(PWN::AI::Sessions).not_to receive(:create)
       expect(PWN::AI::CLI).to receive(:mission_request) do |opts|
         expect(opts).to include(session_id: session[:id], request: 'continue')
         { outcome: { status: 'blocked' }, final: 'Not complete' }
@@ -24,8 +24,8 @@ RSpec.describe 'PWN::AI::CLI' do
     end
 
     it 'requires explicit approval for a new replacement objective and authored contract' do
-      allow(PWN::Config).to receive(:refresh_env)
-      session = PWN::Sessions.create(source: 'fixture')
+      allow(PWN::Config::Mgmt).to receive(:refresh_env)
+      session = PWN::AI::Sessions.create(source: 'fixture')
       PWN::AI::Agent::OpenGoal.begin!(request: 'Original objective', session_id: session[:id])
       path = File.join(@tmp, 'contract.json')
       contract = { requirements: ['New objective'], checks: [{ requirement: 'New objective', kind: 'answer', expected: 'fixture' }] }
@@ -40,7 +40,7 @@ RSpec.describe 'PWN::AI::CLI' do
     end
 
     it 'returns nonzero for an incomplete request even when provider prose claims success' do
-      allow(PWN::Config).to receive(:refresh_env)
+      allow(PWN::Config::Mgmt).to receive(:refresh_env)
       allow(PWN::AI::Agent::Loop).to receive(:run) do |opts|
         opts.fetch(:on_outcome).call(status: 'incomplete', unmet: ['artifact_content_mismatch'])
         'Verified successfully.'
@@ -49,10 +49,10 @@ RSpec.describe 'PWN::AI::CLI' do
     end
 
     it 'starts interactive sessions with a replaceable title, not a fixed generic name' do
-      allow(PWN::Config).to receive(:refresh_env)
-      expect(PWN::Plugins::REPL).to receive(:start) do |opts|
+      allow(PWN::Config::Mgmt).to receive(:refresh_env)
+      expect(PWN::Runtime::REPL).to receive(:start) do |opts|
         sid = opts[:ai_session_id]
-        expect(PWN::Sessions.provisional_title(session_id: sid, request: 'Investigate startup')[:title]).to eq('Investigate startup')
+        expect(PWN::AI::Sessions.provisional_title(session_id: sid, request: 'Investigate startup')[:title]).to eq('Investigate startup')
       end
       expect(PWN::AI::CLI.run(argv: [], output: StringIO.new)).to eq(0)
     end
@@ -68,7 +68,7 @@ RSpec.describe 'PWN::AI::CLI' do
     Dir.mktmpdir('pwn-cli-policy-', '/tmp') do |root|
       snapshot = File.join(root, 'snapshot.json')
       File.write(snapshot, JSON.generate(q: {}, h: {}, visits: {}, returns: [], n_updates: 0, td_abs_sum: 0.0))
-      expect(PWN::Config).not_to receive(:refresh_env)
+      expect(PWN::Config::Mgmt).not_to receive(:refresh_env)
       expect(PWN::AI::Agent::Loop).not_to receive(:run)
       out = StringIO.new
       expect(PWN::AI::CLI.run(argv: ['--policy', 'evaluate', '--baseline', snapshot, '--candidate', snapshot], output: out)).to eq(0)
@@ -96,7 +96,7 @@ RSpec.describe 'PWN::AI::CLI' do
       live = File.join(root, 'live.json')
       FileUtils.cp(baseline, live)
       argv = ['--policy', 'promote', '--baseline', baseline, '--candidate', candidate, '--reports', reports, '--live-policy', live]
-      expect(PWN::Config).not_to receive(:refresh_env)
+      expect(PWN::Config::Mgmt).not_to receive(:refresh_env)
       expect(PWN::AI::Agent::Loop).not_to receive(:run)
       [[], ['--approve-policy-change'], ['--policy-writers-stopped']].each do |flags|
         expect(PWN::AI::CLI.run(argv: argv + flags, output: StringIO.new)).to eq(1)
@@ -152,8 +152,8 @@ RSpec.describe 'PWN::AI::CLI' do
     Dir.mktmpdir('pwn-cli-policy-', '/tmp') do |root|
       path = File.join(root, 'invalid.json')
       File.write(path, 'not json')
-      expect(PWN::Config).not_to receive(:refresh_env)
-      expect(PWN::Sessions).not_to receive(:create)
+      expect(PWN::Config::Mgmt).not_to receive(:refresh_env)
+      expect(PWN::AI::Sessions).not_to receive(:create)
       expect(PWN::AI::Agent::Loop).not_to receive(:run)
       [
         ['--policy', 'evaluate', '--baseline', path, '--candidate', path],
@@ -174,11 +174,11 @@ RSpec.describe 'PWN::AI::CLI' do
   end
 
   it 'replays a real saved trace without configuration or tool execution' do
-    require 'pwn/session_trace'
+    require 'pwn/ai/sessions/trace'
     Dir.mktmpdir do |root|
-      allow(PWN::Sessions).to receive(:sessions_dir).and_return(root)
-      PWN::SessionTrace.append(session_id: 'cli-fixture', event: 'request', data: { content: 'saved evidence' })
-      expect(PWN::Config).not_to receive(:refresh_env)
+      allow(PWN::AI::Sessions).to receive(:sessions_dir).and_return(root)
+      PWN::AI::Sessions::Trace.append(session_id: 'cli-fixture', event: 'request', data: { content: 'saved evidence' })
+      expect(PWN::Config::Mgmt).not_to receive(:refresh_env)
       out = StringIO.new
       expect(PWN::AI::CLI.run(argv: ['--replay', 'cli-fixture'], output: out)).to eq(0)
       expect(JSON.parse(out.string)['data']['content']).to eq('saved evidence')
@@ -190,8 +190,8 @@ RSpec.describe 'PWN::AI::CLI' do
     Dir.mktmpdir do |root|
       source = File.join(root, 'sample')
       FileUtils.cp('/bin/true', source)
-      allow(PWN::Sessions).to receive(:sessions_dir).and_return(root)
-      allow(PWN::Config).to receive(:refresh_env)
+      allow(PWN::AI::Sessions).to receive(:sessions_dir).and_return(root)
+      allow(PWN::Config::Mgmt).to receive(:refresh_env)
       allow(PWN::AI::Context).to receive(:ingestion_db_path).and_return(File.join(root, 'evidence.db'))
       allow_any_instance_of(Net::HTTP).to receive(:request).and_raise(Errno::ECONNREFUSED)
       expect(PWN::AI::CLI).to receive(:mission_request) do |args|
@@ -209,19 +209,19 @@ RSpec.describe 'PWN::AI::CLI' do
   end
 
   it 'starts the interactive AI REPL using the pre-ingested session' do
-    allow(PWN::Config).to receive(:refresh_env)
-    expect(PWN::Sessions).to receive(:register_activity_owner).and_call_original
-    allow(PWN::Sessions).to receive(:create).and_return(id: 'cli-interactive')
-    expect(PWN::Plugins::REPL).to receive(:start).with(ai_session_id: 'cli-interactive', ai_session_lease: nil)
+    allow(PWN::Config::Mgmt).to receive(:refresh_env)
+    expect(PWN::AI::Sessions).to receive(:register_activity_owner).and_call_original
+    allow(PWN::AI::Sessions).to receive(:create).and_return(id: 'cli-interactive')
+    expect(PWN::Runtime::REPL).to receive(:start).with(ai_session_id: 'cli-interactive', ai_session_lease: nil)
     expect(PWN::AI::CLI.run(argv: [])).to eq(0)
   end
 
   it 'reruns a saved harmless tool inside bubblewrap without loading credentials' do
-    require 'pwn/session_trace'
+    require 'pwn/ai/sessions/trace'
     Dir.mktmpdir do |root|
-      allow(PWN::Sessions).to receive(:sessions_dir).and_return(root)
-      PWN::SessionTrace.append(session_id: 'cli-rerun', event: 'tool_call', data: { name: 'shell', arguments: { command: 'printf isolated-fixture' } })
-      expect(PWN::Config).not_to receive(:refresh_env)
+      allow(PWN::AI::Sessions).to receive(:sessions_dir).and_return(root)
+      PWN::AI::Sessions::Trace.append(session_id: 'cli-rerun', event: 'tool_call', data: { name: 'shell', arguments: { command: 'printf isolated-fixture' } })
+      expect(PWN::Config::Mgmt).not_to receive(:refresh_env)
       out = StringIO.new
       expect(PWN::AI::CLI.run(argv: ['--rerun', 'cli-rerun'], output: out)).to eq(0)
       expect(JSON.parse(out.string)['results'].first['stdout']).to eq('isolated-fixture')
@@ -234,10 +234,10 @@ RSpec.describe 'PWN::AI::CLI' do
   end
 
   it 'returns failure when an isolated rerun tool exits unsuccessfully' do
-    require 'pwn/session_trace'
+    require 'pwn/ai/sessions/trace'
     Dir.mktmpdir do |root|
-      allow(PWN::Sessions).to receive(:sessions_dir).and_return(root)
-      PWN::SessionTrace.append(session_id: 'cli-failure', event: 'tool_call', data: { name: 'shell', arguments: { command: 'exit 7' } })
+      allow(PWN::AI::Sessions).to receive(:sessions_dir).and_return(root)
+      PWN::AI::Sessions::Trace.append(session_id: 'cli-failure', event: 'tool_call', data: { name: 'shell', arguments: { command: 'exit 7' } })
       expect(PWN::AI::CLI.run(argv: ['--rerun', 'cli-failure'], output: StringIO.new)).to eq(1)
     end
   end
@@ -263,7 +263,7 @@ RSpec.describe 'PWN::AI::CLI' do
 
   it 'writes a mission ledger for --plan-only and binds it on --execute' do
     home = Dir.mktmpdir('pwn-cli-mission-')
-    allow(PWN::Config).to receive(:refresh_env)
+    allow(PWN::Config::Mgmt).to receive(:refresh_env)
     stub_const('PWN::AI::Agent::Mission::ROOT', File.join(home, 'missions'))
     stub_const('PWN::AI::Agent::OpenGoal::GOAL_FILE', File.join(home, 'open_goal.json'))
     stub_const('PWN::AI::Agent::TaskDAG::ROOT', File.join(home, 'runs'))
@@ -282,7 +282,7 @@ RSpec.describe 'PWN::AI::CLI' do
 
   it 'rejects an inferred shell step on operator execute' do
     home = Dir.mktmpdir('pwn-cli-shell-')
-    allow(PWN::Config).to receive(:refresh_env)
+    allow(PWN::Config::Mgmt).to receive(:refresh_env)
     stub_const('PWN::AI::Agent::Mission::ROOT', File.join(home, 'missions'))
     path = File.join(home, 'dag.yaml')
     File.write(path, YAML.dump('steps' => [{ 'id' => 's1', 'tool' => 'shell', 'args' => { 'command' => 'true' }, 'dependencies' => [] }]))
@@ -296,8 +296,8 @@ RSpec.describe 'PWN::AI::CLI' do
 
     it 'prints the provider-confirmed effort restriction and exits nonzero' do
       require 'rest-client'
-      allow(PWN::Config).to receive(:refresh_env)
-      PWN::Env[:ai] = { active: :grok, grok: { model: 'grok-4.7', reasoning_effort: 'high', key: 'fixture-only' }, agent: { plan_first: false } }
+      allow(PWN::Config::Mgmt).to receive(:refresh_env)
+      PWN::Config::Env[:ai] = { active: :grok, providers: { grok: { model: 'grok-4.7', reasoning_effort: 'high', key: 'fixture-only' } }, agent: { plan_first: false } }
       body = JSON.generate(error: 'Reasoning effort high is unavailable on this plan. Private fixture detail.')
       response = Struct.new(:code, :body, :headers).new(403, body, {})
       allow(RestClient::Request).to receive(:execute).and_raise(RestClient::Forbidden.new(response))

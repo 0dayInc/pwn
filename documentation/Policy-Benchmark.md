@@ -27,7 +27,7 @@ It does **not** require an improvement of a predetermined size.
 
 ## Relation to existing evaluation
 
-`lib/pwn/ai/agent/curriculum.rb` provides live self-play, judge-based practice,
+`lib/pwn/ai/agent/learning/curriculum.rb` provides live self-play, judge-based practice,
 mistake-derived evaluation prompts, and adapter training/promotion gates. This
 module does not invoke those paths. It provides a small, independently
 scored experiment where the training labels come from actual task achievement,
@@ -53,7 +53,7 @@ promotion.
    This is isolation for trusted fixed handlers, not a sandbox for untrusted code.
 2. **Paired arms.** Run `off`, then `on`, resetting Policy between them. Both arms
    start empty and execute the identical training schedule. The only learning
-   switch is `PWN::Env[:ai][:agent][:policy]`. No Q entries, visits, episode counts,
+   switch is `PWN::Config::Env[:ai][:agent][:policy]`. No Q entries, visits, episode counts,
    or rewards are seeded directly. Other learning modules are not loaded.
 3. **Training only.** There are four training fixtures: two numeric sorting tasks
    and two active-inventory filtering tasks. Six fixed exploration rounds execute
@@ -281,8 +281,10 @@ Neither approval flag alone is sufficient. There is no default live path,
 automatic promotion, target discovery, network task, or model training in this
 CLI path. Reports and receipts are operator-owned local JSON, not executable
 configuration; neither can supply approval flags. Existing `Learning.rsi_tick`
-only snapshots measured rates and records a regression lesson. It does not call
-this gate, generate candidates, schedule practice, or approve changes. The
+only snapshots measured rates (ESR, and the per-request-class mission efficiency
+trend from `Metrics.mission_trend`) and records a regression lesson or failed
+outcome. It does not call this gate, generate candidates, schedule practice, or
+approve changes. The
 broader online learning and curriculum paths remain unchanged and separate.
 
 Focused verification commands (no hardware, providers, or live models):
@@ -290,7 +292,7 @@ Focused verification commands (no hardware, providers, or live models):
 ```sh
 bundle exec rspec spec/lib/pwn/ai/cli_spec.rb \
   spec/lib/pwn/ai/agent/policy_evaluation_spec.rb \
-  spec/lib/pwn/ai/agent/learning_spec.rb spec/lib/pwn/ai/agent/rsi_metrics_spec.rb
+  spec/lib/pwn/ai/agent/learning/learning_spec.rb spec/lib/pwn/ai/agent/rsi_metrics_spec.rb
 bundle exec rubocop lib/pwn/ai/cli.rb spec/lib/pwn/ai/cli_spec.rb \
   spec/lib/pwn/ai/agent/rsi_metrics_spec.rb
 ```

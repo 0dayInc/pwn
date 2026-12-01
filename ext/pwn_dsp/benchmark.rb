@@ -2,10 +2,10 @@
 
 # Run: bundle exec ruby -Ilib ext/pwn_dsp/benchmark.rb
 require 'pwn'
-require 'pwn/ffi/dsp_native'
+require 'pwn/hardware/sdr/dsp_native'
 require 'json'
 
-dsp = PWN::SDR::Decoder::DSP
+dsp = PWN::Hardware::SDR::Decoder::DSP
 raw = Random.new(71).bytes(2 * 1_048_576)
 dsp.native = false
 iq = dsp.unpack_cu8(data: raw)

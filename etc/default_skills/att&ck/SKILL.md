@@ -58,9 +58,9 @@ Examples: `references/T1059.md`, `references/T1059.001.md`,
 
 - Always: `skills_recall` this skill, then read the technique file.
 - Then: `capec` and `cwe` for mapped IDs.
-- Host: `pwn_eval`, shell, `PWN::Plugins::PS`.
-- HTTP: `PWN::Plugins::BurpSuite` / `TransparentBrowser`.
-- Network: `PWN::Plugins::Packet`.
+- Host: `pwn_eval`, shell, `PWN::Runtime::PS`.
+- HTTP: `PWN::Scan::BurpSuite` / `TransparentBrowser`.
+- Network: `PWN::Net::Packet`.
 
 ## Pitfalls
 

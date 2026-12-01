@@ -189,7 +189,7 @@ module PWN
           reattach = []
           Array(row[:jobs]).each do |job|
             jid = (job[:id] || job['id']).to_s
-            status = PWN::Plugins::Jobs.status(id: jid)
+            status = PWN::Runtime::Jobs.status(id: jid)
             next unless status[:status].to_s == 'LOST'
 
             offset = job[:log_offset]
@@ -211,7 +211,7 @@ module PWN
           return false unless row
 
           Array(row[:jobs]).any? do |job|
-            PWN::Plugins::Jobs.status(id: (job[:id] || job['id']).to_s)[:status].to_s == 'RUNNING'
+            PWN::Runtime::Jobs.status(id: (job[:id] || job['id']).to_s)[:status].to_s == 'RUNNING'
           end
         rescue StandardError
           false
@@ -237,6 +237,96 @@ module PWN
 
         public_class_method def self.authors
           "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
+        end
+
+        private_class_method def self.mutate!(opts = {})
+          id = opts[:id].to_s
+          raise 'ERROR: id is required' if id.empty?
+
+          FileUtils.mkdir_p(ROOT)
+          File.open(File.join(ROOT, "#{id}.lock"), File::RDWR | File::CREAT, 0o600) do |lock|
+            lock.flock(File::LOCK_EX)
+            row = read_row(id: id) || {}
+            yield row
+            write_row(row: row)
+            row
+          end
+        end
+
+        private_class_method def self.read_row(opts = {})
+          path = path_for(id: opts[:id])
+          return nil unless File.file?(path)
+
+          JSON.parse(File.read(path), symbolize_names: true)
+        rescue StandardError
+          nil
+        end
+
+        private_class_method def self.write_row(opts = {})
+          row = opts[:row]
+          row[:updated_at] = Time.now.utc.iso8601
+          path = path_for(id: row[:id])
+          File.write(path, "#{JSON.pretty_generate(row)}\n")
+          File.chmod(0o600, path)
+          row
+        end
+
+        private_class_method def self.path_for(opts = {})
+          File.join(ROOT, "#{opts[:id]}.json")
+        end
+
+        private_class_method def self.write_active(opts = {})
+          FileUtils.mkdir_p(ROOT)
+          File.write(File.join(ROOT, 'active'), opts[:id].to_s)
+        end
+
+        private_class_method def self.clear_active(opts = {})
+          path = File.join(ROOT, 'active')
+          return unless File.file?(path) && File.read(path).strip == opts[:id].to_s
+
+          File.delete(path)
+        rescue StandardError
+          nil
+        end
+
+        private_class_method def self.append_unique(opts = {})
+          row = opts[:row]
+          key = opts[:key]
+          value = opts[:value].to_s
+          row[key] = Array(row[key])
+          row[key] << value unless value.empty? || row[key].include?(value)
+        end
+
+        private_class_method def self.checkpoints_done?(opts = {})
+          row = opts[:row]
+          return false if row[:run_id].to_s.empty?
+
+          dir = File.join(row[:root].to_s, row[:run_id].to_s)
+          path = File.join(dir, 'dag.yaml')
+          return false unless File.file?(path)
+
+          dag = YAML.safe_load_file(path)
+          steps = Array(dag['steps'] || dag[:steps]).map { |step| (step['id'] || step[:id]).to_s }
+          done_path = File.join(dir, 'checkpoints.jsonl')
+          return false unless File.file?(done_path)
+
+          done = File.readlines(done_path).each_with_object({}) do |line, acc|
+            parsed = JSON.parse(line)
+            acc[parsed['id']] = true if parsed['status'] == 'completed'
+          rescue JSON::ParserError
+            next
+          end
+          !steps.empty? && steps.all? { |step_id| done[step_id] }
+        rescue StandardError
+          false
+        end
+
+        private_class_method def self.elapsed?(opts = {})
+          row = opts[:row]
+          started = Time.parse(row[:started_at].to_s)
+          Time.now - started >= row[:min_seconds].to_i
+        rescue StandardError
+          false
         end
 
         public_class_method def self.help
@@ -361,96 +451,6 @@ module PWN
             #{self}.authors
           "
           constants.sort
-        end
-
-        private_class_method def self.mutate!(opts = {})
-          id = opts[:id].to_s
-          raise 'ERROR: id is required' if id.empty?
-
-          FileUtils.mkdir_p(ROOT)
-          File.open(File.join(ROOT, "#{id}.lock"), File::RDWR | File::CREAT, 0o600) do |lock|
-            lock.flock(File::LOCK_EX)
-            row = read_row(id: id) || {}
-            yield row
-            write_row(row: row)
-            row
-          end
-        end
-
-        private_class_method def self.read_row(opts = {})
-          path = path_for(id: opts[:id])
-          return nil unless File.file?(path)
-
-          JSON.parse(File.read(path), symbolize_names: true)
-        rescue StandardError
-          nil
-        end
-
-        private_class_method def self.write_row(opts = {})
-          row = opts[:row]
-          row[:updated_at] = Time.now.utc.iso8601
-          path = path_for(id: row[:id])
-          File.write(path, "#{JSON.pretty_generate(row)}\n")
-          File.chmod(0o600, path)
-          row
-        end
-
-        private_class_method def self.path_for(opts = {})
-          File.join(ROOT, "#{opts[:id]}.json")
-        end
-
-        private_class_method def self.write_active(opts = {})
-          FileUtils.mkdir_p(ROOT)
-          File.write(File.join(ROOT, 'active'), opts[:id].to_s)
-        end
-
-        private_class_method def self.clear_active(opts = {})
-          path = File.join(ROOT, 'active')
-          return unless File.file?(path) && File.read(path).strip == opts[:id].to_s
-
-          File.delete(path)
-        rescue StandardError
-          nil
-        end
-
-        private_class_method def self.append_unique(opts = {})
-          row = opts[:row]
-          key = opts[:key]
-          value = opts[:value].to_s
-          row[key] = Array(row[key])
-          row[key] << value unless value.empty? || row[key].include?(value)
-        end
-
-        private_class_method def self.checkpoints_done?(opts = {})
-          row = opts[:row]
-          return false if row[:run_id].to_s.empty?
-
-          dir = File.join(row[:root].to_s, row[:run_id].to_s)
-          path = File.join(dir, 'dag.yaml')
-          return false unless File.file?(path)
-
-          dag = YAML.safe_load_file(path)
-          steps = Array(dag['steps'] || dag[:steps]).map { |step| (step['id'] || step[:id]).to_s }
-          done_path = File.join(dir, 'checkpoints.jsonl')
-          return false unless File.file?(done_path)
-
-          done = File.readlines(done_path).each_with_object({}) do |line, acc|
-            parsed = JSON.parse(line)
-            acc[parsed['id']] = true if parsed['status'] == 'completed'
-          rescue JSON::ParserError
-            next
-          end
-          !steps.empty? && steps.all? { |step_id| done[step_id] }
-        rescue StandardError
-          false
-        end
-
-        private_class_method def self.elapsed?(opts = {})
-          row = opts[:row]
-          started = Time.parse(row[:started_at].to_s)
-          Time.now - started >= row[:min_seconds].to_i
-        rescue StandardError
-          false
         end
       end
     end

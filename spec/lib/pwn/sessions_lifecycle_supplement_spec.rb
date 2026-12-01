@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PWN::Sessions, 'lifecycle audit regressions' do
+RSpec.describe PWN::AI::Sessions, 'lifecycle audit regressions' do
   include_context 'pwn tmp sandbox'
 
   before do
@@ -18,7 +18,7 @@ RSpec.describe PWN::Sessions, 'lifecycle audit regressions' do
 
   context 'request checkpoint skill destinations' do
     let(:id) { described_class.create[:id] }
-    let(:folder) { File.join(PWN::Config.pwn_skills_path, 'notes') }
+    let(:folder) { File.join(PWN::Config::Mgmt.pwn_skills_path, 'notes') }
     let(:document) { File.join(folder, 'format.md') }
     let(:checkpoint) do
       request = "Write to #{document} and save notes under #{folder}/"

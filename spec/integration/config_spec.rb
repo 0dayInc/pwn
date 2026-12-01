@@ -8,7 +8,7 @@ require 'yaml'
 #  reads + YAML.safe_load only; nothing decrypts, nothing touches ~/.pwn.
 # ─────────────────────────────────────────────────────────────────────────────
 
-RSpec.describe 'PWN::Config / etc/*.EXAMPLE hygiene', :aggregate_failures do
+RSpec.describe 'PWN::Config::Mgmt / etc/*.EXAMPLE hygiene', :aggregate_failures do
   root = File.expand_path('../..', __dir__)
 
   describe 'etc/**/*.{yaml,yml}.EXAMPLE parse cleanly under YAML.safe_load' do
@@ -21,39 +21,39 @@ RSpec.describe 'PWN::Config / etc/*.EXAMPLE hygiene', :aggregate_failures do
     end
   end
 
-  it 'PWN::Env is a Hash and .dig on a non-existent path returns nil (never raises)' do
-    expect(PWN::Env).to be_a(Hash)
-    expect(PWN::Env.dig(:does, :not, :exist)).to be_nil
-    expect { PWN::Env.dig(:ai, :agent, :nope, :nada) }.not_to raise_error
+  it 'PWN::Config::Env is a Hash and .dig on a non-existent path returns nil (never raises)' do
+    expect(PWN::Config::Env).to be_a(Hash)
+    expect(PWN::Config::Env.dig(:does, :not, :exist)).to be_nil
+    expect { PWN::Config::Env.dig(:ai, :agent, :nope, :nada) }.not_to raise_error
   end
 
-  it 'PWN::Config.load_skills honours an explicit path and does not touch ~/.pwn' do
+  it 'PWN::Config::Mgmt.load_skills honours an explicit path and does not touch ~/.pwn' do
     Dir.mktmpdir('pwn_skills_spec') do |dir|
       File.write(File.join(dir, 'probe.md'), "# probe skill\nbody\n")
-      prev = defined?(PWN::Skills) ? PWN::Skills : nil
-      skills = PWN::Config.load_skills(pwn_skills_path: dir)
+      prev = defined?(PWN::AI::Skills) ? PWN::AI::Skills : nil
+      skills = PWN::Config::Mgmt.load_skills(pwn_skills_path: dir)
       expect(skills.keys.map(&:to_sym)).to include(:probe)
       expect(skills[:probe][:type]).to eq(:instruction)
-      expect(PWN::Skills).to eq(skills)
+      expect(PWN::AI::Skills).to eq(skills)
     ensure
-      PWN.send(:remove_const, :Skills) if PWN.const_defined?(:Skills)
-      PWN.const_set(:Skills, prev.freeze) if prev
+      PWN::AI.send(:remove_const, :Skills) if PWN::AI.const_defined?(:Skills, false)
+      PWN::AI.const_set(:Skills, prev.freeze) if prev
     end
   end
 
-  it 'PWN::Config.load_skills reads agentskills.io <name>/SKILL.md with frontmatter' do
+  it 'PWN::Config::Mgmt.load_skills reads agentskills.io <name>/SKILL.md with frontmatter' do
     Dir.mktmpdir('pwn_skills_spec') do |dir|
-      prev = defined?(PWN::Skills) ? PWN::Skills : nil
-      out  = PWN::Config.write_skill(name: 'cfg-probe', description: 'cfg probe desc', content: "step\n", pwn_skills_path: dir)
+      prev = defined?(PWN::AI::Skills) ? PWN::AI::Skills : nil
+      out  = PWN::Config::Mgmt.write_skill(name: 'cfg-probe', description: 'cfg probe desc', content: "step\n", pwn_skills_path: dir)
       expect(File.basename(out[:path])).to eq('SKILL.md')
       expect(File.basename(File.dirname(out[:path]))).to eq('cfg-probe')
-      skills = PWN::Config.load_skills(pwn_skills_path: dir)
+      skills = PWN::Config::Mgmt.load_skills(pwn_skills_path: dir)
       expect(skills[:'cfg-probe'][:format]).to eq(:agentskills)
       expect(skills[:'cfg-probe'][:description]).to eq('cfg probe desc')
       expect(skills[:'cfg-probe'][:frontmatter]['name']).to eq('cfg-probe')
     ensure
-      PWN.send(:remove_const, :Skills) if PWN.const_defined?(:Skills)
-      PWN.const_set(:Skills, prev.freeze) if prev
+      PWN::AI.send(:remove_const, :Skills) if PWN::AI.const_defined?(:Skills, false)
+      PWN::AI.const_set(:Skills, prev.freeze) if prev
     end
   end
 
@@ -68,9 +68,9 @@ RSpec.describe 'PWN::Config / etc/*.EXAMPLE hygiene', :aggregate_failures do
 
   it 'install_default_skills seeds the bundled offensive skills and does not overwrite edits' do
     Dir.mktmpdir('pwn_default_skills') do |dir|
-      expect(PWN::Config).to respond_to(:install_default_skills)
-      expect(PWN::Config).to respond_to(:default_skill_names)
-      names = PWN::Config.default_skill_names
+      expect(PWN::Config::Mgmt).to respond_to(:install_default_skills)
+      expect(PWN::Config::Mgmt).to respond_to(:default_skill_names)
+      names = PWN::Config::Mgmt.default_skill_names
       sops = %w[
         vulnerability-research-fundamentals
         deep-exploitation
@@ -89,12 +89,12 @@ RSpec.describe 'PWN::Config / etc/*.EXAMPLE hygiene', :aggregate_failures do
       ]
       expect(names).to include(*sops)
       expect(names).to include('pwn/www/youtube')
-      expect(names).to include('pwn/plugins/google_workspace')
+      expect(names).to include('pwn/cloud/gcp/google_workspace')
       expect(names.none? { |n| n.include?('/references/') }).to eq(true)
       expect(names).to eq(names.sort)
       expect(names.length).to be > sops.length
       sop_seeded = names.reject { |n| n == 'pwn' || n.start_with?('pwn/') }
-      seeded = PWN::Config.install_default_skills(pwn_skills_path: dir)
+      seeded = PWN::Config::Mgmt.install_default_skills(pwn_skills_path: dir)
       expect(seeded.map { |r| r[:name] }).to match_array(sop_seeded)
       sops.each do |name|
         path = File.join(dir, name, 'SKILL.md')
@@ -107,7 +107,7 @@ RSpec.describe 'PWN::Config / etc/*.EXAMPLE hygiene', :aggregate_failures do
       end
       marker = File.join(dir, 'bug-bounty-hunting', 'SKILL.md')
       File.write(marker, "# user edited\n")
-      again = PWN::Config.install_default_skills(pwn_skills_path: dir)
+      again = PWN::Config::Mgmt.install_default_skills(pwn_skills_path: dir)
       expect(again).to eq([])
       expect(File.read(marker)).to eq("# user edited\n")
       cwe_ref = File.join(dir, 'cwe', 'references', 'CWE-79.md')
@@ -125,14 +125,14 @@ RSpec.describe 'PWN::Config / etc/*.EXAMPLE hygiene', :aggregate_failures do
       expect(File.read(att_ref)).to include('T1059.001')
       expect(File.read(att_ref)).to match(/Exhaustive test/i)
       expect(File.read(att_ref)).not_to match(/hermes/i)
-      gw = File.join(dir, 'pwn', 'plugins', 'google_workspace', 'SKILL.md')
+      gw = File.join(dir, 'pwn', 'cloud', 'gcp', 'google_workspace', 'SKILL.md')
       expect(File.file?(gw)).to eq(true), gw
-      expect(File.read(gw)).to include('PWN::Plugins::GoogleWorkspace')
+      expect(File.read(gw)).to include('PWN::Cloud::GCP::GoogleWorkspace')
       expect(File.read(gw)).to include('gmail_search')
       expect(File.read(gw)).not_to match(/hermes/i)
       expect(File).not_to exist(File.join(dir, 'productivity', 'google-workspace', 'SKILL.md'))
       expect(File).not_to exist(File.join(dir, 'google-workspace', 'SKILL.md'))
-      gw_ref = File.join(dir, 'pwn', 'plugins', 'google_workspace', 'references', 'gmail-search-syntax.md')
+      gw_ref = File.join(dir, 'pwn', 'cloud', 'gcp', 'google_workspace', 'references', 'gmail-search-syntax.md')
       expect(File.file?(gw_ref)).to eq(true), gw_ref
     end
   end
@@ -150,18 +150,18 @@ RSpec.describe 'PWN::Config / etc/*.EXAMPLE hygiene', :aggregate_failures do
       File.write(File.join(nested, 'references', 'deep', 'note.md'), "# note\n")
       FileUtils.mkdir_p(File.join(nested, 'scripts'))
       File.write(File.join(nested, 'scripts', 'skip.rb'), "# helper\n")
-      seeded = PWN::Config.install_default_skills(pwn_skills_path: dest, source: src)
+      seeded = PWN::Config::Mgmt.install_default_skills(pwn_skills_path: dest, source: src)
       expect(seeded.map { |r| r[:name] }).to include('research/nested-probe')
       expect(File.file?(File.join(dest, 'research', 'nested-probe', 'SKILL.md'))).to eq(true)
       expect(File.file?(File.join(dest, 'research', 'nested-probe', 'references', 'deep', 'note.md'))).to eq(true)
       expect(File).not_to exist(File.join(dest, 'research', 'nested-probe', 'scripts', 'skip.rb'))
-      prev = defined?(PWN::Skills) ? PWN::Skills : nil
-      skills = PWN::Config.load_skills(pwn_skills_path: dest)
+      prev = defined?(PWN::AI::Skills) ? PWN::AI::Skills : nil
+      skills = PWN::Config::Mgmt.load_skills(pwn_skills_path: dest)
       expect(skills.keys.map(&:to_s)).to include('research/nested-probe')
       expect(skills[:'research/nested-probe'][:description]).to eq('nested probe desc')
     ensure
-      PWN.send(:remove_const, :Skills) if PWN.const_defined?(:Skills)
-      PWN.const_set(:Skills, prev.freeze) if prev
+      PWN::AI.send(:remove_const, :Skills) if PWN::AI.const_defined?(:Skills, false)
+      PWN::AI.const_set(:Skills, prev.freeze) if prev
     end
   end
 
@@ -174,7 +174,7 @@ RSpec.describe 'PWN::Config / etc/*.EXAMPLE hygiene', :aggregate_failures do
       FileUtils.mkdir_p(File.join(dir, 'osint', 'references'))
       File.write(File.join(dir, 'osint', 'references', 'note.md'), "# note\n")
       FileUtils.mkdir_p(File.join(dir, 'empty-dir'))
-      names = PWN::Config.default_skill_names(source: dir)
+      names = PWN::Config::Mgmt.default_skill_names(source: dir)
       expect(names).to eq(%w[osint research/nested-probe])
     end
   end

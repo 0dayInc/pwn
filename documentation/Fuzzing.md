@@ -1,4 +1,4 @@
-# Fuzzing - `PWN::Plugins::Fuzz` · `Sock` · `Packet`
+# Fuzzing - `PWN::Fuzz::Fuzz` · `Sock` · `Packet`
 
 ![Fuzzing workflow](diagrams/fuzzing-workflow.svg)
 
@@ -8,7 +8,7 @@
 ## Generate
 
 ```ruby
-payloads = PWN::Plugins::Fuzz.http(
+payloads = PWN::Fuzz::Fuzz.http(
   request: "GET /FUZZ HTTP/1.1\r\nHost: lab.invalid\r\n\r\n",
   dictionary: ['a', 'long-input', '%00']
 )
@@ -19,10 +19,10 @@ payloads = PWN::Plugins::Fuzz.http(
 ```ruby
 # For authorized network tests, Fuzz.socket accepts target:, port:, request:,
 # payload: and fuzz_delimeter:. Inspect its help for timeout/encoding controls.
-PWN::Plugins::Fuzz.help
+PWN::Fuzz::Fuzz.help
 ```
 
-For raw L2/L3: `PWN::Plugins::Packet`.
+For raw L2/L3: `PWN::Net::Packet`.
 CLI network fuzzer: `pwn_fuzz_net_app_proto --help` (requires a payload **file**,
 request template and output directory; not `-f seeds/`).
 

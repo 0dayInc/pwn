@@ -36,18 +36,18 @@ replaces, unlocks by guessing, or resets a slot in order to open a vault.
 
 ```ruby
 # The named file must already contain the plaintext you intend to encrypt.
-PWN::Plugins::Vault.create(file: '/path/to/private.yaml', yubikey: { slot: 2 })
+PWN::Vault.create(file: '/path/to/private.yaml', yubikey: { slot: 2 })
 
 # With multiple devices, explicitly select the intended device serial.
 # Serial is a placeholder; replace locally, never paste secrets into a transcript.
 selector = { slot: 2, serial: '12345678' }
-PWN::Plugins::Vault.encrypt(file: '/path/to/another.yaml', yubikey: selector)
+PWN::Vault.encrypt(file: '/path/to/another.yaml', yubikey: selector)
 
 # Read-only: decrypted data exists in memory, not an intermediate file.
-config = PWN::Plugins::Vault.dump(file: '/path/to/private.yaml'); nil
+config = PWN::Vault.dump(file: '/path/to/private.yaml'); nil
 
 # Mutate YAML in memory and atomically publish ciphertext, preserving the backend.
-PWN::Plugins::Vault.update(file: '/path/to/private.yaml') do |document|
+PWN::Vault.update(file: '/path/to/private.yaml') do |document|
   document[:setting] = 'replacement'
 end
 ```
@@ -85,7 +85,7 @@ Before converting a legacy vault, retain its verified encrypted backup and
 legacy decryptor somewhere secure. Conversion is explicit:
 
 ```ruby
-PWN::Plugins::Vault.refresh_encryption_secrets(
+PWN::Vault.refresh_encryption_secrets(
   file: '/path/to/legacy.yaml',
   key: legacy_key, iv: legacy_iv,
   new_yubikey: { slot: 2 }
@@ -105,7 +105,7 @@ verifying recovery.
 Losing or reprogramming the only usable slot loses access. A ciphertext backup
 alone is not an independent recovery key. Establish and test an appropriate
 recovery device/secret before relying on hardware-only storage. Removing a
-YubiKey does not erase an already unlocked `PWN::Env` or revoke remote tokens;
+YubiKey does not erase an already unlocked `PWN::Config::Env` or revoke remote tokens;
 the application retains its in-memory configuration until exit/refresh.
 
 ## Integration coverage
@@ -117,11 +117,19 @@ the application retains its in-memory configuration until exit/refresh.
 | `Vault.store/fetch/offer/ingest/expand/redact` | Optional hardware-protected engagement records; metadata-only `query` does not touch hardware |
 | `BasicAuth.encode(host:)` | Resolves matching protected loot through Vault, not a separate crypto implementation |
 | `Redaction.capture` and `Recon` loot ingestion | Explicit hardware selector for new captures; locked-store failure never creates a software-key fallback |
-| `Config.default_env/refresh_env` | Explicit hardware creation; hardware loading without a legacy decryptor sidecar |
+| `PWN::Config::Mgmt.default_env` / `refresh_env` | Explicit hardware creation; hardware loading without a legacy decryptor sidecar |
 | `Migrate.vault_drift/backfill_vault` | Read/merge through Vault, preserving hardware format and user settings |
 | `pwn-vault`, `/vault edit`, `/model`, `/system-role`, mesh settings | Backend-aware encrypted persistence; no duplicate CBC-only write path |
-| OpenAI, Anthropic, Grok and Google Workspace OAuth persistence | In-memory configuration merge, ciphertext-only atomic save; hardware unavailability reports persistence failure |
-| `AuthenticationHelper.mfa` and supported WWW login methods | Explicit exact-account OATH code lookup, separate from ordinary manual MFA |
+| OpenAI and Grok device grants; Gemini desktop and Open WebUI grants for `get_models` / `get_model` only | Each adapter attempts `Vault.update` on the selected existing vault. For Open WebUI, only the gateway-issued bearer, finite expiry and gateway URI are saved, never the upstream identity-provider token. |
+| Anthropic API credentials | The operator sets a Console key or an externally issued Platform access token in the vault; PWN does not enroll or refresh an Anthropic subscription. |
+| Google Workspace OAuth persistence | In-memory merge and ciphertext-only save through `Vault.update`; reports persistence failures. Separate from `ai.providers.gemini.oauth`, which does not import Workspace credentials. |
+| `Prompt.mfa` and supported WWW login methods | Explicit exact-account OATH code lookup, separate from ordinary manual MFA |
+
+A completed provider grant may work in memory even if its encrypted save is
+not confirmed. A failure after the vault file is replaced does not restore the
+previous file. Check vault access before relying on the next session; removing
+the hardware does not undo provider consent or refresh-token rotation. See
+[AI Integration](AI-Integration.md#test-model-catalog-access) for a catalog-only check.
 
 Hardware-protected loot reads may require a touch, including explicit expansion
 and secret-value redaction. Do not enable it for unattended workflows expecting
@@ -138,7 +146,7 @@ before retrying.
 Select an exact account and authorize its effects explicitly:
 
 ```ruby
-code = PWN::Plugins::AuthenticationHelper.mfa(
+code = PWN::Auth::Prompt.mfa(
   yubikey: { account: 'Example:alice', serial: '12345678', confirm: true }
 ); nil
 ```

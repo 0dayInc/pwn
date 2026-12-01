@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-cYPATH', '--yaml-config=YPATH', '<Required - YAML Config Containing Access & Secret Keys for Authentication, Including Credential Information for Scan Creation (https://developer.tenable.com/docs/determine-settings-for-credential-type)>') do |c|
     opts[:yaml_config] = c
   end
@@ -185,7 +185,7 @@ begin
   credential_type = opts[:credential_type]
 
   # Begin Here
-  nessus_obj = PWN::Plugins::NessusCloud.login(
+  nessus_obj = PWN::Scan::NessusCloud.login(
     access_key: access_key,
     secret_key: secret_key
   )
@@ -199,7 +199,7 @@ begin
 
   # Part 1: Populate uuid
   # TODO: add --list-canned-scan-templates option
-  scan_template = PWN::Plugins::NessusCloud.get_canned_scan_templates(
+  scan_template = PWN::Scan::NessusCloud.get_canned_scan_templates(
     nessus_obj: nessus_obj,
     name: scan_template_name
   )
@@ -210,25 +210,25 @@ begin
   settings[:name] = scan_name
   settings[:description] = scan_desc if scan_desc
 
-  policy = PWN::Plugins::NessusCloud.get_policies(
+  policy = PWN::Scan::NessusCloud.get_policies(
     nessus_obj: nessus_obj,
     name: policy_name
   )
   settings[:policy_id] = policy[:id]
 
-  folder = PWN::Plugins::NessusCloud.get_folders(
+  folder = PWN::Scan::NessusCloud.get_folders(
     nessus_obj: nessus_obj,
     name: folder_name
   )
   settings[:folder_id] = folder[:id]
 
-  scanner = PWN::Plugins::NessusCloud.get_scanners(
+  scanner = PWN::Scan::NessusCloud.get_scanners(
     nessus_obj: nessus_obj,
     name: scanner_name
   )
   settings[:scanner_id] = scanner[:id]
 
-  target_network = PWN::Plugins::NessusCloud.get_target_networks(
+  target_network = PWN::Scan::NessusCloud.get_target_networks(
     nessus_obj: nessus_obj,
     name: target_network_name
   )
@@ -257,7 +257,7 @@ begin
     tag_uuids_arr = []
     tag_targets_arr.each do |tag_name|
       # Lookup tag and create if does not exist
-      tag = PWN::Plugins::NessusCloud.get_tag_values(
+      tag = PWN::Scan::NessusCloud.get_tag_values(
         nessus_obj: nessus_obj,
         name: tag_name
       )
@@ -265,7 +265,7 @@ begin
       tag_uuids_arr.push(tag_uuid) if tag.any?
       next if tag.any?
 
-      new_tag = PWN::Plugins::NessusCloud.create_tag(
+      new_tag = PWN::Scan::NessusCloud.create_tag(
         nessus_obj: nessus_obj,
         category: tag_category_name,
         value: tag_name
@@ -274,7 +274,7 @@ begin
       tag_uuids_arr.push(tag_uuid)
     end
 
-    tag_assets = PWN::Plugins::NessusCloud.add_tag_to_assets(
+    tag_assets = PWN::Scan::NessusCloud.add_tag_to_assets(
       nessus_obj: nessus_obj,
       targets: text_targets,
       tag_uuids: tag_uuids_arr
@@ -300,13 +300,13 @@ begin
   plugins = yaml[:plugins] if yaml[:plugins]
 
   # Part 5: Update Scan if it exists, or create it.
-  scan = PWN::Plugins::NessusCloud.get_scans(
+  scan = PWN::Scan::NessusCloud.get_scans(
     nessus_obj: nessus_obj,
     name: scan_name
   )
   if scan.any?
     scan_id = scan[:id]
-    update_scan_resp = PWN::Plugins::NessusCloud.update_scan(
+    update_scan_resp = PWN::Scan::NessusCloud.update_scan(
       nessus_obj: nessus_obj,
       scan_id: scan_id,
       scan_template_uuid: scan_template_uuid,
@@ -317,7 +317,7 @@ begin
 
     puts update_scan_resp.inspect
   else
-    create_scan_resp = PWN::Plugins::NessusCloud.create_scan(
+    create_scan_resp = PWN::Scan::NessusCloud.create_scan(
       nessus_obj: nessus_obj,
       scan_template_uuid: scan_template_uuid,
       settings: settings,

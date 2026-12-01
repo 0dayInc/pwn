@@ -1,6 +1,6 @@
 # Cron - Scheduled Autonomous Jobs
 
-`PWN::Cron` (`lib/pwn/cron.rb`) stores job definitions in
+`PWN::AI::Cron` (`lib/pwn/ai/cron.rb`) stores job definitions in
 `~/.pwn/cron/jobs.yml`. `pwn setup` starts (or reuses) a background cron
 worker. Setup, migration and startup only seed internal job definitions;
 they never install, start, repair or remove native scheduler units. After a
@@ -30,7 +30,7 @@ to validate scheduling.
 | Kind | Executed as | Use for |
 |---|---|---|
 | `prompt:` | `pwn --ai "<prompt>"` one-shot | "Re-scan scope nightly and diff findings" |
-| `ruby:` | `TOPLEVEL_BINDING.eval` in-process | Direct `PWN::Plugins` calls |
+| `ruby:` | `TOPLEVEL_BINDING.eval` in-process | Direct `PWN::` calls |
 | `script:` | `exec` external file | Anything not in Ruby |
 
 ## Tools
@@ -45,9 +45,14 @@ to validate scheduling.
 
 ## Default housekeeping and explicit curriculum opt-in
 
-`PWN::Cron.install_defaults` seeds **one** enabled job on a fresh install:
+`PWN::AI::Cron.install_defaults` seeds **one** enabled job on a fresh install:
 `session_cleanup`, daily at `45 3 * * *`, guarded until its first scheduled slot.
-It calls `SessionCleanup.coordinate` through the existing internal worker:
+Its payload is `~/.pwn/cron/session_cleanup.rb`, a byte copy of
+`lib/pwn/ai/sessions/cleanup.rb` that defers to the library on `$LOAD_PATH`
+(`PWN::AI::Sessions::Cleanup.cli(argv:)`; a managed copy is refreshed by
+`install_defaults` when the packaged version changes). It calls
+`PWN::AI::Sessions::Cleanup.coordinate(dry_run: false)` through the existing
+internal worker:
 
 1. Shared maintenance: preflight, evidence migration, protected-session cleanup,
    and disposable storage maintenance.
@@ -76,15 +81,15 @@ startup, or repeat migration. `CURRICULUM_JOBS` contains optional templates for
 wanted; templates default disabled:
 
 ```ruby
-spec = PWN::Cron::CURRICULUM_JOBS.find { |job| job[:name] == 'curriculum_practice_nightly' }
-PWN::Cron.create(spec.merge(enabled: false, sync_native: false))
+spec = PWN::AI::Cron::CURRICULUM_JOBS.find { |job| job[:name] == 'curriculum_practice_nightly' }
+PWN::AI::Cron.create(spec.merge(enabled: false, sync_native: false))
 ```
 
 Practice runs real tools, judge can spend provider tokens, and training needs
 its own explicit configuration/approval. See [Reinforcement Learning](Reinforcement-Learning.md).
 
 For schedule-only deletion without touching native schedulers, use
-`PWN::Cron.remove(id: exact_id, sync_native: false)`. It preserves job logs and
+`PWN::AI::Cron.remove(id: exact_id, sync_native: false)`. It preserves job logs and
 other evidence. Registry writes use a permanent lock and atomic replacement;
 completion updates merge into the current registry and never resurrect a deleted
 job. Old workers without this protocol must drain safely before a registry edit;
@@ -103,7 +108,7 @@ cron_create(
 )
 ```
 
-At 02:00 the system cron fires `PWN::Cron.run`, which spins up a headless
+At 02:00 the system cron fires `PWN::AI::Cron.run`, which spins up a headless
 `pwn-ai` turn. With `auto_introspect` on (and optional `auto_extrospect` for
 the cheap `AUTO_SECTIONS` baseline), the run updates Learning/Metrics - and,
 if enabled, host/repo/env posture - so tomorrow's interactive session already
@@ -118,7 +123,7 @@ cron_create(
 )
 ```
 
-Weekly, headless-browser fact-check of every `PWN::Memory` `:fact` containing
+Weekly, headless-browser fact-check of every `PWN::AI::Memory` `:fact` containing
 a CVE / version string / URL. Refuted entries get prefixed `[UNVERIFIED
 yyyy-mm-dd]` so the injected MEMORY block stops calcifying into
 confidently-wrong priors - see [Extrospection § revalidate_memory](Extrospection.md).

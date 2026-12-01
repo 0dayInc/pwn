@@ -8,8 +8,8 @@ require 'pwn'
 require 'time'
 require 'uri'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-uURL', '--target-url=URL', '<Required - Target URL)>') do |t|
     opts[:target_url] = t
   end
@@ -79,12 +79,12 @@ def request_path(opts = {})
   request_count = 1
 
   if proxy
-    browser_obj = PWN::Plugins::TransparentBrowser.open(
+    browser_obj = PWN::HTTP::TransparentBrowser.open(
       browser_type: :rest,
       proxy: proxy
     )
   else
-    browser_obj = PWN::Plugins::TransparentBrowser.open(
+    browser_obj = PWN::HTTP::TransparentBrowser.open(
       browser_type: :rest
     )
   end
@@ -202,7 +202,7 @@ def request_path(opts = {})
 
   rest_client_resp_hash
 ensure
-  browser_obj = PWN::Plugins::TransparentBrowser.close(
+  browser_obj = PWN::HTTP::TransparentBrowser.close(
     browser_obj: browser_obj
   )
 end
@@ -265,7 +265,7 @@ begin
   }
 
   wordlist_arr = File.readlines(wordlist)
-  PWN::Plugins::ThreadPool.fill(
+  PWN::Runtime::ThreadPool.fill(
     enumerable_array: wordlist_arr,
     max_threads: max_threads
   ) do |this_wl_line|
@@ -335,7 +335,7 @@ begin
 
   # Start Simple HTTP Server (If Requested)
   if start_reporting_server
-    listen_port = PWN::Plugins::Sock.get_random_unused_port.to_s
+    listen_port = PWN::Net::Sock.get_random_unused_port.to_s
 
     if pwn_provider == 'docker'
       listen_ip = '0.0.0.0'

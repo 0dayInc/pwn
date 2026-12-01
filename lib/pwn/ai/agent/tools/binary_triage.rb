@@ -19,6 +19,6 @@ PWN::AI::Agent::Registry.register(
   },
   handler: lambda { |args|
     args = args.transform_keys(&:to_sym)
-    PWN::Plugins::BinaryParser.triage(path: args[:path], session_id: args[:session_id] || args[:session] || 'triage')
+    PWN::RE::BinaryParser.triage(path: args[:path], session_id: args[:session_id] || args[:session] || 'triage')
   }
 )

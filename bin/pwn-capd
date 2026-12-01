@@ -4,10 +4,10 @@
 # Deploy the reviewed Ruby library tree with this executable, never setcap Ruby.
 $LOAD_PATH.unshift(File.expand_path('../lib', __dir__))
 require 'pwn'
-require 'pwn/plugins/capability_broker/daemon'
+require 'pwn/ai/capability/broker/daemon'
 
 begin
-  PWN::Plugins::CapabilityBroker::Daemon.main(argv: ARGV)
+  PWN::AI::Capability::Broker::Daemon.main(argv: ARGV)
 rescue StandardError => e
   warn "pwn-capd: #{e.message}"
   exit 1

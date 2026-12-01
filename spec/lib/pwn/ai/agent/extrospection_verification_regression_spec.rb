@@ -7,7 +7,7 @@ describe PWN::AI::Agent::Extrospection, 'unavailable verification sources' do
 
   before do
     allow(described_class).to receive(:with_headless_browser).and_yield(:offline_browser)
-    expect(PWN::AI::Agent::Mistakes).not_to receive(:record)
+    expect(PWN::AI::Agent::Learning::Mistakes).not_to receive(:record)
   end
 
   [nil, { reachable: false, status: 0, text: '' }, { reachable: false, status: 503, text: 'Service unavailable' }, { reachable: true, status: 200, text: '' }].each do |page|

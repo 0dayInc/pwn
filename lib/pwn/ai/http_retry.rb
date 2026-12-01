@@ -32,19 +32,42 @@ module PWN
       public_class_method def self.provider_config(opts = {})
         engine = opts[:engine]
         title_config = Thread.current[:pwn_session_title_config]
-        return title_config[engine] if title_config
+        if title_config.is_a?(Hash)
+          slot = title_config.dig(:providers, engine) || title_config[engine]
+          return slot if slot
+        end
 
         owner = Thread.current[:pwn_request_runtime]
         return owner.provider_config(engine) if owner.respond_to?(:provider_config)
 
-        defined?(PWN::Env) ? PWN::Env[:ai]&.[](engine) : nil
+        return nil unless defined?(PWN::Config::Env)
+
+        # A slot that exists under ai.providers is authoritative even when it is malformed,
+        # so the caller can reject it instead of silently reading a flat mapping.
+        providers = PWN::Config::Env.dig(:ai, :providers)
+        return providers[engine] if providers.is_a?(Hash) && providers.key?(engine)
+
+        PWN::Config::Env.dig(:ai, engine)
+      end
+
+      # An explicit access denial takes precedence over timeout text in a diagnostic.
+      public_class_method def self.denial_status(opts = {})
+        error = opts[:error]
+        return unless error.respond_to?(:http_code)
+
+        case error.http_code
+        when 401, '401' then 401
+        when 403, '403' then 403
+        end
       end
 
       public_class_method def self.retryable?(opts = {})
+        return false if denial_status(opts)
+
         err = opts[:error]
         msg = err.respond_to?(:message) ? err.message.to_s : err.to_s
         msg = opts[:message].to_s if msg.empty?
-        msg.match?(/HTTP 50[234]|Gateway Time-out|stream absolute timeout|ReadTimeout|Net::ReadTimeout|Timed out reading/i)
+        msg.match?(/HTTP 50[234]|Gateway Time-out|stream absolute timeout|ReadTimeout|::Net::ReadTimeout|Timed out reading/i)
       rescue StandardError
         false
       end
@@ -106,7 +129,7 @@ module PWN
         msg = err ? err.message : extra
         line = "[pwn-ai/#{label}] #{klass}: #{msg} (#{meth} #{call} #{extra})".strip
         which = opts[:which_self] || self
-        PWN::Plugins::Log.progress(msg: line, which_self: which, cap: 0) if defined?(PWN::Plugins::Log) && PWN::Plugins::Log.debug_enabled?
+        PWN::Log::Log.progress(msg: line, which_self: which, cap: 0) if defined?(PWN::Log::Log) && PWN::Log::Log.debug_enabled?
         warn line unless opts[:quiet]
         line
       end
@@ -133,6 +156,11 @@ module PWN
           #{self}.provider_config(
             engine: 'required - provider symbol whose request-owned defaults to read'
           )
+          # Read an explicit HTTP 401 or 403 without inspecting the response body.
+          #{self}.denial_status(
+            error: 'required - provider exception; returns the denial status or nil'
+          )
+
           # Run retryable and return its result
           #{self}.retryable?(
             error: 'optional - error value consumed by #retryable?',

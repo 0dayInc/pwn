@@ -19,8 +19,8 @@ RSpec.shared_context 'offline MFA browser' do |selectors|
     @form_ready = false
     # The fake browser updates its URL on click; it needs no redirect delay.
     allow(described_class).to receive(:sleep).with(3).and_return(3)
-    stub_const('PWN::Plugins::YubiKey', Module.new)
-    allow(PWN::Plugins::YubiKey).to receive(:oath_code) do
+    stub_const('PWN::Auth::YubiKey', Module.new)
+    allow(PWN::Auth::YubiKey).to receive(:oath_code) do
       raise 'OATH requested before the MFA form was ready' unless @form_ready
 
       '012345'
@@ -60,26 +60,26 @@ RSpec.shared_examples 'YubiKey browser MFA' do |selectors|
       login_opts[:mfa] = mfa unless mfa.nil?
       expect(otp_field).to receive(:set).with('012345') { @otp_written = true }
       expect(described_class.login(login_opts)).to equal(browser_obj)
-      expect(PWN::Plugins::YubiKey).to have_received(:oath_code).with(yubikey).once
+      expect(PWN::Auth::YubiKey).to have_received(:oath_code).with(yubikey).once
     end
   end
 
   it 'does not read a YubiKey when login completes without an MFA challenge' do
     @authenticated = true
-    expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+    expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
     expect(otp_field).not_to receive(:set)
     expect(described_class.login(login_opts)).to equal(browser_obj)
   end
 
   it 'does not read a YubiKey if the MFA field never becomes present' do
     allow(otp_field).to receive(:wait_until).and_raise(IOError, 'MFA form unavailable')
-    expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+    expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
     expect(otp_field).not_to receive(:set)
     expect { described_class.login(login_opts) }.to raise_error(IOError, 'MFA form unavailable')
   end
 
   it 'propagates a YubiKey failure without typing a token or prompting' do
-    allow(PWN::Plugins::YubiKey).to receive(:oath_code).and_raise(IOError, 'device unavailable')
+    allow(PWN::Auth::YubiKey).to receive(:oath_code).and_raise(IOError, 'device unavailable')
     expect(otp_field).not_to receive(:set)
     expect { described_class.login(login_opts) }.to raise_error(IOError, 'device unavailable')
   end
@@ -93,13 +93,13 @@ RSpec.shared_examples 'manual browser MFA' do
     allow(TTY::Prompt).to receive(:new).and_return(prompt)
     expect(prompt).to receive(:ask).with('enter mfa token: ').and_return('012345')
     expect(otp_field).to receive(:set).with('012345') { @otp_written = true }
-    expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+    expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
     expect(described_class.login(login_opts)).to equal(browser_obj)
   end
 
   it 'preserves disabled MFA when neither a token source nor mfa is selected' do
     login_opts.delete(:yubikey)
-    expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+    expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
     expect(otp_field).not_to receive(:set)
     expect(described_class.login(login_opts)).to equal(browser_obj)
   end
@@ -112,8 +112,8 @@ RSpec.shared_examples 'MFA source validation' do
       unconfirmed = yubikey.except(:confirm)
       unconfirmed[:confirm] = confirm unless confirm.nil?
       expect(browser).not_to receive(:goto)
-      expect(PWN::Plugins::AuthenticationHelper).not_to receive(:mask_password)
-      expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+      expect(PWN::Auth::Prompt).not_to receive(:mask_password)
+      expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
       expect { described_class.login(login_opts.merge(yubikey: unconfirmed)) }.to raise_error(ArgumentError, /confirm: true/)
     end
   end
@@ -126,20 +126,20 @@ RSpec.shared_examples 'MFA source validation' do
     it "rejects YubiKey with explicit token #{conflict.keys.inspect} before login or prompting" do
       login_opts.delete(:password)
       expect(browser).not_to receive(:goto)
-      expect(PWN::Plugins::AuthenticationHelper).not_to receive(:mask_password)
-      expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+      expect(PWN::Auth::Prompt).not_to receive(:mask_password)
+      expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
       expect { described_class.login(login_opts.merge(conflict)) }.to raise_error(ArgumentError, /yubikey.*(?:mfa|token)/i)
     end
   end
 
   it 'rejects malformed YubiKey configuration before submitting a password' do
     expect(browser).not_to receive(:goto)
-    expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+    expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
     expect { described_class.login(login_opts.merge(yubikey: {})) }.to raise_error(ArgumentError, /account/)
   end
 end
 
-RSpec.describe PWN::WWW::GitHub do
+RSpec.describe PWN::SCM::Github do
   include_examples 'MFA source validation'
   include_examples 'YubiKey browser MFA',
                    otp: { name: 'app_otp' },
@@ -153,7 +153,7 @@ RSpec.describe PWN::WWW::GitHub do
   ].each do |token_opts|
     it "preserves explicit tokens and mfa_token precedence for #{token_opts.keys.inspect}" do
       login_opts.delete(:yubikey)
-      expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+      expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
       expect(otp_field).to receive(:set).with('012345') { @otp_written = true }
       expect(described_class.login(login_opts.merge(token_opts))).to equal(browser_obj)
     end
@@ -196,13 +196,13 @@ RSpec.describe PWN::WWW::GitHub do
     end
     allow(browser).to receive(:text_field).with(id: 'app_totp').and_return(absent_field)
     allow(browser).to receive(:text_field).with(name: 'sms_otp').and_return(otp_field)
-    expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+    expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
     expect(otp_field).not_to receive(:set)
     expect { described_class.login(login_opts) }.to raise_error(ArgumentError, /OATH.*authenticator/)
   end
 end
 
-RSpec.describe PWN::WWW::Synack do
+RSpec.describe PWN::Bounty::Synack do
   include_examples 'MFA source validation'
   include_examples 'YubiKey browser MFA',
                    otp: { name: 'authy_token' },
@@ -218,7 +218,7 @@ RSpec.describe PWN::WWW::Twitter do
                    success: 'https://twitter.com/home'
 end
 
-RSpec.describe PWN::WWW::BugCrowd do
+RSpec.describe PWN::Bounty::BugCrowd do
   include_examples 'MFA source validation'
   include_examples 'YubiKey browser MFA',
                    otp: { name: 'otp_attempt' },
@@ -239,8 +239,8 @@ RSpec.describe PWN::WWW::Paypal do
       login_opts.delete(:password)
       login_opts[:mfa] = mfa unless mfa.nil?
       expect(browser).not_to receive(:goto)
-      expect(PWN::Plugins::AuthenticationHelper).not_to receive(:mask_password)
-      expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+      expect(PWN::Auth::Prompt).not_to receive(:mask_password)
+      expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
       expect { described_class.login(login_opts) }.to raise_error(ArgumentError, /PayPal.*OATH.*unsupported.*SMS/)
     end
   end
@@ -252,7 +252,7 @@ RSpec.describe PWN::WWW::Paypal do
 
   it 'retains the SMS selection in manual mode' do
     login_opts.delete(:yubikey)
-    allow(PWN::Plugins::AuthenticationHelper).to receive(:mfa).and_return('012345')
+    allow(PWN::Auth::Prompt).to receive(:mfa).and_return('012345')
     expect(browser).to receive(:button).with(id: 'btnSelectSoftToken').and_return(submit)
     expect(described_class.login(login_opts.merge(mfa: true))).to equal(browser_obj)
   end
@@ -266,7 +266,7 @@ RSpec.describe PWN::WWW::CoinbasePro do
                    success: 'https://pro.coinbase.com'
 end
 
-RSpec.describe PWN::WWW::AppCobaltIO do
+RSpec.describe PWN::Bounty::AppCobaltIO do
   include_examples 'MFA source validation'
   include_examples 'YubiKey browser MFA',
                    otp: { id: 'code' },

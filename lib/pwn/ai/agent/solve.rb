@@ -375,10 +375,10 @@ module PWN
             configured = Swarm.personas(swarm_id: @opts[:swarm_id])
             @personas = ROLES.to_h do |role|
               persona = configured[:"solve_#{role}"] || {}
-              engine = (persona[:engine] || Thread.current[:pwn_swarm_engine] || PWN::Env.dig(:ai, :active)).to_s
+              engine = (persona[:engine] || Thread.current[:pwn_swarm_engine] || PWN::Config::Env.dig(:ai, :active)).to_s
               raise ArgumentError, "unsupported solve provider: #{engine}" unless Loop::ENGINE_MODS.key?(engine.to_sym)
 
-              provider = PWN::Env.dig(:ai, engine.to_sym) || {}
+              provider = PWN::Config::Env.dig(:ai, :providers, engine.to_sym) || PWN::Config::Env.dig(:ai, engine.to_sym) || {}
               credentials = [provider[:key], provider.dig(:oauth, :bearer_token), provider.dig(:oauth, :refresh_token)]
               raise ArgumentError, "solve_#{role}: configure #{engine} credentials first; solve never starts a login" if engine != 'ollama' && credentials.none? { |value| !value.to_s.strip.empty? && !value.to_s.match?(/\A(?:optional|required)\s*-/) }
 

@@ -14,7 +14,7 @@
       "<task prompt>"
     ],
     "library": "PWN::AI::Agent::Loop.run(request:, session_id:, enabled_toolsets:)",
-    "provider_configuration": "PWN::Env[:ai][:active]; PWN::Env[:ai][provider][:model]; reasoning_effort; agent.max_iters",
+    "provider_configuration": "PWN::Config::Env[:ai][:active]; PWN::Config::Env[:ai][:providers][provider][:model]; reasoning_effort; agent.max_iters",
     "swarm_api": [
       "PWN::AI::Agent::Swarm.spawn(opts)",
       "PWN::AI::Agent::Swarm.debate(opts)",

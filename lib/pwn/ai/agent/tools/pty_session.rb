@@ -15,7 +15,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::ProcessTube.spawn(cmd: args[:cmd] || args[:command] || args['cmd'], name: args[:name] || args['name'])
+    PWN::RE::ProcessTube.spawn(cmd: args[:cmd] || args[:command] || args['cmd'], name: args[:name] || args['name'])
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -31,7 +31,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::ProcessTube.write_line(id: args[:id] || args[:name] || args['id'] || args['name'], line: args[:line] || args[:data] || args['line'])
+    PWN::RE::ProcessTube.write_line(id: args[:id] || args[:name] || args['id'] || args['name'], line: args[:line] || args[:data] || args['line'])
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -49,9 +49,9 @@ PWN::AI::Agent::Registry.register(
   handler: lambda { |args|
     id = args[:id] || args['id']
     if args[:until] || args['until']
-      PWN::Plugins::ProcessTube.recvuntil(id: id, until: args[:until] || args['until'], timeout: args[:timeout])
+      PWN::RE::ProcessTube.recvuntil(id: id, until: args[:until] || args['until'], timeout: args[:timeout])
     else
-      PWN::Plugins::ProcessTube.recvline(id: id, timeout: args[:timeout])
+      PWN::RE::ProcessTube.recvline(id: id, timeout: args[:timeout])
     end
   }
 )
@@ -68,7 +68,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::ProcessTube.close(id: args[:id] || args['id'])
+    PWN::RE::ProcessTube.close(id: args[:id] || args['id'])
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -102,19 +102,19 @@ PWN::AI::Agent::Registry.register(
     id = args[:id] || args[:session_id] || args['id'] || args['session_id']
     case op
     when 'spawn'
-      PWN::Plugins::ProcessTube.spawn(cmd: args[:cmd] || args[:command] || args['cmd'])
+      PWN::RE::ProcessTube.spawn(cmd: args[:cmd] || args[:command] || args['cmd'])
     when 'expect'
       pat = args[:pattern] || args[:until] || args['pattern']
       pat = Regexp.new(pat) if args[:regex] == true || args['regex'] == true
-      PWN::Plugins::ProcessTube.expect(id: id, pattern: pat, timeout: args[:timeout], strip_ansi: args[:strip_ansi] || args['strip_ansi'])
+      PWN::RE::ProcessTube.expect(id: id, pattern: pat, timeout: args[:timeout], strip_ansi: args[:strip_ansi] || args['strip_ansi'])
     when 'send'
-      PWN::Plugins::ProcessTube.write_line(id: id, line: args[:data] || args[:line] || args['data'])
+      PWN::RE::ProcessTube.write_line(id: id, line: args[:data] || args[:line] || args['data'])
     when 'send_raw'
-      PWN::Plugins::ProcessTube.send_raw(id: id, bytes: args[:bytes] || args[:data] || args['bytes'])
+      PWN::RE::ProcessTube.send_raw(id: id, bytes: args[:bytes] || args[:data] || args['bytes'])
     when 'stream'
-      PWN::Plugins::ProcessTube.stream(id: id, offset: args[:offset])
+      PWN::RE::ProcessTube.stream(id: id, offset: args[:offset])
     when 'close'
-      PWN::Plugins::ProcessTube.close(id: id)
+      PWN::RE::ProcessTube.close(id: id)
     else
       { error: "unknown op #{op}" }
     end

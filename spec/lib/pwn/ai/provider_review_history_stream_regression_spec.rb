@@ -7,8 +7,8 @@ require 'stringio'
 
 RSpec.shared_context 'provider review synthetic stream transport' do |key|
   before do
-    stub_const('PWN::Env', { ai: { key => { model: 'fixture', key: 'fixture-key', base_uri: 'https://example.invalid', system_role_content: 'FIXTURE SYSTEM' } } })
-    allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
+    stub_const('PWN::Config::Env', { ai: { key => { model: 'fixture', key: 'fixture-key', base_uri: 'https://example.invalid', system_role_content: 'FIXTURE SYSTEM' } } })
+    allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
     described_class.instance_variable_set(:@strict_system_cache, nil)
     @show = JSON.generate(template: "raise_exception('System message must be at the beginning')")
     @stream = "data: #{JSON.generate(choices: [{ delta: { content: 'Fixture answer' }, finish_reason: 'stop' }])}\n\ndata: [DONE]\n\n"
@@ -30,7 +30,7 @@ RSpec.shared_context 'provider review synthetic stream transport' do |key|
   after { described_class.instance_variable_set(:@strict_system_cache, nil) }
 end
 
-{ PWN::AI::Ollama => :ollama, PWN::AI::OpenWebUI => :openwebui }.each do |provider, key|
+{ PWN::AI::Providers::Ollama => :ollama, PWN::AI::Providers::OpenWebUI => :openwebui }.each do |provider, key|
   RSpec.describe provider, 'PR-LOG-02 stream framing' do
     include_context 'provider review synthetic stream transport', key
 

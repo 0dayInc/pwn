@@ -24,15 +24,15 @@ end)
 
 fixture = JSON.parse(File.read(ENV.fetch('PWN_HARNESS_FIXTURE')), symbolize_names: true)
 srand(fixture.fetch(:seed, 0))
-PWN::Env[:ai] = {
+PWN::Config::Env[:ai] = {
   active: :openai, module_reflection: false,
-  openai: { model: 'offline-scripted-v1', reasoning_effort: 'none' },
+  providers: { openai: { model: 'offline-scripted-v1', reasoning_effort: 'none' } },
   agent: { max_iters: 6, task_summary: false, task_summary_llm: false,
            auto_introspect: false, auto_extrospect: false, policy: false,
            toolsets: fixture.fetch(:toolsets, ['shell']) }
 }
-PWN::Env[:ai][:agent].merge!(fixture.fetch(:agent, {}))
-PWN::Config.define_singleton_method(:refresh_env) { |*_args| PWN::Env }
+PWN::Config::Env[:ai][:agent].merge!(fixture.fetch(:agent, {}))
+PWN::Config::Mgmt.define_singleton_method(:refresh_env) { |*_args| PWN::Config::Env }
 # Observe the real dispatch return, never parse assistant text as host evidence.
 PWN::AI::Agent::Dispatch.singleton_class.prepend(Module.new do
   def call(opts = {})
@@ -43,7 +43,7 @@ PWN::AI::Agent::Dispatch.singleton_class.prepend(Module.new do
     result
   end
 end)
-provider = PWN::AI::OpenAI
+provider = PWN::AI::Providers::OpenAI
 cursor = "#{ENV.fetch('PWN_HARNESS_EVENTS')}.cursor-#{Process.pid}"
 provider.define_singleton_method(:chat_with_tools) do |opts = {}|
   # Worker isolation must not replay the parent's in-memory fixture cursor.
@@ -89,7 +89,7 @@ provider.define_singleton_method(:chat) { |*_args| raise 'unexpected text-only p
 fingerprint = lambda do
   path = ENV.fetch('PWN_HARNESS_FINGERPRINT')
   stage = "#{path}.#{Process.pid}.tmp"
-  File.write(stage, JSON.pretty_generate(PWN::RuntimeFingerprint.report))
+  File.write(stage, JSON.pretty_generate(PWN::Runtime::Fingerprint.report))
   File.rename(stage, path)
 end
 fingerprint.call

@@ -1,4 +1,4 @@
-# `PWN::SDR` - Software-Defined Radio & RF
+# `PWN::Hardware::SDR` - Software-Defined Radio & RF
 
 ![SDR flow](diagrams/sdr-radio-flow.svg)
 
@@ -6,7 +6,7 @@
 > libad9361 (ADALM-Pluto), SoapySDR, libvolk, libliquid, libfftw3, libusb,
 > multimon-ng, sox, libsndfile. See [Installation](Installation.md).
 
-## Modules  (`lib/pwn/sdr/*.rb`)
+## Modules  (`lib/pwn/hardware/sdr/*.rb`)
 
 | Module | Purpose |
 |---|---|
@@ -15,6 +15,7 @@
 | `RFIDler` | 125 kHz RFID reader/emulator |
 | `SonMicroRFID` | SM130 13.56 MHz reader |
 | `FrequencyAllocation` | ITU/FCC band-plan lookup - "what lives at 433.92 MHz?" |
+| `AdalmPluto` · `DSPNative` · `FFTW` · `HackRF` · `Liquid` · `RTLSdr` · `SoapySDR` · `Volk` | Radio and DSP bindings. Call them here, or through `PWN::FFI.available?(mod:)` / `backends`. They do not live under `lib/pwn/ffi/`. |
 | **`Decoder::*`** | 21 protocol demodulators/decoders (+ Base/DSP helpers) - `ADSB APT Bluetooth DECT FLEX GPS GSM Iridium LoRa LTE Morse P25 Pager POCSAG RDS RFID RTL433 RTTY Tempest WiFi ZigBee` |
 
 ## CLI
@@ -57,46 +58,47 @@ See skill `pwn_gqrx_scanner_fast_vs_iterative_scanning` for the full trade-off.
 ## REPL example
 
 ```ruby
-g = PWN::SDR::GQRX.connect(target: '127.0.0.1', port: 7356)
-PWN::SDR::GQRX.init_freq(gqrx_sock: g, freq: '433.920.000',
+g = PWN::Hardware::SDR::GQRX.connect(target: '127.0.0.1', port: 7356)
+PWN::Hardware::SDR::GQRX.init_freq(gqrx_sock: g, freq: '433.920.000',
                         demodulator_mode: :AM, keep_alive: true)
-snap = PWN::SDR::GQRX.get_spectrum_snapshot(gqrx_sock: g, nfft: 2048)
-plans = PWN::SDR::FrequencyAllocation.band_plans
-PWN::SDR::GQRX.disconnect(gqrx_sock: g)
+snap = PWN::Hardware::SDR::GQRX.get_spectrum_snapshot(gqrx_sock: g, nfft: 2048)
+plans = PWN::Hardware::SDR::FrequencyAllocation.band_plans
+PWN::Hardware::SDR::GQRX.disconnect(gqrx_sock: g)
 ```
 
 This is active tuning of an already running GQRX instance, not an offline test.
 
 ## Native DSP acceleration (`PWN::FFI`)
 
-`PWN::SDR::Decoder::DSP` transparently accelerates hot paths when the host
+`PWN::Hardware::SDR::Decoder::DSP` transparently accelerates hot paths when the host
 has the matching shared libraries:
 
 | DSP method | Backend | Library |
 |---|---|---|
-| `unpack_s16le` | `PWN::FFI::Volk` | libvolk |
-| `resample` | `PWN::FFI::Liquid` | libliquid |
-| `dc_block(m:)` | `PWN::FFI::Liquid` | libliquid |
-| `rms_dbfs` (≥64) | `PWN::FFI::Volk` | libvolk |
+| `unpack_s16le` | `PWN::Hardware::SDR::Volk` | libvolk |
+| `resample` | `PWN::Hardware::SDR::Liquid` | libliquid |
+| `dc_block(m:)` | `PWN::Hardware::SDR::Liquid` | libliquid |
+| `rms_dbfs` (≥64) | `PWN::Hardware::SDR::Volk` | libvolk |
 
 ```ruby
 PWN::FFI.backends
-# => {AdalmPluto: true, FFTW: true, HackRF: true, Liquid: true, RTLSdr: true, SoapySDR: true, Volk: true}
+# => {AdalmPluto: true, Capstone: true, DSPNative: true, FFTW: true, HackRF: true, Keystone: true, Liquid: true, RTLSdr: true, SoapySDR: true, Volk: true}
+#    (one key per native backend; a value is false when that library is not installed on this host)
 
 # Force pure-Ruby (e.g. for tests / A/B)
-PWN::SDR::Decoder::DSP.native = false
+PWN::Hardware::SDR::Decoder::DSP.native = false
 ```
 
 Front-end inventory & raw I/Q capture (uniform across every `PWN::FFI` radio):
 
 ```ruby
-PWN::FFI::SoapySDR.list_devices
-PWN::FFI::RTLSdr.list_devices
-PWN::FFI::AdalmPluto.list_uris
-PWN::FFI::HackRF.info
+PWN::Hardware::SDR::SoapySDR.list_devices
+PWN::Hardware::SDR::RTLSdr.list_devices
+PWN::Hardware::SDR::AdalmPluto.list_uris
+PWN::Hardware::SDR::HackRF.info
 
 # One-shot capture (any front-end exposes .capture / .read_sync)
-iq = PWN::FFI::HackRF.capture(freq_hz: 433_920_000, rate_hz: 10e6, samples: 262_144)
+iq = PWN::Hardware::SDR::HackRF.capture(freq_hz: 433_920_000, rate_hz: 10e6, samples: 262_144)
 ```
 
 See [FFI](FFI.md) for the full binding surface and design rules.
@@ -143,7 +145,7 @@ extro_rf_tune(freq: '101.1')
 # → observe(category: :rf, ttl: 300)   # songs are ephemeral
 ```
 
-RDS sampling is `PWN::SDR::Decoder::RDS.sample` (non-interactive Hash). The
+RDS sampling is `PWN::Hardware::SDR::Decoder::RDS.sample` (non-interactive Hash). The
 TTY spinner (`Decoder::RDS.decode`) stays the human path used by
 `GQRX.init_freq(decoder: :rds)`. Agents and cron use `extro_rf_tune` /
 `.sample(interactive: false)`.

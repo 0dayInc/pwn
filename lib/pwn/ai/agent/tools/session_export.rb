@@ -15,6 +15,6 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Sessions.export(session_id: args[:session_id] || args['session_id'], engagement_id: args[:engagement_id] || args['engagement_id'])
+    PWN::AI::Sessions.export(session_id: args[:session_id] || args['session_id'], engagement_id: args[:engagement_id] || args['engagement_id'])
   }
 )

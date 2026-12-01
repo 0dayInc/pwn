@@ -4,7 +4,7 @@ require 'spec_helper'
 require 'tmpdir'
 
 RSpec.describe 'Mistake error-class precision' do
-  let(:mistakes) { PWN::AI::Agent::Mistakes }
+  let(:mistakes) { PWN::AI::Agent::Learning::Mistakes }
   let(:errors) do
     ['permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock',
      'Error response from daemon: pull access denied for private/image, repository does not exist',
@@ -18,9 +18,9 @@ RSpec.describe 'Mistake error-class precision' do
 
   it 'rejects generic resolutions for classified errors and excludes legacy bad fixes from context' do
     Dir.mktmpdir do |dir|
-      stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', File.join(dir, 'mistakes.json'))
-      stub_const('PWN::Memory::MEMORY_FILE', File.join(dir, 'memory.json'))
-      stub_const('PWN::AI::Agent::Reward::PREFERENCES_FILE', File.join(dir, 'preferences.jsonl'))
+      stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', File.join(dir, 'mistakes.json'))
+      stub_const('PWN::AI::Memory::MEMORY_FILE', File.join(dir, 'memory.json'))
+      stub_const('PWN::AI::Agent::Learning::Reward::PREFERENCES_FILE', File.join(dir, 'preferences.jsonl'))
       row = mistakes.record(tool: 'shell', error: errors[1])
       expect { mistakes.resolve(signature: row[:signature], fix: 'Path missing or command failed. ls/test -e the parent first.') }.to raise_error(ArgumentError, /generic/)
       row.merge!(resolved: true, fix: 'Path missing or command failed. ls/test -e the parent first.')
@@ -31,7 +31,7 @@ RSpec.describe 'Mistake error-class precision' do
 
   it 'records successful hint sessions separately from failure sessions for conservative skill promotion' do
     Dir.mktmpdir do |dir|
-      stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', File.join(dir, 'mistakes.json'))
+      stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', File.join(dir, 'mistakes.json'))
       row = mistakes.record(tool: 'shell', error: errors[1], session_id: 'failed')
       mistakes.note_hint_outcome(signature: row[:signature], helped: true, session_id: 'passed')
       result = mistakes.note_hint_outcome(signature: row[:signature], helped: true, session_id: 'passed')
@@ -44,9 +44,9 @@ RSpec.describe 'Mistake error-class precision' do
 
   it 'never auto-resolves specific docker failures with generic nonzero/path or raw-socket fixes' do
     Dir.mktmpdir do |dir|
-      stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', File.join(dir, 'mistakes.json'))
-      stub_const('PWN::Memory::MEMORY_FILE', File.join(dir, 'memory.json'))
-      stub_const('PWN::AI::Agent::Reward::PREFERENCES_FILE', File.join(dir, 'preferences.jsonl'))
+      stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', File.join(dir, 'mistakes.json'))
+      stub_const('PWN::AI::Memory::MEMORY_FILE', File.join(dir, 'memory.json'))
+      stub_const('PWN::AI::Agent::Learning::Reward::PREFERENCES_FILE', File.join(dir, 'preferences.jsonl'))
       errors.each do |error|
         row = mistakes.record(tool: 'shell', error: error, shape: 'nonzero_exit')
         expect(mistakes.extinguish!(signature: row[:signature], force: true)[:resolved]).to be(false)

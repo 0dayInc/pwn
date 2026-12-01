@@ -14,8 +14,8 @@ RSpec.describe PWN::SAST::TestCaseEngine, 'runtime boundaries' do
   end
 
   before do
-    stub_const('PWN::Env', { ai: { module_reflection: false } })
-    allow(PWN::AI::Agent::SAST).to receive(:analyze).and_return(nil)
+    stub_const('PWN::Config::Env', { ai: { module_reflection: false } })
+    allow(PWN::AI::Agent::Tasks::SAST).to receive(:analyze).and_return(nil)
   end
 
   let(:scan_options) do
@@ -76,15 +76,15 @@ RSpec.describe PWN::SAST::TestCaseEngine, 'runtime boundaries' do
   end
 
   it 'retains explicitly enabled AI analysis at the external boundary' do
-    stub_const('PWN::Env', { ai: { module_reflection: true } })
+    stub_const('PWN::Config::Env', { ai: { module_reflection: true } })
     File.write(File.join(@source_dir, 'source.txt'), "fixture\n")
-    expect(PWN::AI::Agent::SAST).to receive(:analyze).with(request: kind_of(String)).and_return('fixture analysis')
+    expect(PWN::AI::Agent::Tasks::SAST).to receive(:analyze).with(request: kind_of(String)).and_return('fixture analysis')
     expect(described_class.execute(scan_options).first[:line_no_and_contents].first[:ai_analysis]).to eq('fixture analysis')
   end
 
   it 'scans without AI configuration and never enters the optional analyzer' do
-    stub_const('PWN::Env', { driver_opts: {} })
-    expect(PWN::AI::Agent::SAST).not_to receive(:analyze)
+    stub_const('PWN::Config::Env', { driver_opts: {} })
+    expect(PWN::AI::Agent::Tasks::SAST).not_to receive(:analyze)
     File.write(File.join(@source_dir, 'sample.txt'), "fixture\n")
     expect(described_class.execute(scan_options).first[:line_no_and_contents].first[:ai_analysis]).to eq('N/A')
   end

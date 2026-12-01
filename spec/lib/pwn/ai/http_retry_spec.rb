@@ -21,8 +21,15 @@ describe PWN::AI::HttpRetry do
     expect(described_class.retryable?(error: '400 Bad Request')).to eq(false)
   end
 
+  it 'never retries an HTTP access denial based on its accompanying text' do
+    [401, 403].each do |status|
+      error = instance_double(RestClient::ExceptionWithResponse, http_code: status, message: 'Gateway Time-out')
+      expect(described_class.retryable?(error: error)).to be(false)
+    end
+  end
+
   it 'tees emit lines into the open debug request log' do
-    path = PWN::Plugins::Log.start_debug(
+    path = PWN::Log::Log.start_debug(
       tee: StringIO.new,
       path: "/tmp/pwn-ai-DEBUG-#{Process.pid}-httpretry.log"
     )
@@ -40,7 +47,7 @@ describe PWN::AI::HttpRetry do
     expect(body).to include('Timed out reading data from server')
     expect(body).to include('timeout=180s')
   ensure
-    PWN::Plugins::Log.stop_debug if defined?(PWN::Plugins::Log)
+    PWN::Log::Log.stop_debug if defined?(PWN::Log::Log)
   end
 
   it 'honors Retry-After seconds and does not use sub-second fallback' do
@@ -71,12 +78,12 @@ describe PWN::AI::HttpRetry do
   end
 
   {
-    'PWN::AI::Grok' => '/opt/pwn/lib/pwn/ai/grok.rb',
-    'PWN::AI::OpenAI' => '/opt/pwn/lib/pwn/ai/open_ai.rb',
-    'PWN::AI::Anthropic' => '/opt/pwn/lib/pwn/ai/anthropic.rb',
-    'PWN::AI::Gemini' => '/opt/pwn/lib/pwn/ai/gemini.rb',
-    'PWN::AI::Ollama' => '/opt/pwn/lib/pwn/ai/ollama.rb',
-    'PWN::AI::OpenWebUI' => '/opt/pwn/lib/pwn/ai/open_web_ui.rb'
+    'PWN::AI::Providers::Grok' => '/opt/pwn/lib/pwn/ai/providers/grok.rb',
+    'PWN::AI::Providers::OpenAI' => '/opt/pwn/lib/pwn/ai/providers/open_ai.rb',
+    'PWN::AI::Providers::Anthropic' => '/opt/pwn/lib/pwn/ai/providers/anthropic.rb',
+    'PWN::AI::Providers::Gemini' => '/opt/pwn/lib/pwn/ai/providers/gemini.rb',
+    'PWN::AI::Providers::Ollama' => '/opt/pwn/lib/pwn/ai/providers/ollama.rb',
+    'PWN::AI::Providers::OpenWebUI' => '/opt/pwn/lib/pwn/ai/providers/open_web_ui.rb'
   }.each do |name, path|
     it "#{name} uses HttpRetry 180s / max_attempts and retries ReadTimeout" do
       src = File.read(path)
@@ -84,7 +91,7 @@ describe PWN::AI::HttpRetry do
       expect(src).not_to match(/timeout \|\|= 900/)
       expect(src).to match(/Exceptions::Timeout/)
       expect(src).to match(/HttpRetry\.report_event/)
-      expect(src).to match(/retryable\?|HTTP 50/) if name == 'PWN::AI::Ollama'
+      expect(src).to match(/retryable\?|HTTP 50/) if name == 'PWN::AI::Providers::Ollama'
     end
   end
 end

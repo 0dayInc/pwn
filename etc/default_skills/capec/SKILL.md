@@ -58,9 +58,9 @@ lists every ID.
 
 - Always: `skills_recall` this skill, then read the CAPEC reference.
 - Then: `skills_recall` `cwe` for related weakness procedures.
-- HTTP: `PWN::Plugins::BurpSuite` or `TransparentBrowser`.
+- HTTP: `PWN::Scan::BurpSuite` or `TransparentBrowser`.
 - Source: `PWN::SAST::Factory.start` / `pwn_sast`.
-- Authz: `PWN::Bounty::LifecycleAuthzReplay`.
+- Authz: `PWN::Scan::BurpSuite`.
 
 ## Pitfalls
 

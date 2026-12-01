@@ -17,7 +17,7 @@ describe 'PWN::AI::Agent::Tools nuclei_scan' do
   it 'stores a nuclei lead as a recon observation, not a finding' do
     Dir.mktmpdir('pwn-nuclei-tool-') do |dir|
       allow(Dir).to receive(:home).and_return(dir)
-      stub_const('PWN::Plugins::Findings::FILE', File.join(dir, 'findings.jsonl'))
+      stub_const('PWN::Triage::Findings::FILE', File.join(dir, 'findings.jsonl'))
       jsonl = File.join(dir, 'hit.jsonl')
       File.write(jsonl, "#{JSON.generate(
         'template-id' => 'exposed-panel',
@@ -30,8 +30,8 @@ describe 'PWN::AI::Agent::Tools nuclei_scan' do
       )
       row = JSON.parse(raw, symbolize_names: true).fetch(:result)
       expect(row[:findings].first[:template_id]).to eq('exposed-panel')
-      expect(PWN::Plugins::Findings.report).to eq([])
-      observed = PWN::Plugins::Recon.observations
+      expect(PWN::Triage::Findings.report).to eq([])
+      observed = PWN::Recon::Recon.observations
       expect(observed.first[:lead]).to include('admin')
       expect(observed.first[:host]).to eq('app.example.test')
       expect(observed.first[:source]).to eq('nuclei')

@@ -3,9 +3,9 @@
 require 'spec_helper'
 require 'rest-client'
 
-RSpec.describe PWN::WWW::HackerOne, 'pagination review consistency' do
+RSpec.describe PWN::Bounty::HackerOne, 'pagination review consistency' do
   before do
-    stub_const('PWN::Env', { ai: { module_reflection: false } })
+    stub_const('PWN::Config::Env', { ai: { module_reflection: false } })
     @requests = []
     @pages = []
     # Exercise the real TransparentBrowser, Request serialization and Response
@@ -27,7 +27,7 @@ RSpec.describe PWN::WWW::HackerOne, 'pagination review consistency' do
     end
   end
 
-  %i[get_scope_details get_hacktivity].each do |method|
+  %i[get_scope_details browser_hacktivity].each do |method|
     it "SERVICES-REVIEW-008 returns all 201 unique records across three real serialized #{method} requests" do
       @pages = (0...201).each_slice(100).with_index.map { |ids, i| page_for(method, ids, 201, i < 2) }
       options = { program_name: 'fixture' }.freeze

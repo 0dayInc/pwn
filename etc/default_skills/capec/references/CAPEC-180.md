@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-180 test. Co
 
 ## Tooling (PWN)
 
-PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite
+PWN::Scan::BurpSuite
 
 ## Procedure
 

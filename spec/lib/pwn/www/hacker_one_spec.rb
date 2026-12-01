@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-describe PWN::WWW::HackerOne do
+describe PWN::Bounty::HackerOne do
   it 'should display information for authors' do
-    authors_response = PWN::WWW::HackerOne
+    authors_response = PWN::Bounty::HackerOne
     expect(authors_response).to respond_to :authors
   end
 
   it 'should display information for existing help method' do
-    help_response = PWN::WWW::HackerOne
+    help_response = PWN::Bounty::HackerOne
     expect(help_response).to respond_to :help
   end
 end

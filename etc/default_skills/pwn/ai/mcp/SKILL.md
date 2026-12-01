@@ -44,10 +44,9 @@ PWN::AI::MCP.backends(opts)
 - `call_tool`
 - `poll_until`
 - `invoke`
-- `reset`
+- `reset!`
 - `authors`
 - `help`
-- `reset!`
 
 ## Source
 

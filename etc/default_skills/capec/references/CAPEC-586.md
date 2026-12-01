@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-586 test. Co
 
 ## Tooling (PWN)
 
-PWN::SAST Java deserial / Eval modules, PWN::Plugins::Fuzz
+PWN::SAST Java deserial / Eval modules, PWN::Fuzz::Fuzz
 
 ## Procedure
 

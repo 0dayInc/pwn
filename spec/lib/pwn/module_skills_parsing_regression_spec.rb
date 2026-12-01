@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'PWN::ModuleSkills source parsing' do
+RSpec.describe 'PWN::AI::ModuleSkills source parsing' do
   include_context 'pwn tmp sandbox'
 
   it 'preserves predicate, bang and setter suffixes in generated public method names' do
@@ -17,7 +17,7 @@ RSpec.describe 'PWN::ModuleSkills source parsing' do
         end
       end
     RUBY
-    record = PWN::ModuleSkills.enumerate(lib_root: lib).first
+    record = PWN::AI::ModuleSkills.enumerate(lib_root: lib).first
     expect(record[:methods]).to contain_exactly('ready?', 'refresh!', 'value=')
   end
 
@@ -27,7 +27,7 @@ RSpec.describe 'PWN::ModuleSkills source parsing' do
     FileUtils.mkdir_p(File.dirname(skill))
     File.write(skill, 'keep existing generated skill')
     expect do
-      PWN::ModuleSkills.refresh!(lib_root: File.join(@tmp, 'missing-lib'), dest: dest)
+      PWN::AI::ModuleSkills.refresh!(lib_root: File.join(@tmp, 'missing-lib'), dest: dest)
     end.to raise_error(ArgumentError, /no PWN modules/i)
     expect(File.read(skill)).to eq('keep existing generated skill')
   end

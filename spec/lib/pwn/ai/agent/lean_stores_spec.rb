@@ -17,37 +17,37 @@ RSpec.describe 'lean RL stores' do
     sess = File.join(tmpdir, 'sessions')
     FileUtils.mkdir_p(sess)
 
-    stub_const('PWN::Memory::MEMORY_FILE', mem)
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', learn)
-    stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', mist)
-    stub_const('PWN::Sessions::SESSIONS_DIR', sess)
+    stub_const('PWN::AI::Memory::MEMORY_FILE', mem)
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', learn)
+    stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', mist)
+    stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess)
     yield(mem: mem, learn: learn, mist: mist, sess: sess)
   end
 
   it 'Memory.lean! drops expired session_* but keeps prefs and SOPs' do
     with_store_paths do
-      PWN::Memory.remember(key: :operator_pref_x, value: 'keep me', category: :preference, importance: 1.0)
-      PWN::Memory.remember(key: :process_sop_y, value: 'always rake', category: :lesson, importance: 1.0)
-      PWN::Memory.remember(
+      PWN::AI::Memory.remember(key: :operator_pref_x, value: 'keep me', category: :preference, importance: 1.0)
+      PWN::AI::Memory.remember(key: :process_sop_y, value: 'always rake', category: :lesson, importance: 1.0)
+      PWN::AI::Memory.remember(
         key: :session_old_context,
         value: 'ephemeral',
         category: :fact,
         ttl: 1
       )
       # backdate
-      m = PWN::Memory.load
+      m = PWN::AI::Memory.load
       m[:session_old_context][:timestamp] = (Time.now.utc - 86_400).iso8601
-      PWN::Memory.save(mem: m)
+      PWN::AI::Memory.save(mem: m)
 
-      r = PWN::Memory.lean!
+      r = PWN::AI::Memory.lean!
       expect(r[:removed]).to be >= 1
-      left = PWN::Memory.load
+      left = PWN::AI::Memory.load
       expect(left.keys.map(&:to_s)).to include('operator_pref_x', 'process_sop_y')
       expect(left.keys.map(&:to_s)).not_to include('session_old_context')
     end
   end
 
-  it 'Learning.prune_outcomes! keeps gold success+score and never empties failure window' do
+  it 'Learning::Learning.prune_outcomes! keeps gold success+score and never empties failure window' do
     with_store_paths do |paths|
       now = Time.now.utc
       rows = []
@@ -69,7 +69,7 @@ RSpec.describe 'lean RL stores' do
       end
       File.write(paths[:learn], "#{rows.map { |r| JSON.generate(r) }.join("\n")}\n")
 
-      r = PWN::AI::Agent::Learning.prune_outcomes!(max_rows: 30, retain_days: 45, recent_days: 14)
+      r = PWN::AI::Agent::Learning::Learning.prune_outcomes!(max_rows: 30, retain_days: 45, recent_days: 14)
       kept = File.readlines(paths[:learn]).map { |l| JSON.parse(l, symbolize_names: true) }
       gold_left = kept.select { |r| r[:id].to_s.start_with?('g') }
       expect(gold_left.size).to eq(5)
@@ -99,13 +99,13 @@ RSpec.describe 'lean RL stores' do
       }
       File.write(paths[:mist], JSON.pretty_generate(store))
       # memory already has fix lesson
-      PWN::Memory.remember(key: :mistake_fix_oldres, value: 'AVOID: shell → old — FIX: do the thing', category: :lesson)
+      PWN::AI::Memory.remember(key: :mistake_fix_oldres, value: 'AVOID: shell → old — FIX: do the thing', category: :lesson)
 
-      r = PWN::AI::Agent::Mistakes.lean!
-      after = PWN::AI::Agent::Mistakes.load
+      r = PWN::AI::Agent::Learning::Mistakes.lean!
+      after = PWN::AI::Agent::Learning::Mistakes.load
       expect(after.keys.map(&:to_s)).to include('open1')
-      expect(after[:open1][:sample_args].to_s.bytesize).to be <= PWN::AI::Agent::Mistakes::SAMPLE_ARGS_MAX
-      expect(Array(after[:open1][:sessions]).size).to be <= PWN::AI::Agent::Mistakes::SESSIONS_KEEP
+      expect(after[:open1][:sample_args].to_s.bytesize).to be <= PWN::AI::Agent::Learning::Mistakes::SAMPLE_ARGS_MAX
+      expect(Array(after[:open1][:sessions]).size).to be <= PWN::AI::Agent::Learning::Mistakes::SESSIONS_KEEP
       expect(r[:unresolved]).to eq(1)
     end
   end
@@ -131,7 +131,7 @@ RSpec.describe 'lean RL stores' do
       File.write(paths[:learn], "#{JSON.generate(gold_row)}\n")
       File.write(paths[:mist], '{}')
 
-      r = PWN::Sessions.lean!(retain_days: 30, hot_days: 14, max_files: 400)
+      r = PWN::AI::Sessions.lean!(retain_days: 30, hot_days: 14, max_files: 400)
       expect(File.exist?(File.join(paths[:sess], "#{gold_id}.jsonl"))).to be true
       expect(File.exist?(File.join(paths[:sess], "#{stub_id}.jsonl"))).to be false
       expect(File.exist?(File.join(paths[:sess], "#{old_id}.jsonl"))).to be false
@@ -139,27 +139,27 @@ RSpec.describe 'lean RL stores' do
     end
   end
 
-  it 'Learning.consolidate does not evict protected operator_pref keys' do
+  it 'Learning::Learning.consolidate does not evict protected operator_pref keys' do
     with_store_paths do
       5.times do |i|
-        PWN::Memory.remember(key: :"noise_#{i}", value: "noise lesson #{i} " * 5, category: :lesson, importance: 0.1, confidence: 0.2)
+        PWN::AI::Memory.remember(key: :"noise_#{i}", value: "noise lesson #{i} " * 5, category: :lesson, importance: 0.1, confidence: 0.2)
       end
-      PWN::Memory.remember(key: :operator_pref_keep, value: 'must survive', category: :preference, importance: 1.0, confidence: 1.0)
-      r = PWN::AI::Agent::Learning.consolidate(max_entries: 3)
-      left = PWN::Memory.load
+      PWN::AI::Memory.remember(key: :operator_pref_keep, value: 'must survive', category: :preference, importance: 1.0, confidence: 1.0)
+      r = PWN::AI::Agent::Learning::Learning.consolidate(max_entries: 3)
+      left = PWN::AI::Memory.load
       expect(left.keys.map(&:to_s)).to include('operator_pref_keep')
       expect(left.size).to be <= 3
       expect(r[:remaining]).to eq(left.size)
     end
   end
 
-  it 'Learning.should_gc_stores? gates on PRUNE_EVERY_N_APPENDS and MAX_OUTCOME_ROWS' do
+  it 'Learning::Learning.should_gc_stores? gates on PRUNE_EVERY_N_APPENDS and MAX_OUTCOME_ROWS' do
     with_store_paths do |paths|
       # empty / missing → true (force initial lean opportunity)
       FileUtils.rm_f(paths[:learn])
-      expect(PWN::AI::Agent::Learning.send(:should_gc_stores?)).to be true
+      expect(PWN::AI::Agent::Learning::Learning.send(:should_gc_stores?)).to be true
 
-      n = PWN::AI::Agent::Learning::PRUNE_EVERY_N_APPENDS
+      n = PWN::AI::Agent::Learning::Learning::PRUNE_EVERY_N_APPENDS
       rows = n.times.map do |i|
         {
           id: "r#{i}", task: "t#{i}", success: false, score: 0.2,
@@ -168,16 +168,16 @@ RSpec.describe 'lean RL stores' do
         }
       end
       File.write(paths[:learn], "#{rows.map { |r| JSON.generate(r) }.join("\n")}\n")
-      expect(PWN::AI::Agent::Learning.send(:should_gc_stores?)).to be true
+      expect(PWN::AI::Agent::Learning::Learning.send(:should_gc_stores?)).to be true
 
       # one under the modulo boundary
       short = rows.first(n - 1)
       File.write(paths[:learn], "#{short.map { |r| JSON.generate(r) }.join("\n")}\n")
-      expect(PWN::AI::Agent::Learning.send(:should_gc_stores?)).to be false
+      expect(PWN::AI::Agent::Learning::Learning.send(:should_gc_stores?)).to be false
     end
   end
 
-  it 'Learning.gc_stores! leans memory+learning+mistakes+sessions and pins current_session_id' do
+  it 'Learning::Learning.gc_stores! leans memory+learning+mistakes+sessions and pins current_session_id' do
     with_store_paths do |paths|
       now = Time.now.utc
       cur = '20260101_000000_current1'
@@ -187,13 +187,13 @@ RSpec.describe 'lean RL stores' do
       old_t = Time.now - (60 * 86_400)
       File.utime(old_t, old_t, File.join(paths[:sess], "#{stub_id}.jsonl"))
 
-      PWN::Memory.remember(key: :session_tmp_gc, value: 'ephemeral', category: :fact, ttl: 1)
-      m = PWN::Memory.load
+      PWN::AI::Memory.remember(key: :session_tmp_gc, value: 'ephemeral', category: :fact, ttl: 1)
+      m = PWN::AI::Memory.load
       m[:session_tmp_gc][:timestamp] = (now - 86_400).iso8601
-      PWN::Memory.save(mem: m)
+      PWN::AI::Memory.save(mem: m)
 
       # modulo-aligned noise outcomes
-      n = PWN::AI::Agent::Learning::PRUNE_EVERY_N_APPENDS
+      n = PWN::AI::Agent::Learning::Learning::PRUNE_EVERY_N_APPENDS
       rows = n.times.map do |i|
         {
           id: "n#{i}", task: "noise #{i % 2}", success: false, score: 0.1,
@@ -204,11 +204,11 @@ RSpec.describe 'lean RL stores' do
       File.write(paths[:learn], "#{rows.map { |r| JSON.generate(r) }.join("\n")}\n")
       File.write(paths[:mist], JSON.pretty_generate({}))
 
-      res = PWN::AI::Agent::Learning.gc_stores!(current_session_id: cur)
+      res = PWN::AI::Agent::Learning::Learning.gc_stores!(current_session_id: cur)
       expect(res).to include(:memory, :learning, :mistakes, :sessions)
       expect(File.exist?(File.join(paths[:sess], "#{cur}.jsonl"))).to be true
       expect(File.exist?(File.join(paths[:sess], "#{stub_id}.jsonl"))).to be false
-      left_mem = PWN::Memory.load
+      left_mem = PWN::AI::Memory.load
       expect(left_mem.keys.map(&:to_s)).not_to include('session_tmp_gc')
     end
   end
@@ -216,12 +216,12 @@ RSpec.describe 'lean RL stores' do
   it 'auto_introspect runs :lean_gc via gc_stores! when should_gc_stores?' do
     with_store_paths do |paths|
       # Enable auto_introspect for this process
-      PWN::Env[:ai] ||= {}
-      PWN::Env[:ai][:agent] ||= {}
-      prev = PWN::Env[:ai][:agent][:auto_introspect]
-      PWN::Env[:ai][:agent][:auto_introspect] = true
+      PWN::Config::Env[:ai] ||= {}
+      PWN::Config::Env[:ai][:agent] ||= {}
+      prev = PWN::Config::Env[:ai][:agent][:auto_introspect]
+      PWN::Config::Env[:ai][:agent][:auto_introspect] = true
 
-      n = PWN::AI::Agent::Learning::PRUNE_EVERY_N_APPENDS
+      n = PWN::AI::Agent::Learning::Learning::PRUNE_EVERY_N_APPENDS
       now = Time.now.utc
       # Leave learning at n-1 so note_outcome append hits modulo n and should_gc fires
       rows = (n - 1).times.map do |i|
@@ -236,24 +236,24 @@ RSpec.describe 'lean RL stores' do
       FileUtils.mkdir_p(paths[:sess])
 
       called = []
-      allow(PWN::AI::Agent::Learning).to receive(:gc_stores!).and_wrap_original do |m, **opts|
+      allow(PWN::AI::Agent::Learning::Learning).to receive(:gc_stores!).and_wrap_original do |m, **opts|
         called << opts
         m.call(**opts)
       end
       # Avoid LLM/slow stages
-      allow(PWN::AI::Agent::Reward).to receive(:judge).and_return(
+      allow(PWN::AI::Agent::Learning::Reward).to receive(:judge).and_return(
         { score: 0.8, success: true, verdict: :solved, rationale: 'ok', confidence: 0.7 }
       )
-      allow(PWN::AI::Agent::Reward).to receive(:prm)
-      allow(PWN::AI::Agent::Reward).to receive(:sentinel)
-      allow(PWN::AI::Agent::Curriculum).to receive(:critic).and_return(verdict: :pass, source: :test)
-      allow(PWN::AI::Agent::Learning).to receive(:reflect)
+      allow(PWN::AI::Agent::Learning::Reward).to receive(:prm)
+      allow(PWN::AI::Agent::Learning::Reward).to receive(:sentinel)
+      allow(PWN::AI::Agent::Learning::Curriculum).to receive(:critic).and_return(verdict: :pass, source: :test)
+      allow(PWN::AI::Agent::Learning::Learning).to receive(:reflect)
       allow(PWN::AI::Agent::Extrospection).to receive(:auto_extrospect) if defined?(PWN::AI::Agent::Extrospection)
 
       sid = '20260101_000000_introspect'
       File.write(File.join(paths[:sess], "#{sid}.jsonl"), "#{JSON.generate(role: 'user', content: 'hi', timestamp: now.iso8601)}\n")
 
-      out = PWN::AI::Agent::Learning.auto_introspect(
+      out = PWN::AI::Agent::Learning::Learning.auto_introspect(
         session_id: sid,
         request: 'keep stores lean please',
         final: 'done lean'
@@ -263,7 +263,7 @@ RSpec.describe 'lean RL stores' do
       expect(called).not_to be_empty
       expect(called.last[:current_session_id]).to eq(sid)
     ensure
-      PWN::Env[:ai][:agent][:auto_introspect] = prev if defined?(prev)
+      PWN::Config::Env[:ai][:agent][:auto_introspect] = prev if defined?(prev)
     end
   end
 end

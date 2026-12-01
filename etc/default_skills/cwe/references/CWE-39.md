@@ -19,7 +19,7 @@ Do not mark CWE-39 complete because a scanner listed it. Complete means every in
 
 ## Tooling (PWN)
 
-PWN::Plugins::FileFu, PWN::Plugins::BurpSuite, PWN::SAST path modules
+PWN::Runtime::FileFu, PWN::Scan::BurpSuite, PWN::SAST path modules
 
 ## Procedure
 

@@ -12,8 +12,8 @@ RSpec.describe 'SAST filter edge regressions' do
   end
 
   before do
-    stub_const('PWN::Env', { ai: { module_reflection: false } })
-    allow(PWN::AI::Agent::SAST).to receive(:analyze).and_return(nil)
+    stub_const('PWN::Config::Env', { ai: { module_reflection: false } })
+    allow(PWN::AI::Agent::Tasks::SAST).to receive(:analyze).and_return(nil)
   end
 
   it 'preserves the original Keystore scan exception' do

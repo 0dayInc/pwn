@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PWN::Config, 'YubiKey configuration redaction' do
+RSpec.describe PWN::Config::Mgmt, 'YubiKey configuration redaction' do
   it 'redacts string-keyed hardware settings inside arrays without hiding public selectors' do
     config = { devices: [{ 'PIN' => '1', 'management-key' => 'synthetic-key', 'oath-secret' => 'synthetic-oath', 'serial' => '12345678', 'slot' => 2 }] }
     result = described_class.redact_sensitive_artifacts(config: config)

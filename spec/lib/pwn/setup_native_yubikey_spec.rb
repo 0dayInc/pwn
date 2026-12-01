@@ -13,8 +13,8 @@ RSpec.describe PWN::Setup, 'native library doctor' do
 
   before do
     allow(Dir).to receive(:home).and_return(@root)
-    stub_const('PWN::Env', {})
-    allow(PWN::Migrate).to receive(:check).and_return(incompatible: [])
+    stub_const('PWN::Config::Env', {})
+    allow(PWN::Config::Migrate).to receive(:check).and_return(incompatible: [])
     allow(described_class).to receive(:pkg_manager).and_return(key: :apt, install: 'install-package')
     allow(described_class).to receive(:which).and_return('/fixture/bin')
     allow(described_class).to receive(:gem_loadable?).and_return(true)
@@ -22,7 +22,7 @@ RSpec.describe PWN::Setup, 'native library doctor' do
     allow(described_class).to receive(:detect_os_attr).with(attr: :arch, fallback: anything).and_return('fixture')
     allow(FFI::DynamicLibrary).to receive(:open).and_raise(LoadError, 'fixture library missing')
     device = double('untouched native device')
-    stub_const('PWN::Plugins::YubiKey', device)
+    stub_const('PWN::Auth::YubiKey', device)
     %i[devices info command challenge_response oath_code].each { |method| expect(device).not_to receive(method) }
   end
 

@@ -28,12 +28,12 @@ Class methods take `(opts = {})` and read `opts`.
 
 ```ruby
 PWN::AI::Agent::PromptCache.help
-PWN::AI::Agent::PromptCache.enabled(opts)
+PWN::AI::Agent::PromptCache.enabled?(opts)
 ```
 
 ## Public methods
 
-- `enabled`
+- `enabled?`
 - `split_system`
 - `anthropic_system_blocks`
 - `openai_messages`
@@ -43,7 +43,6 @@ PWN::AI::Agent::PromptCache.enabled(opts)
 - `supports`
 - `authors`
 - `help`
-- `enabled?`
 
 ## Source
 
@@ -51,5 +50,5 @@ PWN::AI::Agent::PromptCache.enabled(opts)
 
 ## Verification
 
-`PWN::AI::Agent::PromptCache.respond_to?(:enabled)` after the
+`PWN::AI::Agent::PromptCache.respond_to?(:enabled?)` after the
 module is loaded. Read the source for parameter names.

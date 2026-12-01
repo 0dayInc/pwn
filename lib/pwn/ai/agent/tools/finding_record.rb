@@ -77,26 +77,26 @@ PWN::AI::Agent::Registry.register(
     end
     case op
     when 'query'
-      PWN::Plugins::Findings.query(args)
+      PWN::Triage::Findings.query(args)
     when 'chain'
       parent = args[:parent_id].to_s
       raise ArgumentError, 'parent_id is required' if parent.empty?
 
-      PWN::Plugins::Findings.record_structured(args.merge(attack_chain_refs: (Array(args[:attack_chain_refs]) + [parent]).uniq))
+      PWN::Triage::Findings.record_structured(args.merge(attack_chain_refs: (Array(args[:attack_chain_refs]) + [parent]).uniq))
     when 'export'
-      PWN::Plugins::Findings.render(args)
+      PWN::Triage::Findings.render(args)
     when 'verify'
-      PWN::Plugins::Findings.verify(args)
+      PWN::Triage::Findings.verify(args)
     when 'retest'
-      PWN::Plugins::Findings.retest(args)
+      PWN::Triage::Findings.retest(args)
     when 'chain_impact'
-      PWN::Plugins::Findings.chain_impact(args)
+      PWN::Triage::Findings.chain_impact(args)
     when 'link'
-      PWN::Plugins::Findings.link(args)
+      PWN::Triage::Findings.link(args)
     when 'gaps'
-      PWN::Plugins::Findings.issue_work_gaps(args)
+      PWN::Triage::Findings.issue_work_gaps(args)
     when 'record'
-      PWN::Plugins::Findings.record_structured(args)
+      PWN::Triage::Findings.record_structured(args)
     else
       raise ArgumentError, "unknown finding operation: #{op}"
     end
@@ -111,7 +111,7 @@ PWN::AI::Agent::Registry.register(
     parameters: { type: 'object', properties: {} }
   },
   handler: lambda { |_args|
-    PWN::Plugins::Findings.report
+    PWN::Triage::Findings.report
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -129,6 +129,6 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::Findings.chain_score(ids: args[:ids] || args['ids'], chain_refs: args[:chain_refs] || args['chain_refs'])
+    PWN::Triage::Findings.chain_score(ids: args[:ids] || args['ids'], chain_refs: args[:chain_refs] || args['chain_refs'])
   }
 )

@@ -27,13 +27,13 @@ symlinks) and writable or foreign-owned socket directories are refused.
 Unprivileged protocol and native-executable smoke (no raw packets or privilege grants):
 
 ```
-bundle exec rspec spec/lib/pwn/plugins/capability_broker_spec.rb spec/lib/pwn/plugins/capability_broker/daemon_spec.rb
+bundle exec rspec spec/lib/pwn/ai/capability/broker_spec.rb spec/lib/pwn/ai/capability/broker/daemon_spec.rb
 ```
 
 Operator installation (NOT executed by the application): install the reviewed
 PWN Ruby package and its dependencies root-owned, including `bin/pwn-capd`,
-`lib/pwn/plugins/capability_broker.rb` and
-`lib/pwn/plugins/capability_broker/daemon.rb`. Keep the package's `bin/` and
+`lib/pwn/ai/capability/broker.rb` and
+`lib/pwn/ai/capability/broker/daemon.rb`. Keep the package's `bin/` and
 `lib/` layout intact; point the service ExecStart at that package's
 `bin/pwn-capd`. A root-managed installed-gem executable may also be exposed
 as `/usr/local/libexec/pwn-capd` (mode 0755). The executable, library tree,
@@ -61,14 +61,14 @@ UID, socket and interface in sudoers. Only add engagement interfaces after
 operator review. CAP_NET_ADMIN is reserved for future neighbor management;
 current operations need CAP_NET_RAW, while neighbor queries are read-only.
 
-Ruby API (the central plugin namespace autoloads CapabilityBroker):
+Ruby API (`PWN::AI::Capability` autoloads `Broker`, a bounded peer-authenticated client that never starts or elevates the helper):
 
 ```ruby
-require 'pwn/plugins/capability_broker'
-PWN::Plugins::CapabilityBroker.request(operation: 'status')
-PWN::Plugins::CapabilityBroker.request(operation: 'arp', iface: 'lo', address: '127.0.0.1')
-PWN::Plugins::CapabilityBroker.request(operation: 'nd', iface: 'lo', address: '::1')
-# Packet.send(pkt:, iface:, socket:) and Packet.capture(path:, count:, timeout:, iface:, socket:)
+require 'pwn/ai/capability/broker'
+PWN::AI::Capability::Broker.request(operation: 'status')
+PWN::AI::Capability::Broker.request(operation: 'arp', iface: 'lo', address: '127.0.0.1')
+PWN::AI::Capability::Broker.request(operation: 'nd', iface: 'lo', address: '::1')
+# PWN::Net::Packet.send(pkt:, iface:, socket:) and PWN::Net::Packet.capture(path:, count:, timeout:, iface:, socket:)
 ```
 
 `PWN_CAPD_SOCKET` overrides `/run/pwn-capd/control.sock`. Capture artifacts are
@@ -79,11 +79,11 @@ there is no fabricated capture path or privileged Ruby remediation.
 ## Sandbox (P13)
 
 ```ruby
-require 'pwn/plugins/sandbox'
-PWN::Plugins::Sandbox.run(binary: '/path/safe-fixture', argv: [], stdin: '', timeout: 10, memory_mb: 256)
-PWN::Plugins::Sandbox.fuzz(target: '/path/safe-fixture', corpus: '/path/seeds', minutes: 1, seed: 0)
-s = PWN::Plugins::Sandbox.snapshot(binary: '/path/safe-fixture')
-PWN::Plugins::Sandbox.rollback(snapshot: s[:snapshot], backend: 'bwrap')
+require 'pwn/isolate/cleanroom'
+PWN::Isolate::Cleanroom.run(binary: '/path/safe-fixture', argv: [], stdin: '', timeout: 10, memory_mb: 256)
+PWN::Isolate::Cleanroom.fuzz(target: '/path/safe-fixture', corpus: '/path/seeds', minutes: 1, seed: 0)
+s = PWN::Isolate::Cleanroom.snapshot(binary: '/path/safe-fixture')
+PWN::Isolate::Cleanroom.rollback(snapshot: s[:snapshot], backend: 'bwrap')
 ```
 
 Docker is default, image `pwn-sandbox:local`; it must be provisioned locally,
@@ -91,7 +91,7 @@ with `/usr/bin/ruby`, strace, GDB, and target runtime libraries. The controller
 and isolated worker use Ruby stdlib only; no Python interpreter is launched by
 the sandbox driver (GDB itself may include Python support). No implicit
 pull, installation, daemon startup or host-execution fallback occurs. Use the
-included `lib/pwn/plugins/sandbox/Dockerfile` to build explicitly. Network none,
+included `lib/pwn/isolate/cleanroom/Dockerfile` to build explicitly. Network none,
 read-only root/artifacts, unprivileged UID, all caps dropped, no-new-privileges,
 pid/cpu/memory/swap constraints, disposable bounded tmpfs, forced cleanup.
 Instrumentation runs are separate replays with the same input, not observation
@@ -115,7 +115,7 @@ Tools register via `require 'pwn/ai/agent/tools/sandbox'`: `sandbox_run` and
 
 Sandbox verification (safe bwrap fixtures require working unprivileged namespaces):
 ```
-bundle exec rspec spec/lib/pwn/plugins/sandbox_spec.rb spec/lib/pwn/plugins/sandbox/driver_spec.rb
+bundle exec rspec spec/lib/pwn/isolate/cleanroom_spec.rb spec/lib/pwn/isolate/cleanroom/driver_spec.rb
 ```
 
 The tests exercise `/bin/true`, read-only mounts, namespace isolation without
@@ -132,5 +132,5 @@ budget stops starting new iterations, rather than preempting cleanup.
 
 Safe real Docker smoke after explicit provisioning:
 ```
-bundle exec ruby -Ilib -rpwn/plugins/sandbox -e 'p PWN::Plugins::Sandbox.run(binary: "/bin/true")'
+bundle exec ruby -Ilib -rpwn/isolate/cleanroom -e 'p PWN::Isolate::Cleanroom.run(binary: "/bin/true")'
 ```

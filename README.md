@@ -1,7 +1,7 @@
 <!-- ![PWN](https://raw.githubusercontent.com/0dayInc/pwn/master/documentation/PWN.png) -->
 
 <p align="center">
-  <img src="documentation/pwn_silent_help_learn_demo.gif" alt="PWN Silent Demo - Help Surfaces + Learning Feedback Loop" width="640">
+  <img src="documentation/pwn_silent_help_learn_demo.gif" alt="PWN demo: original fade-in, then a fixture playback of pwn-ai reviewing app.example.test on this host. No provider call. Not a verified engagement." width="640">
 </p>
 
 ### **Table of Contents** ###
@@ -34,9 +34,9 @@ can run those same methods for you.
 Red teamers, pentesters, and vulnerability researchers get one place to script
 and automate instead of gluing together a pile of separate CLIs.
 
-**In numbers:** 67 `PWN::Plugins` · 48 `PWN::SAST` modules · 90 `PWN::AWS`
-service wrappers · 22 `PWN::WWW` site drivers · 54 executables (`pwn` + 53 `bin/pwn_*`) ·
-6 LLM engines · 13 agent toolsets · 87 LLM-callable tools.
+**In numbers:** 115 capability modules · 49 `PWN::SAST` modules · 85 `PWN::Cloud::AWS`
+service wrappers · 11 `PWN::WWW` site drivers · 56 executables (`pwn`, `pwn-ai`, `pwn-capd` + 53 `pwn_*`) ·
+6 LLM engines · 16 agent toolsets · 152 LLM-callable tools.
 
 Full page: [What is PWN](documentation/What-is-PWN.md)
 
@@ -96,7 +96,7 @@ credentials, client evidence and untrusted target content in the same tool loop.
 Vault and sandboxing reduce accidental secret persistence and limit local damage
 from untrusted PoCs or target-supplied prompt injection:
 
-- **Keep secrets separate from the conversation.** [Vault](lib/pwn/plugins/vault.rb)
+- **Keep secrets separate from the conversation.** [Vault](lib/pwn/vault.rb)
   encrypts configuration and captured credential values at rest. Use
   `{{vault:label}}` references: [Dispatch](lib/pwn/ai/agent/dispatch.rb) resolves
   them at the tool boundary and redacts known stored secrets from returned results.
@@ -290,7 +290,7 @@ and the local [Contributing](documentation/Contributing.md) page.
 wiki with 30+ pages and 29 SVG data-flow diagrams.
 
 **API reference:** [rubydoc.info/gems/pwn](https://www.rubydoc.info/gems/pwn),
-or in-REPL: `PWN::Plugins::BurpSuite.help`, `show-source`, `ls`.
+or in-REPL: `PWN::Scan::BurpSuite.help`, `show-source`, `ls`.
 
 Highlights:
 [Plugins](documentation/Plugins.md) ·

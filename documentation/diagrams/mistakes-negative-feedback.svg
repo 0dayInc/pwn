@@ -9,7 +9,7 @@
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(43.2 864.64)">
 <title>PWN_Mistakes_Negative_Feedback</title>
 <polygon fill="#0f172a" stroke="none" points="-43.2,43.2 -43.2,-864.64 1025.2,-864.64 1025.2,43.2 -43.2,43.2"/>
-<text xml:space="preserve" text-anchor="start" x="240.88" y="-799.44" font-family="sans-Serif" font-weight="bold" font-size="20.00" fill="#e2e8f0">PWN::AI::Agent::Mistakes &#45; Negative&#45;Feedback Loop</text>
+<text xml:space="preserve" text-anchor="start" x="192.5" y="-799.44" font-family="sans-Serif" font-weight="bold" font-size="20.00" fill="#e2e8f0">PWN::AI::Agent::Learning::Mistakes &#45; Negative&#45;Feedback Loop</text>
 <text xml:space="preserve" text-anchor="start" x="314.75" y="-787.99" font-family="sans-Serif" font-size="11.00" fill="#94a3b8">learn from mistakes · do NOT repeat them · cross&#45;session · self&#45;correcting</text>
 <g id="clust1" class="cluster">
 <title>cluster_in</title>
@@ -28,8 +28,8 @@
 </g>
 <g id="clust7" class="cluster">
 <title>cluster_out</title>
-<path fill="#422006" stroke="#a16207" stroke-width="2" d="M195,-110.5C195,-110.5 673,-110.5 673,-110.5 679,-110.5 685,-116.5 685,-122.5 685,-122.5 685,-181.75 685,-181.75 685,-187.75 679,-193.75 673,-193.75 673,-193.75 195,-193.75 195,-193.75 189,-193.75 183,-187.75 183,-181.75 183,-181.75 183,-122.5 183,-122.5 183,-116.5 189,-110.5 195,-110.5"/>
-<text xml:space="preserve" text-anchor="middle" x="434" y="-170.75" font-family="sans-Serif" font-size="20.00" fill="#fde68a">Injected into every future prompt</text>
+<path fill="#422006" stroke="#a16207" stroke-width="2" d="M179,-110.5C179,-110.5 673,-110.5 673,-110.5 679,-110.5 685,-116.5 685,-122.5 685,-122.5 685,-181.75 685,-181.75 685,-187.75 679,-193.75 673,-193.75 673,-193.75 179,-193.75 179,-193.75 173,-193.75 167,-187.75 167,-181.75 167,-181.75 167,-122.5 167,-122.5 167,-116.5 173,-110.5 179,-110.5"/>
+<text xml:space="preserve" text-anchor="middle" x="426" y="-170.75" font-family="sans-Serif" font-size="20.00" fill="#fde68a">Injected into every future prompt</text>
 </g>
 <!-- ToolFail -->
 <g id="node1" class="node">
@@ -237,16 +237,16 @@
 <!-- Mem -->
 <g id="node14" class="node">
 <title>Mem</title>
-<path fill="#fcd34d" stroke="#334155" stroke-width="1.4" d="M303,-154.5C303,-154.5 203,-154.5 203,-154.5 197,-154.5 191,-148.5 191,-142.5 191,-142.5 191,-130.5 191,-130.5 191,-124.5 197,-118.5 203,-118.5 203,-118.5 303,-118.5 303,-118.5 309,-118.5 315,-124.5 315,-130.5 315,-130.5 315,-142.5 315,-142.5 315,-148.5 309,-154.5 303,-154.5"/>
-<text xml:space="preserve" text-anchor="middle" x="253" y="-139.55" font-family="sans-Serif" font-size="11.00" fill="#0f172a">PWN::Memory :lesson</text>
-<text xml:space="preserve" text-anchor="middle" x="253" y="-126.05" font-family="sans-Serif" font-size="11.00" fill="#0f172a">&quot;AVOID X &#45; FIX: Y&quot;</text>
+<path fill="#fcd34d" stroke="#334155" stroke-width="1.4" d="M303.25,-154.5C303.25,-154.5 186.75,-154.5 186.75,-154.5 180.75,-154.5 174.75,-148.5 174.75,-142.5 174.75,-142.5 174.75,-130.5 174.75,-130.5 174.75,-124.5 180.75,-118.5 186.75,-118.5 186.75,-118.5 303.25,-118.5 303.25,-118.5 309.25,-118.5 315.25,-124.5 315.25,-130.5 315.25,-130.5 315.25,-142.5 315.25,-142.5 315.25,-148.5 309.25,-154.5 303.25,-154.5"/>
+<text xml:space="preserve" text-anchor="middle" x="245" y="-139.55" font-family="sans-Serif" font-size="11.00" fill="#0f172a">PWN::AI::Memory :lesson</text>
+<text xml:space="preserve" text-anchor="middle" x="245" y="-126.05" font-family="sans-Serif" font-size="11.00" fill="#0f172a">&quot;AVOID X &#45; FIX: Y&quot;</text>
 </g>
 <!-- Mem&#45;&gt;Prompt -->
 <g id="edge19" class="edge">
 <title>Mem&#45;&gt;Prompt</title>
-<path fill="none" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="5,2" d="M313.43,-117.85C345.08,-107.56 379.58,-94.31 391,-82.5 400.47,-72.71 405.88,-58.63 408.96,-46.22"/>
-<polygon fill="#fbbf24" stroke="#fbbf24" stroke-width="1.3" points="411.64,-47.07 410.56,-38.67 406.17,-45.92 411.64,-47.07"/>
-<text xml:space="preserve" text-anchor="middle" x="430.87" y="-73.95" font-family="sans-Serif" font-size="9.00" fill="#cbd5e1">MEMORY block</text>
+<path fill="none" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="5,2" d="M310.09,-117.86C343.24,-107.73 379.03,-94.65 391,-82.5 400.56,-72.8 405.98,-58.73 409.04,-46.3"/>
+<polygon fill="#fbbf24" stroke="#fbbf24" stroke-width="1.3" points="411.73,-47.13 410.63,-38.73 406.25,-45.99 411.73,-47.13"/>
+<text xml:space="preserve" text-anchor="middle" x="430.93" y="-73.95" font-family="sans-Serif" font-size="9.00" fill="#cbd5e1">MEMORY block</text>
 </g>
 <!-- Mem&#45;&gt;Prompt -->
 <!-- Resolve -->
@@ -273,8 +273,8 @@
 <!-- Resolve&#45;&gt;Mem -->
 <g id="edge16" class="edge">
 <title>Resolve&#45;&gt;Mem</title>
-<path fill="none" stroke="#f59e0b" stroke-width="1.3" d="M237.1,-409.87C221.14,-393.5 199.46,-367.6 190.25,-340 174.89,-293.94 176.08,-277.19 190.25,-230.75 198.05,-205.18 215.48,-180.27 229.99,-162.63"/>
-<polygon fill="#f59e0b" stroke="#f59e0b" stroke-width="1.3" points="232.1,-164.48 235.14,-156.57 227.83,-160.86 232.1,-164.48"/>
+<path fill="none" stroke="#f59e0b" stroke-width="1.3" d="M237.1,-409.87C221.14,-393.5 199.46,-367.6 190.25,-340 174.89,-293.94 177.51,-277.6 190.25,-230.75 197.04,-205.77 212.4,-180.65 225.13,-162.78"/>
+<polygon fill="#f59e0b" stroke="#f59e0b" stroke-width="1.3" points="227.11,-164.81 229.59,-156.7 222.6,-161.5 227.11,-164.81"/>
 <text xml:space="preserve" text-anchor="middle" x="207.12" y="-266.45" font-family="sans-Serif" font-size="9.00" fill="#cbd5e1">promote</text>
 </g>
 </g>

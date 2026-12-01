@@ -4,11 +4,11 @@ require 'spec_helper'
 require 'rest-client'
 require 'net/http'
 
-{ PWN::AI::OpenWebUI => :openwebui, PWN::AI::Ollama => :ollama }.each do |provider, key|
+{ PWN::AI::Providers::OpenWebUI => :openwebui, PWN::AI::Providers::Ollama => :ollama }.each do |provider, key|
   RSpec.describe provider, 'history without token usage' do
     it 'continues the history returned by an SSE response with no usage frame' do
-      stub_const('PWN::Env', { ai: { key => { model: 'fixture-history', key: 'fixture-key', base_uri: 'https://example.test' } } })
-      allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
+      stub_const('PWN::Config::Env', { ai: { key => { model: 'fixture-history', key: 'fixture-key', base_uri: 'https://example.test' } } })
+      allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
       described_class.instance_variable_set(:@strict_system_cache, nil)
       payloads = []
       allow(RestClient::Request).to receive(:execute) do |args|
@@ -33,10 +33,10 @@ require 'net/http'
   end
 end
 
-RSpec.describe PWN::AI::Grok, 'quiet transport failure' do
+RSpec.describe PWN::AI::Providers::Grok, 'quiet transport failure' do
   it 'preserves transport exceptions instead of masking them with NoMethodError' do
-    stub_const('PWN::Env', { ai: { grok: { model: 'fixture', key: 'fixture-key' } } })
-    allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
+    stub_const('PWN::Config::Env', { ai: { providers: { grok: { model: 'fixture', key: 'fixture-key' } } } })
+    allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
     failure = IOError.new('fixture transport failure')
     allow(RestClient::Request).to receive(:execute).and_raise(failure)
     expect { described_class.chat(request: 'fixture', quiet: true) }.to(raise_error { |error| expect(error).to equal(failure) })

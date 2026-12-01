@@ -3,15 +3,15 @@
 require 'spec_helper'
 require 'timeout'
 
-RSpec.describe PWN::Sessions, 'archive lifecycle closure' do
+RSpec.describe PWN::AI::Sessions, 'archive lifecycle closure' do
   include_context 'pwn tmp sandbox'
 
   before do
     allow(Dir).to receive(:home).and_return(@tmp)
     @root = File.join(@tmp, '.pwn')
     FileUtils.mkdir_p(@root)
-    stub_const('PWN::Sessions::SESSIONS_DIR', File.join(@root, 'sessions'))
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(@root, 'learning.jsonl'))
+    stub_const('PWN::AI::Sessions::SESSIONS_DIR', File.join(@root, 'sessions'))
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(@root, 'learning.jsonl'))
   end
 
   def cold(id)

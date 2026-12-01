@@ -19,10 +19,10 @@ RSpec.shared_context 'isolated cron store' do
   end
 
   before do
-    stub_const('PWN::Cron::CRON_DIR', @tmp)
-    stub_const('PWN::Cron::JOBS_FILE', File.join(@tmp, 'jobs.yml'))
-    stub_const('PWN::Cron::PID_FILE', File.join(@tmp, 'worker.pid'))
-    stub_const('PWN::Cron::WORKER_LOG', File.join(@tmp, 'worker.log'))
+    stub_const('PWN::AI::Cron::CRON_DIR', @tmp)
+    stub_const('PWN::AI::Cron::JOBS_FILE', File.join(@tmp, 'jobs.yml'))
+    stub_const('PWN::AI::Cron::PID_FILE', File.join(@tmp, 'worker.pid'))
+    stub_const('PWN::AI::Cron::WORKER_LOG', File.join(@tmp, 'worker.log'))
     ENV['HOME'] = File.dirname(@root)
     ENV['PWN_CRON_DIR'] = @tmp
   end
@@ -33,7 +33,7 @@ RSpec.configure { |config| config.include_context 'isolated cron store', :isolat
 # ─────────────────────────────────────────────────────────────────────────────
 #  shared_context 'pwn tmp sandbox'
 #
-#  Extracts the Dir.mktmpdir + stub_const + PWN::Env dance already used by
+#  Extracts the Dir.mktmpdir + stub_const + PWN::Config::Env dance already used by
 #  spec/integration/reinforced_feedback_loop_spec.rb so every functional
 #  integration spec is 3 lines of setup:
 #
@@ -55,24 +55,25 @@ RSpec.shared_context 'pwn tmp sandbox' do
     # Map every path constant → @tmp iff the owning const/module is loaded.
     # (guarded so a spec that doesn't touch e.g. Reward doesn't pay for it)
     {
-      'PWN::Sessions::SESSIONS_DIR' => 'sessions',
-      'PWN::Memory::MEMORY_FILE' => 'memory.json',
-      'PWN::Cron::CRON_DIR' => 'cron',
-      'PWN::Cron::JOBS_FILE' => File.join('cron', 'jobs.yml'),
-      'PWN::Cron::PID_FILE' => File.join('cron', 'worker.pid'),
-      'PWN::Cron::WORKER_LOG' => File.join('cron', 'worker.log'),
-      'PWN::AI::Agent::Learning::LEARNING_FILE' => 'learning.jsonl',
-      'PWN::AI::Agent::Learning::FINETUNE_DIR' => 'finetune',
+      'PWN::AI::Sessions::SESSIONS_DIR' => 'sessions',
+      'PWN::AI::Memory::MEMORY_FILE' => 'memory.json',
+      'PWN::AI::Cron::CRON_DIR' => 'cron',
+      'PWN::AI::Cron::JOBS_FILE' => File.join('cron', 'jobs.yml'),
+      'PWN::AI::Cron::PID_FILE' => File.join('cron', 'worker.pid'),
+      'PWN::AI::Cron::WORKER_LOG' => File.join('cron', 'worker.log'),
+      'PWN::AI::Agent::Learning::Learning::LEARNING_FILE' => 'learning.jsonl',
+      'PWN::AI::Agent::Learning::Learning::FINETUNE_DIR' => 'finetune',
       'PWN::AI::Agent::Metrics::METRICS_FILE' => 'metrics.json',
-      'PWN::AI::Agent::Mistakes::MISTAKES_FILE' => 'mistakes.json',
-      'PWN::AI::Agent::Reward::PREFERENCES_FILE' => 'preferences.jsonl',
-      'PWN::AI::Agent::Reward::SENTINEL_FILE' => 'sentinel.json',
-      'PWN::AI::Agent::Reward::DPO_DIR' => 'finetune',
-      'PWN::AI::Agent::Curriculum::CURRICULUM_DIR' => 'curriculum',
-      'PWN::AI::Agent::Curriculum::COOLDOWN_FILE' => File.join('curriculum', 'cooldown.json'),
-      'PWN::AI::Agent::Curriculum::MODELS_FILE' => File.join('curriculum', 'models.json'),
-      'PWN::AI::Agent::Curriculum::KPI_FILE' => 'curriculum_kpi.jsonl',
-      'PWN::AI::Agent::Curriculum::DPO_DIR_CONST' => 'finetune',
+      'PWN::AI::Agent::Metrics::MISSION_FILE' => 'mission_metrics.jsonl',
+      'PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE' => 'mistakes.json',
+      'PWN::AI::Agent::Learning::Reward::PREFERENCES_FILE' => 'preferences.jsonl',
+      'PWN::AI::Agent::Learning::Reward::SENTINEL_FILE' => 'sentinel.json',
+      'PWN::AI::Agent::Learning::Reward::DPO_DIR' => 'finetune',
+      'PWN::AI::Agent::Learning::Curriculum::CURRICULUM_DIR' => 'curriculum',
+      'PWN::AI::Agent::Learning::Curriculum::COOLDOWN_FILE' => File.join('curriculum', 'cooldown.json'),
+      'PWN::AI::Agent::Learning::Curriculum::MODELS_FILE' => File.join('curriculum', 'models.json'),
+      'PWN::AI::Agent::Learning::Curriculum::KPI_FILE' => 'curriculum_kpi.jsonl',
+      'PWN::AI::Agent::Learning::Curriculum::DPO_DIR_CONST' => 'finetune',
       'PWN::AI::Agent::Policy::POLICY_FILE' => 'policy.json',
       'PWN::AI::Agent::Policy::TRAJECTORY_FILE' => 'policy_traj.jsonl',
       'PWN::AI::Agent::Extrospection::EXTRO_FILE' => 'extrospection.json',
@@ -84,21 +85,22 @@ RSpec.shared_context 'pwn tmp sandbox' do
       owner = const.split('::')[0..-2].join('::')
       stub_const(const, File.join(@tmp, rel)) if Object.const_defined?(owner)
     end
-    stub_const('PWN::MemoryIndex::INDEX_FILE', File.join(@tmp, 'memory.idx')) if defined?(PWN::MemoryIndex)
-    if defined?(PWN::Migrate)
-      stub_const('PWN::Migrate::PWN_ROOT', @tmp)
-      stub_const('PWN::Migrate::SCHEMA_FILE', File.join(@tmp, '.schema'))
-      stub_const('PWN::Migrate::BACKUP_ROOT', File.join(@tmp, 'backup'))
-      stub_const('PWN::Migrate::QUARANTINE_DIR', File.join(@tmp, 'quarantine'))
+    stub_const('PWN::AI::Memory::Index::INDEX_FILE', File.join(@tmp, 'memory.idx')) if defined?(PWN::AI::Memory::Index)
+    if defined?(PWN::Config::Migrate)
+      stub_const('PWN::Config::Migrate::PWN_ROOT', @tmp)
+      stub_const('PWN::Config::Migrate::SCHEMA_FILE', File.join(@tmp, '.schema'))
+      stub_const('PWN::Config::Migrate::BACKUP_ROOT', File.join(@tmp, 'backup'))
+      stub_const('PWN::Config::Migrate::QUARANTINE_DIR', File.join(@tmp, 'quarantine'))
     end
 
     # Controllable env — module_reflection OFF so nothing hits an engine.
     @agent_cfg = {}
-    @env_prev  = PWN::Env[:ai]
-    PWN::Env[:ai] = { active: :ollama, module_reflection: false, agent: @agent_cfg }
+    @env_prev  = PWN::Config::Env[:ai]
+    # Provider settings live under ai.providers.<engine>; examples fill the slot they need.
+    PWN::Config::Env[:ai] = { active: :ollama, module_reflection: false, agent: @agent_cfg, providers: {} }
 
     # Kill every side-channel that could block / touch the real host.
-    allow(PWN::MemoryIndex).to receive(:available?).and_return(false) if defined?(PWN::MemoryIndex)
+    allow(PWN::AI::Memory::Index).to receive(:available?).and_return(false) if defined?(PWN::AI::Memory::Index)
     if defined?(PWN::AI::Agent::Extrospection)
       allow(PWN::AI::Agent::Extrospection).to receive(:auto_extrospect).and_return(nil)
       allow(PWN::AI::Agent::Extrospection).to receive(:drift).and_return(changed: [], added: [], removed: [])
@@ -116,7 +118,7 @@ RSpec.shared_context 'pwn tmp sandbox' do
   after do
     ENV.delete('PWN_CRON_DIR')
     PWN::AI::Agent::Policy.attach_episode!(episode: @previous_policy_episode)
-    PWN::Env[:ai] = @env_prev
+    PWN::Config::Env[:ai] = @env_prev
     Thread.current[:pwn_pending_pref] = nil
     Thread.current[:pwn_curriculum]   = nil
     Thread.current[:pwn_swarm_depth]  = nil

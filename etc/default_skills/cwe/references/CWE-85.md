@@ -19,7 +19,7 @@ Do not mark CWE-85 complete because a scanner listed it. Complete means every in
 
 ## Tooling (PWN)
 
-PWN::Plugins::BurpSuite, PWN::Plugins::TransparentBrowser, PWN::Plugins::Zaproxy, PWN::SAST innerHTML/postMessage modules
+PWN::Scan::BurpSuite, PWN::HTTP::TransparentBrowser, PWN::Scan::Zaproxy, PWN::SAST innerHTML/postMessage modules
 
 ## Procedure
 

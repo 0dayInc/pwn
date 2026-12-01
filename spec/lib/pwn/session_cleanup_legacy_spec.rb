@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
-require File.expand_path('../../../etc/default_cron/session_cleanup', __dir__)
+require File.expand_path('../../../lib/pwn/ai/sessions/cleanup', __dir__)
 
-RSpec.describe PWN::SessionCleanup do
+RSpec.describe PWN::AI::Sessions::Cleanup do
   include_context 'pwn tmp sandbox'
 
   before do

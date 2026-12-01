@@ -21,6 +21,7 @@ module PWN
     MASKED_NAME = /(?:
       (?:(?:new|current|old|admin|user|fido2?|piv|openpgp)[_-])?(?:pin|puk) |
       access[_-]?code | management[_-]?(?:key|password) | oath[_-]?secret | static[_-]?password |
+      platform[_-]access[_-]token | (?:id|bearer)[_-]token |
       scp(?:03|11)?(?:[_-](?:key|keys|enc|mac|dek)(?:[_-]key)?)? |
       (?:mfa|otp|totp|hotp)(?:[_-](?:code|token|secret))? | (?:recovery|verification)[_-]?code
     )/ix
@@ -137,7 +138,7 @@ module PWN
 
           tok = token(kind: kind, value: match)
           refs << { kind: kind, token: tok }
-          PWN::Plugins::Vault.store(label: tok, secret: match, engagement: opts[:engagement], yubikey: opts[:yubikey]) if opts[:vault] != false && defined?(PWN::Plugins::Vault)
+          PWN::Vault.store(label: tok, secret: match, engagement: opts[:engagement], yubikey: opts[:yubikey]) if opts[:vault] != false && defined?(PWN::Vault)
           tok
         rescue StandardError
           tok
@@ -156,7 +157,7 @@ module PWN
 
         tok = token(kind: 'entropy', value: match)
         refs << { kind: 'entropy', token: tok }
-        PWN::Plugins::Vault.store(label: tok, secret: match, engagement: opts[:engagement], yubikey: opts[:yubikey]) if opts[:vault] != false && defined?(PWN::Plugins::Vault)
+        PWN::Vault.store(label: tok, secret: match, engagement: opts[:engagement], yubikey: opts[:yubikey]) if opts[:vault] != false && defined?(PWN::Vault)
         tok
       rescue StandardError
         tok || token(kind: 'entropy', value: match)

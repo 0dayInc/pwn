@@ -109,6 +109,37 @@ module PWN
           "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
         end
 
+        private_class_method def self.pending_reply(opts = {})
+          runtime = Thread.current[:pwn_request_runtime]
+          row = for_session(session_id: runtime.session_id) if runtime
+          row if row && row[:request_id] == opts[:answered_id] && row[:reply_question] && row[:mission_id].to_s.empty?
+        end
+
+        private_class_method def self.atomic_write(opts = {})
+          path = opts[:path]
+          FileUtils.mkdir_p(File.dirname(path), mode: 0o700)
+          temp = "#{path}.#{SecureRandom.hex(8)}.tmp"
+          File.open(temp, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |file|
+            file.write(JSON.generate(opts[:row]))
+            file.flush
+            file.fsync
+          end
+          File.rename(temp, path)
+        ensure
+          File.unlink(temp) if temp && File.exist?(temp)
+        end
+
+        private_class_method def self.mission_open?(opts = {})
+          return false unless defined?(PWN::AI::Agent::Mission)
+
+          mid = (opts[:mission_id] || (current && current[:mission_id])).to_s
+          return false if mid.empty?
+
+          !PWN::AI::Agent::Mission.done?(id: mid)
+        rescue StandardError
+          false
+        end
+
         public_class_method def self.help
           puts "USAGE:
             # Run goal file and return its result
@@ -144,37 +175,6 @@ module PWN
             #{self}.authors
           "
           constants.sort
-        end
-
-        private_class_method def self.pending_reply(opts = {})
-          runtime = Thread.current[:pwn_request_runtime]
-          row = for_session(session_id: runtime.session_id) if runtime
-          row if row && row[:request_id] == opts[:answered_id] && row[:reply_question] && row[:mission_id].to_s.empty?
-        end
-
-        private_class_method def self.atomic_write(opts = {})
-          path = opts[:path]
-          FileUtils.mkdir_p(File.dirname(path), mode: 0o700)
-          temp = "#{path}.#{SecureRandom.hex(8)}.tmp"
-          File.open(temp, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |file|
-            file.write(JSON.generate(opts[:row]))
-            file.flush
-            file.fsync
-          end
-          File.rename(temp, path)
-        ensure
-          File.unlink(temp) if temp && File.exist?(temp)
-        end
-
-        private_class_method def self.mission_open?(opts = {})
-          return false unless defined?(PWN::AI::Agent::Mission)
-
-          mid = (opts[:mission_id] || (current && current[:mission_id])).to_s
-          return false if mid.empty?
-
-          !PWN::AI::Agent::Mission.done?(id: mid)
-        rescue StandardError
-          false
         end
       end
     end

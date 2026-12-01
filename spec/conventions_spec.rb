@@ -49,16 +49,28 @@ require 'spec_helper'
 #      does). Methods that take `(opts = {})` MUST document each
 #      `opts[:key]` they read as `required` or `optional` plus an
 #      operator-usable description (what to pass, not just the key name)
-#      — same shape as PWN::WWW::Google.help.
+#      — same shape as PWN::Recon::Google.help.
 #
 #   7. Library code MUST NOT construct `Logger.new($stdout)` or
 #      `Logger.new(STDOUT)`. That captures the rake terminal. Log through
-#      `PWN::Plugins::PWNLogger.create`. During `rake` that logger writes
+#      `PWN::Log::PWNLogger.create`. During `rake` that logger writes
 #      nothing.
 #
 #   8. Specs MUST stay in Ruby. They MUST NOT invoke another interpreter
 #      (`python`, `python3`, `node`, `perl`, `php`, `bash`, `sh`, and the
 #      same family). A Ruby subprocess via `RbConfig.ruby` is still Ruby.
+#
+#   9. `help` MUST be the last method in its module. Private helpers come
+#      before it.
+#
+#  10. Vault keys follow the module path with the PWN root dropped and each
+#      segment downcased. PWN::AI::Providers::Grok is
+#      yaml[:ai][:providers][:grok]. Every provider module has a key.
+#
+#  11. Modules directly under PWN are parent namespaces. New modules nest
+#      under the parent that already owns that kind of work, then follow
+#      that parent's existing child directories. A new parent is only for
+#      a concept none of the current parents own.
 #
 # A "leaf module file" is any file under lib/pwn/**/*.rb that opens at
 # least one `module` block. Pure namespace/index files (autoload-only,
@@ -405,7 +417,7 @@ describe 'PWN module conventions' do
         hits << "#{c.rel(path)}:#{idx + 1}  #{line.strip}"
       end
     end
-    expect(hits).to be_empty, "captured STDOUT loggers leak [INFO] lines into rake; use PWN::Plugins::PWNLogger.create:\n#{hits.join("\n")}"
+    expect(hits).to be_empty, "captured STDOUT loggers leak [INFO] lines into rake; use PWN::Log::PWNLogger.create:\n#{hits.join("\n")}"
   end
 
   # ---------------------------------------------------------------- 8 --
@@ -426,5 +438,47 @@ describe 'PWN module conventions' do
       end
     end
     expect(hits).to be_empty, "specs must stay in Ruby; do not shell out to another interpreter:\n#{hits.join("\n")}"
+  end
+
+  # ---------------------------------------------------------------- 9 --
+  it '9) help is the last method in its module' do
+    offenders = []
+    c::RB_FILES.each do |path|
+      next unless File.file?(path)
+
+      by_indent = Hash.new { |found, indent| found[indent] = [] }
+      File.readlines(path).each do |line|
+        match = line.match(/^([ \t]*).*def self\.(\w+)/)
+        by_indent[match[1].length] << match[2] if match
+      end
+      by_indent.each do |indent, names|
+        next unless names.include?('help') && names.last != 'help'
+
+        offenders << "#{c.rel(path)} indent=#{indent} last=#{names.last}"
+      end
+    end
+    expect(offenders).to be_empty, "help must be the last method:\n#{offenders.join("\n")}"
+  end
+
+  # --------------------------------------------------------------- 10 --
+  it '10) provider vault keys follow PWN::AI::Providers with the root dropped' do
+    source = File.read(File.join(c::ROOT, 'lib/pwn/config/mgmt.rb'))
+    block = source[/providers:\s*\{.*?reflect_engine:/m]
+    expect(block).not_to be_nil
+    %w[grok openai ollama openwebui anthropic gemini].each do |engine|
+      expect(block).to match(/^\s+#{engine}:\s*\{/)
+    end
+  end
+
+  # --------------------------------------------------------------- 11 --
+  it '11) behavior modules live under a parent namespace directory' do
+    root = File.join(c::ROOT, 'lib/pwn')
+    parents = Dir.children(root).select { |name| File.directory?(File.join(root, name)) }
+    loose = Dir[File.join(root, '*.rb')].map { |path| File.basename(path, '.rb') }
+    parents_without_children = loose - parents - %w[banner version]
+    misplaced = parents_without_children.reject do |name|
+      File.read(File.join(root, "#{name}.rb")).match?(/module\s+#{name.split('_').map(&:capitalize).join}/)
+    end
+    expect(misplaced).to be_empty, "loose files must be their own parent module:\n#{misplaced.join("\n")}"
   end
 end

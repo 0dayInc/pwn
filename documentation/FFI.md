@@ -5,13 +5,22 @@ Optional bundled DSP acceleration requires a separate explicit build. If a `.so`
 module still loads and `.available?` returns `false` so callers fall back to
 pure Ruby.
 
+`PWN::FFI` is the dispatcher, not the binding home. `lib/pwn/ffi.rb` keeps
+`PubFFI = ::FFI` and a `HOMES` map. `available?(mod: :Liquid)` resolves
+`PWN::Hardware::SDR::Liquid`. `backends` reports every home except `Stdio`.
+There is no `lib/pwn/ffi/` directory.
+
 ```ruby
 PWN::FFI.backends
-# => {AdalmPluto: true, FFTW: true, HackRF: true, Liquid: true,
-#     RTLSdr: true, SoapySDR: true, Volk: true}
+# => {AdalmPluto: true, Capstone: false, DSPNative: false, FFTW: true,
+#     HackRF: true, Keystone: false, Liquid: true, RTLSdr: true,
+#     SoapySDR: true, Volk: true}
 
 PWN::FFI.available?(mod: :Volk)  # => true/false
 ```
+
+The booleans above are illustrative. A missing shared object loads and
+returns `false`; it does not mean that backend is installed on every host.
 
 ## Install the shared objects
 
@@ -24,20 +33,21 @@ pwn setup --profile sdr   # rtl-sdr, hackrf, libiio/libad9361, SoapySDR,
 as `ok` / `MISSING` and knows the correct package name on `apt` / `dnf` /
 `pacman` / `brew` / `port`.
 
-## Modules (`lib/pwn/ffi/*.rb`)
+## Where the bindings live
 
-| Module | Shared object | Role |
-|---|---|---|
-| **`Volk`** | `libvolk` | SIMD kernels: s16 to f32 convert, accumulate, \|z\|^2, scale, dot-product. Backs `Decoder::DSP.unpack_s16le` / `rms_dbfs`. |
-| **`Liquid`** | `libliquid` | liquid-dsp: `freqdem` (FM demod), `msresamp_rrrf` (arbitrary resample), Kaiser FIR, DC blocker. Backs `Decoder::DSP.resample` / `dc_block`. |
-| **`FFTW`** | `libfftw3f` | Single-precision FFTW3: real & complex 1-D FFTs, magnitude / power-dB helpers for spectrum work. |
-| **`RTLSdr`** | `librtlsdr` | Device list, open/tune/gain, blocking `read_sync` of raw cu8 I/Q. |
-| **`HackRF`** | `libhackrf` | Open/tune/rate/gains + **callback RX streaming** (`start_rx`/`read_sync`/`stop_rx`/`capture`) of raw cs8 I/Q. |
-| **`AdalmPluto`** | `libiio` (+ `libad9361`) | ADALM-Pluto (ad9361-phy). `open`/`configure`/`start_rx`/`read_sync`/`stop_rx`/`capture` of cs16 I/Q; USB or `ip:192.168.2.1`. |
-| **`SoapySDR`** | `libSoapySDR` | Enumerate every Soapy-backed front-end (RTL-SDR, HackRF, Airspy, Pluto, LimeSDR, UHD, ...) **and** stream cs16 I/Q from any of them (`open`/`configure`/`start_rx`/`read_sync`/`stop_rx`/`close`). |
-| `DSPNative` | bundled PWN DSP shared object | Optional packed DSP kernels; requires an explicit native build |
-| `Capstone` / `Keystone` | libcapstone / libkeystone | Optional disassembly/assembly backends |
-| `Stdio` | `libc` | Classic `puts` / `printf` / `scanf` for shellcode / format-string research. |
+| Call `PWN::FFI.available?(mod:)` | Module | Shared object | Role |
+|---|---|---|---|
+| `:Volk` | `PWN::Hardware::SDR::Volk` | `libvolk` | SIMD kernels: s16 to f32 convert, accumulate, \|z\|^2, scale, dot-product. Backs `Decoder::DSP.unpack_s16le` / `rms_dbfs`. |
+| `:Liquid` | `PWN::Hardware::SDR::Liquid` | `libliquid` | liquid-dsp: `freqdem` (FM demod), `msresamp_rrrf` (arbitrary resample), Kaiser FIR, DC blocker. Backs `Decoder::DSP.resample` / `dc_block`. |
+| `:FFTW` | `PWN::Hardware::SDR::FFTW` | `libfftw3f` | Single-precision FFTW3: real and complex 1-D FFTs, magnitude / power-dB helpers. |
+| `:RTLSdr` | `PWN::Hardware::SDR::RTLSdr` | `librtlsdr` | Device list, open/tune/gain, blocking `read_sync` of raw cu8 I/Q. |
+| `:HackRF` | `PWN::Hardware::SDR::HackRF` | `libhackrf` | Open/tune/rate/gains plus callback RX streaming of raw cs8 I/Q. |
+| `:AdalmPluto` | `PWN::Hardware::SDR::AdalmPluto` | `libiio` (+ `libad9361`) | ADALM-Pluto. USB or `ip:192.168.2.1`. |
+| `:SoapySDR` | `PWN::Hardware::SDR::SoapySDR` | `libSoapySDR` | Enumerate and stream cs16 I/Q from Soapy-backed front-ends. |
+| `:DSPNative` | `PWN::Hardware::SDR::DSPNative` | bundled PWN DSP shared object | Optional packed DSP kernels; requires an explicit native build. |
+| `:Capstone` | `PWN::RE::Capstone` | `libcapstone` | Optional disassembly. |
+| `:Keystone` | `PWN::RE::Keystone` | `libkeystone` | Optional assembly. |
+| `:Stdio` | `PWN::Runtime::Stdio` | `libc` | `puts` / `printf` / `scanf` for shellcode and format-string research. Omitted from `backends`. |
 
 ## Design rules
 
@@ -54,38 +64,38 @@ as `ok` / `MISSING` and knows the correct package name on `apt` / `dnf` /
    verbs: `available?`, `open`, `configure`, `start_rx`, `read_sync`, `stop_rx`,
    `close`, plus a one-shot `capture` where practical. `Decoder::Base.run_iq`
    only depends on that contract, not on any specific radio.
-5. **Fallbacks in DSP.** `PWN::SDR::Decoder::DSP` probes `PWN::FFI.available?`
+5. **Fallbacks in DSP.** `PWN::Hardware::SDR::Decoder::DSP` probes `PWN::FFI.available?`
    and rescues into pure Ruby. Toggle globally with
-   `PWN::SDR::Decoder::DSP.native = false`.
+   `PWN::Hardware::SDR::Decoder::DSP.native = false`.
 
 ## REPL examples
 
 ```ruby
 # SIMD-unpack GQRX audio
 raw = udp_chunk  # s16le bytes
-samples = PWN::FFI::Volk.unpack_s16le(data: raw)
+samples = PWN::Hardware::SDR::Volk.unpack_s16le(data: raw)
 
 # FM demod of complex baseband
-audio = PWN::FFI::Liquid.freq_demod(iq: interleaved_iq, kf: 0.5)
+audio = PWN::Hardware::SDR::Liquid.freq_demod(iq: interleaved_iq, kf: 0.5)
 
 # Real FFT power spectrum
-db = PWN::FFI::FFTW.rfft_power_db(samples: audio, n: 4096)
+db = PWN::Hardware::SDR::FFTW.rfft_power_db(samples: audio, n: 4096)
 
 # RF front-end inventory
-PWN::FFI::SoapySDR.list_devices
-PWN::FFI::HackRF.info
-PWN::FFI::RTLSdr.list_devices
-PWN::FFI::AdalmPluto.list_uris
+PWN::Hardware::SDR::SoapySDR.list_devices
+PWN::Hardware::SDR::HackRF.info
+PWN::Hardware::SDR::RTLSdr.list_devices
+PWN::Hardware::SDR::AdalmPluto.list_uris
 
 # Stream raw I/Q from ANY Soapy-backed device
-h = PWN::FFI::SoapySDR.open(args: 'driver=rtlsdr')
-PWN::FFI::SoapySDR.configure(handle: h, freq_hz: 929_612_500, rate_hz: 2_048_000)
-PWN::FFI::SoapySDR.start_rx(handle: h)
-data = PWN::FFI::SoapySDR.read_sync(handle: h)   # cs16le interleaved I/Q
-PWN::FFI::SoapySDR.close(handle: h)
+h = PWN::Hardware::SDR::SoapySDR.open(args: 'driver=rtlsdr')
+PWN::Hardware::SDR::SoapySDR.configure(handle: h, freq_hz: 929_612_500, rate_hz: 2_048_000)
+PWN::Hardware::SDR::SoapySDR.start_rx(handle: h)
+data = PWN::Hardware::SDR::SoapySDR.read_sync(handle: h)   # cs16le interleaved I/Q
+PWN::Hardware::SDR::SoapySDR.close(handle: h)
 
 # One-shot HackRF capture
-iq = PWN::FFI::HackRF.capture(freq_hz: 1_090_000_000, rate_hz: 2_000_000, samples: 262_144)
+iq = PWN::Hardware::SDR::HackRF.capture(freq_hz: 1_090_000_000, rate_hz: 2_000_000, samples: 262_144)
 ```
 
 ## Decoder integration boundaries

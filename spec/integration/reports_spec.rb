@@ -43,7 +43,7 @@ RSpec.describe 'PWN::Reports', :aggregate_failures do
 
     it 'exports one critical chain SARIF result with all constituent metadata and unchanged standalone shape' do
       Dir.mktmpdir('pwn_chain_sarif') do |dir|
-        doc = JSON.parse(File.read(PWN::Reports::SARIF.generate(dir_path: dir, report_name: 'chain', results_hash: { findings: members })))
+        doc = JSON.parse(File.read(PWN::Reports::Format::SARIF.generate(dir_path: dir, report_name: 'chain', results_hash: { findings: members })))
         results = doc['runs'].first['results']
         expect(results.length).to eq(2)
         expect(results.first).to include('level' => 'error', 'message' => { 'text' => chain[:title] })
@@ -56,7 +56,7 @@ RSpec.describe 'PWN::Reports', :aggregate_failures do
 
     it 'exports ranked priorities alongside unchanged constituent findings in JSON' do
       Dir.mktmpdir('pwn_chain_json') do |dir|
-        doc = JSON.parse(File.read(PWN::Reports::JSON.generate(dir_path: dir, report_name: 'chain', results_hash: { findings: members })))
+        doc = JSON.parse(File.read(PWN::Reports::Format::JSON.generate(dir_path: dir, report_name: 'chain', results_hash: { findings: members })))
         expect(doc['priorities']).to eq(JSON.parse(JSON.generate(payload[:priorities])))
         expect(doc['attack_chains']).to eq(JSON.parse(JSON.generate([chain])))
         expect(doc['findings']).to eq(members)
@@ -67,7 +67,7 @@ RSpec.describe 'PWN::Reports', :aggregate_failures do
 
     it 'ranks and documents the critical path before detailed findings in Markdown' do
       Dir.mktmpdir('pwn_chain_md') do |dir|
-        text = File.read(PWN::Reports::Markdown.generate(dir_path: dir, report_name: 'chain', results_hash: { findings: members }))
+        text = File.read(PWN::Reports::Format::Markdown.generate(dir_path: dir, report_name: 'chain', results_hash: { findings: members }))
         summary = text.split('## Ranked priorities').last.split('## Attack chains').first
         expect(summary.scan(/^\d+\./).length).to eq(2)
         expect(summary).to include('critical', 'SSRF &lt;entry&gt;')
@@ -80,7 +80,7 @@ RSpec.describe 'PWN::Reports', :aggregate_failures do
 
     it 'presents one critical path before constituent audit details in HTML' do
       Dir.mktmpdir('pwn_chain_html') do |dir|
-        text = File.read(PWN::Reports::HTML.generate(dir_path: dir, report_name: 'chain', results_hash: { findings: members }))
+        text = File.read(PWN::Reports::Format::HTML.generate(dir_path: dir, report_name: 'chain', results_hash: { findings: members }))
         summary = text.split('<tbody>').last.split('</tbody>').first
         expect(summary.scan('<tr>').length).to eq(2)
         expect(summary).to include('critical', 'SSRF &lt;entry&gt; -&gt; Internal admin')
@@ -96,7 +96,7 @@ RSpec.describe 'PWN::Reports', :aggregate_failures do
     it 'preserves distinct metadata for findings without IDs in priority order' do
       Dir.mktmpdir('pwn_sarif_anonymous') do |dir|
         rows = [{ title: 'Lower', severity: 'low', description: 'first' }, { title: 'Higher', severity: 'high', description: 'second' }]
-        doc = JSON.parse(File.read(PWN::Reports::SARIF.generate(dir_path: dir, report_name: 'anonymous', results_hash: { findings: rows })))
+        doc = JSON.parse(File.read(PWN::Reports::Format::SARIF.generate(dir_path: dir, report_name: 'anonymous', results_hash: { findings: rows })))
         results = doc['runs'].first['results']
         expect(results.map { |result| result['properties']['description'] }).to eq(%w[second first])
         expect(results.map { |result| result['level'] }).to eq(%w[error note])
@@ -158,10 +158,10 @@ RSpec.describe 'PWN::Reports', :aggregate_failures do
     end
   end
 
-  describe 'PWN::Reports::HTMLHeader.generate' do
+  describe 'PWN::Reports::Format::HTMLHeader.generate' do
     it 'produces a well-formed <head> containing every column name' do
       cols = %w[Timestamp Path Contents]
-      html = PWN::Reports::HTMLHeader.generate(column_names: cols, driver_src_uri: 'https://example.test/bin/x')
+      html = PWN::Reports::Format::HTMLHeader.generate(column_names: cols, driver_src_uri: 'https://example.test/bin/x')
       expect(html).to match(/\A\s*<!DOCTYPE HTML>/i)
       cols.each { |c| expect(html).to include(c) }
     end

@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   # Nexpose Flags
   options.on('-CIP', '--console_ip=IP', '<Required - Nexpose Console IP>') { |c| opts[:console_ip] = c }
   options.on('-UCUSER', '--console_username=CUSER', '<Required - Nexpose Console Username>') { |cu| opts[:console_username] = cu }
@@ -23,20 +23,20 @@ report_names = opts[:report_names].to_s.scrub
 #-----------------
 # Login to Nexpose
 site_id = nil
-nsc_obj = PWN::Plugins::NexposeVulnScan.login(
+nsc_obj = PWN::Scan::NexposeVulnScan.login(
   console_ip: console_ip,
   username: console_username,
   password: console_password
 )
 
-nsc_obj = PWN::Plugins::NexposeVulnScan.scan_site_by_name(
+nsc_obj = PWN::Scan::NexposeVulnScan.scan_site_by_name(
   nsc_obj: nsc_obj,
   site_name: site_name
 )
 
-nsc_obj = PWN::Plugins::NexposeVulnScan.download_recurring_report(
+nsc_obj = PWN::Scan::NexposeVulnScan.download_recurring_report(
   nsc_obj: nsc_obj,
   report_names: report_names
 )
 
-PWN::Plugins::NexposeVulnScan.logout(nsc_obj: nsc_obj)
+PWN::Scan::NexposeVulnScan.logout(nsc_obj: nsc_obj)

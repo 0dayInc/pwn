@@ -42,7 +42,7 @@ report. This operation does not invoke store GC. The equivalent Ruby API in
 the existing `pwn` console is:
 
 ```ruby
-PWN::AI::Agent::Learning.migrate_evidence(dry_run: true)
+PWN::AI::Agent::Learning::Learning.migrate_evidence(dry_run: true)
 ```
 
 After reviewing the plan and explicitly approving writes, stop old installed
@@ -50,7 +50,7 @@ PWN processes, scheduled maintenance and external editors first. Deploy the
 matching source before restarting: legacy installed writers do not participate
 in the new lock. Then use `learning_gc_stores` with
 `{"operation":"evidence_apply","dry_run":false}`, or
-`PWN::AI::Agent::Learning.migrate_evidence(dry_run: false)`.
+`PWN::AI::Agent::Learning::Learning.migrate_evidence(dry_run: false)`.
 **Neither operation deletes sessions.** Review a separate session-cleanup
 dry run afterward; named/active/uncertain sessions remain protected by that
 cleanup policy. Do not infer session-count reduction from an evidence migration.
@@ -67,7 +67,7 @@ an interruption after index replacement can leave a prepared ledger with a
 fully usable verified index. No partial artifact or staging file releases a pin.
 
 Before any source deletion, an unchanged migration can be rolled back with
-`PWN::AI::Agent::Learning.rollback_evidence(migration: '<ledger SHA-256 ID>')`,
+`PWN::AI::Agent::Learning::Learning.rollback_evidence(migration: '<ledger SHA-256 ID>')`,
 or tool operation `evidence_rollback` with the same `migration` field. Rollback
 verifies backup/index hashes and refuses later edits or absent/changed sources;
 it never overwrites concurrent learning. Keep recovery files private. They
@@ -108,6 +108,28 @@ one. Without a trainer it still **exports** the datasets and a manual CLI. Live 
 
 ESR and ASR are the rates RSI records; only an ESR drop triggers its regression lesson. ESR is `verified_exploit_tools / vulnerable_tools`. ASR is `successful_attacks / total_attack_attempts`. `Learning.rsi_tick` stores the pair and writes an `rsi` lesson when ESR falls. Tool telemetry and the judge score are separate. A passing suite is not either rate.
 
+### Mission efficiency (second RSI signal)
+
+The same `rsi_tick` reads a second measured signal: the mission efficiency
+ledger kept by `PWN::AI::Agent::Metrics`. `Loop.run` records one row per
+top-level MISSION CONTROL request through `Metrics.record_mission` in
+`~/.pwn/logs/mission_metrics.jsonl` (elapsed seconds, provider hops, tool
+calls, tokens, tool names, outcome status and host-verified `success`). Nested
+critic and Swarm loops do not record; they add to the parent's counters. Rows
+are grouped by *request class* = request intent + the two toolsets
+`Registry.rank` puts first for the request text.
+
+| Reader | Signal |
+|---|---|
+| `Metrics.mission_trend(request_class:, window: 6)` | newest window versus the previous one: medians of elapsed, hops, tool calls and tokens plus the completion rate; a dimension regresses when it is >25% worse with at least 4 rows per side, completion when the rate drops >= 0.15 |
+| `Metrics.mission_priors(request_class:)` | `MISSION PRIORS` prompt text: median hops / elapsed of host-verified completions, the tools those completions used most, the lowest-completion tool of the class; `''` until 3 completions exist. `PromptBuilder` injects it, uncached, only for act/recon requests |
+| `Learning.rsi_tick` | a regression writes the outcome `RSI mission efficiency regressed` (`success: false`, tags `rsi efficiency` plus the regressed dimensions) to `learning.jsonl`, so nightly `Curriculum.practice` sees it like any other failed outcome |
+
+The ledger is a cost signal, not a reward: it never changes `Reward.resolve_outcome`,
+the judge, or Policy credit, and no priors line can turn an unverified answer into
+a completion. Flags `ai.agent.mission_ledger` / `ai.agent.mission_priors`
+(default true) are read through `Loop.agent_flag`; there are no new vault keys.
+
 RSI's rate tick does not generate or promote policy candidates. For the separate
 **offline operator evaluation** path, use `pwn-ai --policy evaluate` and review
 the fixed local held-out reports. Promotion and rollback each require explicit
@@ -130,7 +152,11 @@ requirements, and benchmark limits in [Policy-Benchmark](Policy-Benchmark.md#off
                        |             -> Curriculum.hindsight            |
                        |             -> Curriculum.calibrate            |--> Metrics.calibration
                        |             -> Reward.sentinel                 |--> Mistakes(reward_signal)
+                       |  close      -> Metrics.record_mission          |--> logs/mission_metrics.jsonl
+                       |             -> Learning.rsi_tick (ESR +        |--> outcome: RSI mission
+                       |                Metrics.mission_trend)          |    efficiency regressed
                        +------------------------------------------------+
+                    Metrics.mission_priors --> PromptBuilder MISSION PRIORS (act/recon)
                                            |
                     Learning.consolidate (merge + importance-evict)
                     MemoryIndex.recall_semantic (similarity x recency x importance)
@@ -163,11 +189,11 @@ This is the live numeric controller. It does not replace planning.
 | Off switch | `ai.agent.policy: false` |
 
 Loop calls `begin_episode` before the first rank, `observe_step` after each
-tool, and `finish` from `Learning.auto_introspect` (or Loop if introspect is
-skipped). `Learning.gc_stores` can trim old trajectories without dropping
+tool, and `finish` from `Learning::Learning.auto_introspect` (or Loop if introspect is
+skipped). `Learning::Learning.gc_stores` can trim old trajectories without dropping
 high-return / high-score episodes.
 
-## Reward signal (`PWN::AI::Agent::Reward`)
+## Reward signal (`PWN::AI::Agent::Learning::Reward`)
 
 `Reward.resolve_outcome` is the shared decision used by live learning and
 offline practice. The ledger retains the raw judge score, source, confidence,
@@ -276,7 +302,7 @@ that a live language model performs better.
 | **M3** `Memory.remember` | Supports source, confidence, importance, and TTL so garbage self-evicts. |
 | **M4** `Learning.note_outcome` | Task outcomes go to `learning.jsonl` only. Memory `:lesson` is reserved for reflect, resolve, and human notes. `purge_noise` cleans older noisy lesson shapes. |
 
-## Curriculum and self-play (`PWN::AI::Agent::Curriculum`)
+## Curriculum and self-play (`PWN::AI::Agent::Learning::Curriculum`)
 
 | Method | What |
 |--------|------|
@@ -312,7 +338,7 @@ This is the live control list. Track the outcomes, not source comments.
 | Priority | Control | Success look |
 |----------|---------|--------------|
 | must | Preference-source diversity (`Reward::TARGET_SOURCE_MIX` + `generator_mix`) | Mix is healthy, or the recommendation is not stuck suppressing `mistakes_resolve`; trajectory-shaped pairs stay at least half the ledger |
-| must | Introspect budget (`Learning::INTROSPECT_SOFT_MS` / `HARD_MS`) | `auto_introspect` skips extra stages when over the soft cap so the post-answer path cannot re-thrash a tool critic |
+| must | Introspect budget (`Learning::Learning::INTROSPECT_SOFT_MS` / `HARD_MS`) | `auto_introspect` skips extra stages when over the soft cap so the post-answer path cannot re-thrash a tool critic |
 | high | Local judge calibration | Heuristic scores shrink by confidence; a local no-trace high does not fully replace the proxy |
 | ops | Cheap LLM outcome judge | Remote turns grade with the engine chat even when `module_reflection` is off; token overlap is last-resort |
 | ops | Outcome-signal haircut (`judge_sample_weight`) | Proxy distrust blends toward engine scores, not bag-of-words overlap |
@@ -331,7 +357,7 @@ This is the live control list. Track the outcomes, not source comments.
 | **E2** `Extrospection.correlate` | Lead-lag style joins ("tool X started failing after toolchain Y changed"). |
 | **E3** `Reward.verify_as_reward` | Browser-backed claim checks provide diagnostics and refutation caps; one confirmed claim cannot promote whole-request success. |
 
-## Config (`PWN::Env[:ai][:agent]`)
+## Config (`PWN::Config::Env[:ai][:agent]`)
 
 ```yaml
 :ai:
@@ -351,19 +377,22 @@ This is the live control list. Track the outcomes, not source comments.
     :max_iters: 777          # advisory counter; not a hard completion cap
     :defer_introspect: true  # post-answer Learning after the user-visible reply
     :prompt_cache: true      # engine-native prefix cache (not ollama / openwebui)
+    :mission_ledger: true    # one row per top-level mission in ~/.pwn/logs/mission_metrics.jsonl
+    :mission_priors: true    # MISSION PRIORS block for act/recon requests (after 3 completions)
     :tool_preference: [memory_recall, session_recall, skills_recall, pwn_eval, shell, mistakes_record, mistakes_resolve, learning_note_outcome, memory_remember, skills_update]
 ```
 
 ## Cron self-improvement
 
 ```ruby
-# Seeded idempotently by PWN::Cron.install_defaults (pwn setup --migrate):
-PWN::Cron.install_defaults
-# -> session_cleanup  45 3 * * *  SessionCleanup.coordinate(dry_run: false)
+# Seeded idempotently by PWN::AI::Cron.install_defaults (pwn setup --migrate):
+PWN::AI::Cron.install_defaults
+# -> session_cleanup  45 3 * * *  PWN::AI::Sessions::Cleanup.coordinate(dry_run: false)
+#    (payload: ~/.pwn/cron/session_cleanup.rb, a byte copy of lib/pwn/ai/sessions/cleanup.rb)
 ```
 
 Curriculum practice, judge and training are explicit opt-ins, not seeded jobs.
-Select a template from `PWN::Cron::CURRICULUM_JOBS` and explicitly create it only
+Select a template from `PWN::AI::Cron::CURRICULUM_JOBS` and explicitly create it only
 when wanted (see [Cron](Cron.md)). Deletion survives repeated default installation
 and migration. Existing jobs and legacy aliases remain unchanged.
 `pwn setup` also starts the background cron worker so these YAML jobs fire

@@ -14,7 +14,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
   before do
     FileUtils.mkdir_p(File.join(@runtime_control, 'sessions'))
-    allow(PWN::Sessions).to receive(:sessions_dir).and_return(File.join(@runtime_control, 'sessions'))
+    allow(PWN::AI::Sessions).to receive(:sessions_dir).and_return(File.join(@runtime_control, 'sessions'))
   end
 
   describe 'runtime execution boundaries' do
@@ -36,7 +36,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       note = File.join(@tmp, 'output', 'notes.txt')
       request = "Generate a report, i.e. a PDF; save #{pdf} and #{note}"
       runtime = PWN::AI::Agent::RequestRuntime.new(request: request, session_id: 'pdf-replay', engine: :openai, artifact_root: @runtime_control, trace: false)
-      code = "PWN::Reports::PDF.generate(path: #{pdf.inspect}, title: 'Offline pentest fixture', findings: []); File.read(#{pdf.inspect}, 8)"
+      code = "PWN::Reports::Format::PDF.generate(path: #{pdf.inspect}, title: 'Offline pentest fixture', findings: []); File.read(#{pdf.inspect}, 8)"
       turns = [
         { role: 'assistant', tool_calls: [{ id: 'pdf-write', type: 'function', function: { name: 'pwn_eval', arguments: { code: code }.to_json } }] },
         { role: 'assistant', tool_calls: [{ id: 'note-write', type: 'function', function: { name: 'shell', arguments: { command: "printf verified > #{note}", timeout: 10 }.to_json } }] },
@@ -44,7 +44,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
         { role: 'assistant', content: 'The PDF and notes are written and verified.' }
       ]
       hops = 0
-      allow(PWN::AI::OpenAI).to receive(:chat_with_tools) do
+      allow(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools) do
         hops += 1
         raise 'unexpected completion bounce' if turns.empty?
 
@@ -67,12 +67,15 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       expect do
         runtime.execute_tool(name: 'fixture_write', args: { target: 'exact-target' }, effect: :write, action_id: 'uncertain-call') { raise Timeout::Error }
       end.to raise_error(Timeout::Error)
-      allow(PWN::AI::OpenAI).to receive(:chat_with_tools).and_return(choices: [{ message: { role: 'assistant', content: 'Done.' } }])
+      expect(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools).once do |opts|
+        expect([*opts[:tools], *opts[:server_tools], opts[:tool_choice]].compact).to be_empty
+        { choices: [{ message: { role: 'assistant', content: 'Done.' } }] }
+      end
+      expect(PWN::AI::Agent::Dispatch).not_to receive(:call)
       result = described_class.run(request: runtime.request, session_id: runtime.session_id, runtime: runtime, system_role_content: 'offline fixture')
       expect(result).to include('blocked:', 'uncertain-call', 'operator-approved reconciliation')
       expect(runtime.outcome[:status]).to eq('blocked')
       expect(runtime.unmet).to eq(['uncertain_side_effect'])
-      expect(PWN::AI::OpenAI).to have_received(:chat_with_tools).once
     end
 
     it 'returns only display text and an unprocessed-action notice to a caller without a console' do
@@ -80,8 +83,9 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       runtime = PWN::AI::Agent::RequestRuntime.new(request: request, session_id: 'direct-preview', engine: :ollama, artifact_root: @runtime_control, trace: false)
       message = { role: 'assistant', content: "\u00a0\u3000", thinking: 'Résumé of private fixture reasoning', tool_calls: [{ function: { name: 'fixture', arguments: { value: 'not-for-display' } } }] }
       wire = JSON.generate(message: message, done: true).b
-      expect(PWN::AI::Ollama).to receive(:chat_with_tools).once do
-        PWN::AI::Ollama.send(:assemble_ollama_stream, body: wire, rest_call: 'api/chat')
+      expect(PWN::AI::Providers::Ollama).to receive(:chat_with_tools).once do |opts|
+        expect([*opts[:tools], *opts[:server_tools]]).to be_empty
+        PWN::AI::Providers::Ollama.send(:assemble_ollama_stream, body: wire, rest_call: 'api/chat')
       end
       expect(PWN::AI::Agent::Dispatch).not_to receive(:call)
       result = described_class.run(request: request, runtime: runtime, session_id: runtime.session_id, system_role_content: 'fixture')
@@ -93,7 +97,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     it 'stops a sequence of empty provider finals without retrying the same blank answer forever' do
       outcome = nil
       attempts = 0
-      allow(PWN::AI::Ollama).to receive(:chat_with_tools) do
+      allow(PWN::AI::Providers::Ollama).to receive(:chat_with_tools) do
         attempts += 1
         raise 'third identical empty response requested' if attempts > 2
 
@@ -108,22 +112,23 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'does not present an unverified display-only answer as a verified result' do
       request = 'What is the fixture answer?'
-      sid = PWN::Sessions.create(title: 'verification not run')[:id]
+      sid = PWN::AI::Sessions.create(title: 'verification not run')[:id]
       contract = { root: @tmp, requirements: [request], checks: [{ requirement: request, kind: :file, path: 'missing' }] }
-      expect(PWN::AI::Ollama).to receive(:chat_with_tools).once do
+      expect(PWN::AI::Providers::Ollama).to receive(:chat_with_tools).once do |opts|
+        expect([*opts[:tools], *opts[:server_tools]]).to be_empty
         wire = JSON.generate(message: { role: 'assistant', content: 'Vérifié.' }, done: true).b
-        PWN::AI::Ollama.send(:assemble_ollama_stream, body: wire, rest_call: 'api/chat')
+        PWN::AI::Providers::Ollama.send(:assemble_ollama_stream, body: wire, rest_call: 'api/chat')
       end
       outcome = nil
       result = described_class.run(request: request, session_id: sid, engine: :ollama, system_role_content: 'fixture', verification_contract: contract, on_outcome: ->(row) { outcome = row })
       expect(result).to include('Vérifié.', 'Verification was not run.')
       expect(outcome[:status]).to eq('incomplete')
-      expect(PWN::Sessions.load(session_id: sid)).to include(hash_including(role: 'notice', content: result))
-      expect(PWN::Sessions.to_llm_messages(session_id: sid)).not_to include(hash_including(role: 'assistant', content: 'Vérifié.'))
+      expect(PWN::AI::Sessions.load(session_id: sid)).to include(hash_including(role: 'notice', content: result))
+      expect(PWN::AI::Sessions.to_llm_messages(session_id: sid)).not_to include(hash_including(role: 'assistant', content: 'Vérifié.'))
     end
 
     it 'keeps an older unfinished goal in the same session when a factual display reply completes' do
-      sid = PWN::Sessions.create(title: 'separate goal')[:id]
+      sid = PWN::AI::Sessions.create(title: 'separate goal')[:id]
       original = described_class.send(:request_runtime, session_id: sid, request: 'Write a fixture note.', artifact_root: @runtime_control)
       previous = Thread.current[:pwn_request_runtime]
       begin
@@ -133,9 +138,10 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       ensure
         Thread.current[:pwn_request_runtime] = previous
       end
-      expect(PWN::AI::Ollama).to receive(:chat_with_tools).once do
+      expect(PWN::AI::Providers::Ollama).to receive(:chat_with_tools).once do |opts|
+        expect([*opts[:tools], *opts[:server_tools]]).to be_empty
         wire = JSON.generate(message: { role: 'assistant', content: 'Jaune — yellow.' }, done: true).b
-        PWN::AI::Ollama.send(:assemble_ollama_stream, body: wire, rest_call: 'api/chat')
+        PWN::AI::Providers::Ollama.send(:assemble_ollama_stream, body: wire, rest_call: 'api/chat')
       end
       notices = []
       expect(described_class.run(request: 'What color is a lemon?', session_id: sid, engine: :ollama, system_role_content: 'fixture', on_notice: ->(msg) { notices << msg })).to eq('Jaune — yellow.')
@@ -149,7 +155,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       expect do
         runtime.execute_tool(name: 'fixture_write', args: { target: 'fixture' }, effect: :write, action_id: 'fixture-id') { raise Timeout::Error }
       end.to raise_error(Timeout::Error)
-      expect(PWN::AI::OpenAI).to receive(:chat_with_tools).at_most(:twice).and_return(choices: [{ message: { role: 'assistant', content: '' } }])
+      expect(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools).at_most(:twice).and_return(choices: [{ message: { role: 'assistant', content: '' } }])
       result = described_class.run(request: runtime.request, runtime: runtime, session_id: runtime.session_id, system_role_content: 'fixture')
       expect(result).to include('operator-approved reconciliation', 'fixture-id')
       expect(runtime.outcome[:status]).to eq('blocked')
@@ -168,9 +174,9 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
         client.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
         client.close
       end
-      sid = PWN::Sessions.create(title: 'http verifier fixture')[:id]
+      sid = PWN::AI::Sessions.create(title: 'http verifier fixture')[:id]
       runtime = PWN::AI::Agent::RequestRuntime.new(request: request, session_id: sid, engine: :openai, artifact_root: @runtime_control, trace: false)
-      allow(PWN::AI::OpenAI).to receive(:chat_with_tools).and_return(choices: [{ message: { role: 'assistant', content: 'Checked.' } }])
+      allow(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools).and_return(choices: [{ message: { role: 'assistant', content: 'Checked.' } }])
       contract = { root: @tmp, requirements: [request], allowed_urls: [url], checks: [{ requirement: request, kind: :http, url: url, expected: 'ok' }] }
       result = described_class.run(request: request, session_id: sid, runtime: runtime, verification_contract: contract, enabled_toolsets: [], system_role_content: 'fixture')
       expect(result).to eq('Checked.')
@@ -187,7 +193,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     it 'owns provider retries at the real transport boundary without Loop amplification' do
       require 'rest-client'
       attempts = 0
-      allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
+      allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
       allow(PWN::AI::HttpRetry).to receive(:report_event)
       allow(RestClient::Request).to receive(:execute) do
         attempts += 1
@@ -195,7 +201,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       end
       outcome = nil
       result = described_class.run(request: 'Return a fixture answer.', session_id: 'retry-owner', system_role_content: 'fixture',
-                                   provider_attempts: 3, provider_config: { active: :openai, openai: { model: 'gpt-4', key: 'fixture-key' } },
+                                   provider_attempts: 3, provider_config: { active: :openai, providers: { openai: { model: 'gpt-4', key: 'fixture-key' } } },
                                    on_outcome: ->(row) { outcome = row })
       expect(attempts).to eq(3)
       expect(result).to include('engine hop failed')
@@ -208,7 +214,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
         require 'rest-client'
         attempts = 0
         requests = []
-        allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
+        allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
         allow(PWN::AI::HttpRetry).to receive(:report_event)
         allow(RestClient::Request).to receive(:execute) do |wire|
           requests << wire[:url]
@@ -230,7 +236,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       started = Queue.new
       cancelled = false
       provider_thread = nil
-      allow(PWN::AI::OpenAI).to receive(:chat_with_tools) do
+      allow(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools) do
         provider_thread = Thread.current
         started << true
         sleep
@@ -259,7 +265,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       runtime = PWN::AI::Agent::RequestRuntime.new(options)
       args = { command: "printf 'once\\n' >> #{counter}; sleep 30", timeout: 180 }
       reply = { role: 'assistant', tool_calls: [{ id: 'mutation', type: 'function', function: { name: 'shell', arguments: args.to_json } }] }
-      allow(PWN::AI::OpenAI).to receive(:chat_with_tools).and_return(choices: [{ message: reply }])
+      allow(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools).and_return(choices: [{ message: reply }])
       canceller = Thread.new do
         # Wait for the actual mutation, including cold kernel-policy inventory.
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
@@ -281,7 +287,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     it 'keeps simultaneous Loop provider configuration and model routes isolated' do
       seen = Queue.new
       ready = Queue.new
-      allow(PWN::AI::OpenAI).to receive(:chat_with_tools) do |options|
+      allow(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools) do |options|
         config = PWN::AI::HttpRetry.provider_config(engine: :openai)
         ready << true
         sleep 0.03
@@ -291,7 +297,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       workers = %w[first second].map do |name|
         Thread.new do
           described_class.run(request: 'Return a fixture answer.', session_id: name, system_role_content: 'fixture', enabled_toolsets: [],
-                              provider_config: { active: :openai, openai: { model: name, base_uri: "https://#{name}.invalid", reasoning_effort: name } })
+                              provider_config: { active: :openai, providers: { openai: { model: name, base_uri: "https://#{name}.invalid", reasoning_effort: name } } })
         end
       end
       workers.each(&:value)
@@ -309,7 +315,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       File.write(left, 'left')
       File.write(right, 'right')
       timing_path = File.join(@work, 'timings.jsonl')
-      allow(PWN::Plugins::ArtifactRegistry).to receive(:read_page).and_wrap_original do |original, options|
+      allow(PWN::Runtime::ArtifactRegistry).to receive(:read_page).and_wrap_original do |original, options|
         start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         rendezvous = "#{timing_path}.#{File.exist?(output) ? 'after' : 'before'}"
         File.open(rendezvous, 'a') do |file|
@@ -334,7 +340,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       calls << { id: 'barrier-last', type: 'function', function: { name: 'shell', arguments: { command: "printf '!' >> #{output}" }.to_json } }
       calls.concat([left, right].each_with_index.map { |path, index| { id: "after#{index}", type: 'function', function: { name: 'artifact_read', arguments: { path: path }.to_json } } })
       replies = [{ role: 'assistant', tool_calls: calls }, { role: 'assistant', content: 'Verified.' }]
-      allow(PWN::AI::OpenAI).to receive(:chat_with_tools) { { choices: [{ message: replies.shift || raise('unexpected provider call') }] } }
+      allow(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools) { { choices: [{ message: replies.shift || raise('unexpected provider call') }] } }
       runtime = PWN::AI::Agent::RequestRuntime.new(request: "Write #{output}", session_id: 'parallel', engine: :openai, trace: false, artifact_root: @runtime_control)
       expect(described_class.run(request: runtime.request, runtime: runtime, session_id: 'parallel', system_role_content: 'fixture')).to eq('Verified.')
       timings = File.readlines(timing_path).map { |line| JSON.parse(line) }
@@ -384,7 +390,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     end
 
     it 'does not bypass an answer contract through a cheap greeting return' do
-      sid = PWN::Sessions.create(title: 'answer contract')[:id]
+      sid = PWN::AI::Sessions.create(title: 'answer contract')[:id]
       allow(described_class).to receive(:call_engine).and_return(role: 'assistant', content: 'Wrong answer.')
       outcome = nil
       result = described_class.run(request: 'hello', session_id: sid, enabled_toolsets: [], system_role_content: 'fixture',
@@ -413,13 +419,13 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     end
 
     it 'drives the actual runtime/provider adapter boundary and harmless Dispatch write', :requires_landlock do
-      PWN::Env[:ai][:active] = :openai
+      PWN::Config::Env[:ai][:active] = :openai
       path = File.join(@work, 'provider.txt')
       replies = [
         { role: 'assistant', tool_calls: [{ id: 'write', type: 'function', function: { name: 'shell', arguments: { command: "printf provider > #{path}" }.to_json } }] },
         { role: 'assistant', content: 'Verification complete.' }
       ]
-      expect(PWN::AI::OpenAI).to receive(:chat_with_tools).twice do |opts|
+      expect(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools).twice do |opts|
         expect(opts[:messages]).to be_an(Array)
         { choices: [{ message: replies.shift }] }
       end
@@ -520,7 +526,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     it 'rejects a failed explicit content check before publishing a successful final' do
       path = File.join(@work, 'checked.txt')
       request = "Write #{path} containing correct"
-      sid = PWN::Sessions.create(title: 'verification fixture')[:id]
+      sid = PWN::AI::Sessions.create(title: 'verification fixture')[:id]
       runtime = PWN::AI::Agent::RequestRuntime.new(request: request, session_id: sid, artifact_root: @runtime_control, trace: false)
       replies = [
         { role: 'assistant', tool_calls: [{ id: 'write', type: 'function', function: { name: 'shell', arguments: { command: "printf wrong > #{path}" }.to_json } }] },
@@ -539,7 +545,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       input, writer = IO.pipe
       control = described_class::Steering.new(input: input, output: StringIO.new)
       request = "Write #{first}"
-      sid = PWN::Sessions.create(title: 'amendment verification')[:id]
+      sid = PWN::AI::Sessions.create(title: 'amendment verification')[:id]
       runtime = PWN::AI::Agent::RequestRuntime.new(request: request, session_id: sid, artifact_root: @runtime_control, trace: false)
       count = 0
       allow(described_class).to receive(:call_engine) do
@@ -667,11 +673,11 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     it 'disables competing trace step reads while the input broker owns the terminal' do
       input, writer = IO.pipe
       expect(PWN::AI::Agent::Loop).to receive(:run) do
-        expect(PWN::Plugins::Log).not_to receive(:wait_trace_step!)
+        expect(PWN::Log::Log).not_to receive(:wait_trace_step!)
         described_class.send(:wait_trace_step!, label: 'engine')
         'done'
       end
-      expect(PWN::Plugins::REPL.pwn_ai_run_steerable_child(input: input, output: StringIO.new, request: 'test')).to eq('done')
+      expect(PWN::Runtime::REPL.pwn_ai_run_steerable_child(input: input, output: StringIO.new, request: 'test')).to eq('done')
       expect(Thread.current[:pwn_steering_input]).to be_nil
     ensure
       input&.close
@@ -681,7 +687,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     it 'does not accept or preserve a final answer superseded during finalization' do
       input, writer = IO.pipe
       control = described_class::Steering.new(input: input, output: StringIO.new)
-      sid = PWN::Sessions.create(title: 'steered final')[:id]
+      sid = PWN::AI::Sessions.create(title: 'steered final')[:id]
       allow(PWN::AI::Agent::TaskSummarizer).to receive(:enabled?).and_return(false)
       allow(described_class).to receive(:should_auto_introspect?).and_return(false)
       calls = 0
@@ -697,7 +703,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       result = described_class.run(steering: control, request: 'what color is a passion fruit?', session_id: sid,
                                    system_role_content: 'test', enabled_toolsets: [])
       expect(result).to eq('Yellow.')
-      expect(PWN::Sessions.load(session_id: sid).none? { |row| row[:content] == 'Stale final.' }).to be(true)
+      expect(PWN::AI::Sessions.load(session_id: sid).none? { |row| row[:content] == 'Stale final.' }).to be(true)
     ensure
       input&.close
       writer&.close
@@ -752,9 +758,9 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     it 'uses the active steered request rather than the first historical user to select required tools' do
       # The sandbox restores :ai on the original Env; replacing the constant
       # would leave that original object configured for Ollama after teardown.
-      PWN::Env[:ai] = { active: 'openai', openai: {} }
+      PWN::Config::Env[:ai] = { active: 'openai', providers: { openai: {} } }
       Thread.current[:pwn_active_steering_request] = 'what color is a lemon?'
-      expect(PWN::AI::OpenAI).to receive(:chat_with_tools).with(hash_including(tool_choice: 'auto')).and_return(choices: [{ message: { role: 'assistant', content: 'Yellow.' } }])
+      expect(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools).with(hash_including(tool_choice: 'auto')).and_return(choices: [{ message: { role: 'assistant', content: 'Yellow.' } }])
       described_class.send(
         :invoke_provider_chat,
         engine: :openai,
@@ -770,7 +776,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       output = StringIO.new
       entered = Queue.new
       queued = Queue.new
-      sid = PWN::Sessions.create(title: 'steer tool')[:id]
+      sid = PWN::AI::Sessions.create(title: 'steer tool')[:id]
       old_request = "Write a report to #{File.join(@tmp, 'old-report.txt')}"
       latest = 'what color is a lemon?'
       observed = []
@@ -814,7 +820,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
         queued.pop
         writer.puts('tool answer')
       end
-      result = PWN::Plugins::REPL.pwn_ai_run_steerable_child(
+      result = PWN::Runtime::REPL.pwn_ai_run_steerable_child(
         input: input, output: output, request: old_request,
         session_id: sid, system_role_content: 'test system', enabled_toolsets: [], on_tool: on_tool
       )
@@ -837,7 +843,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       original_flags = input.fcntl(Fcntl::F_GETFL)
       original_echo = input.echo?
       output = StringIO.new
-      sid = PWN::Sessions.create(title: 'steering')[:id]
+      sid = PWN::AI::Sessions.create(title: 'steering')[:id]
       entered = Queue.new
       allow(PWN::AI::Agent::TaskSummarizer).to receive(:enabled?).and_return(false)
       allow(described_class).to receive(:should_auto_introspect?).and_return(false)
@@ -856,7 +862,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
         entered.pop
         writer.puts('/steer what color is a lemon?')
       end
-      result = PWN::Plugins::REPL.pwn_ai_run_steerable_child(
+      result = PWN::Runtime::REPL.pwn_ai_run_steerable_child(
         input: input, output: output, request: 'what color is a passion fruit?',
         session_id: sid, system_role_content: 'test system', enabled_toolsets: []
       )
@@ -864,7 +870,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       expect(calls.length).to eq(2)
       users = calls.last.select { |row| row[:role] == 'user' }.map { |row| row[:content] }
       expect(users).to include('what color is a passion fruit?', 'what color is a lemon?')
-      persisted = PWN::Sessions.load(session_id: sid).select { |row| row[:role] == 'user' }.map { |row| row[:content] }
+      persisted = PWN::AI::Sessions.load(session_id: sid).select { |row| row[:role] == 'user' }.map { |row| row[:content] }
       expect(persisted).to eq(['what color is a passion fruit?', 'what color is a lemon?'])
       expect(output.string).to include('steering queued')
       expect(input).not_to be_closed
@@ -902,24 +908,24 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       allow(described_class).to receive(:debug_progress)
     end
 
-    PWN::AI::Agent::Loop::ENGINE_MODS.each do |engine, mod_name|
+    PWN::AI::Agent::Loop::ENGINE_MODS.each_key do |engine|
       it "passes the persona model to #{engine} without changing provider defaults" do
-        stub_const('PWN::Env', { ai: { active: 'openai', engine => { model: 'provider-default' } } })
+        stub_const('PWN::Config::Env', { ai: { active: 'openai', engine => { model: 'provider-default' } } })
         Thread.current[:pwn_swarm_engine] = engine.to_s
         Thread.current[:pwn_swarm_model] = 'Exact/Model:Tag'
-        provider = Object.const_get(mod_name)
+        provider = Object.const_get(PWN::AI::Router::ENGINE_MOD.fetch(engine.to_s))
         expect(provider).to receive(:chat_with_tools).with(hash_including(model: 'Exact/Model:Tag')).and_return(
           choices: [{ message: { role: 'assistant', content: 'done' } }]
         )
         described_class.send(:call_engine, messages: [{ role: 'user', content: 'hello' }], tools: [])
-        expect(PWN::Env[:ai]).to eq(active: 'openai', engine => { model: 'provider-default' })
+        expect(PWN::Config::Env[:ai]).to eq(active: 'openai', engine => { model: 'provider-default' })
       end
     end
 
     it 'leaves the provider model default intact when no override is set' do
       Thread.current[:pwn_swarm_engine] = 'openai'
       Thread.current[:pwn_swarm_model] = nil
-      expect(PWN::AI::OpenAI).to receive(:chat_with_tools) do |opts|
+      expect(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools) do |opts|
         expect(opts).not_to have_key(:model)
         { choices: [{ message: { role: 'assistant', content: 'done' } }] }
       end
@@ -933,7 +939,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
       it 'executes the supplied verification contract at the final boundary even without introspection' do
         request = 'what color is a passion fruit?'
-        sid = PWN::Sessions.create(title: 'verification')[:id]
+        sid = PWN::AI::Sessions.create(title: 'verification')[:id]
         File.write(File.join(@tmp, 'answer'), 'purple')
         allow(PWN::AI::Agent::TaskSummarizer).to receive(:enabled?).and_return(false)
         allow(described_class).to receive(:should_auto_introspect?).and_return(false)
@@ -941,14 +947,14 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
         described_class.run(request: request, session_id: sid, system_role_content: 'test system',
                             verification_contract: { root: @tmp, requirements: [request],
                                                      checks: [{ requirement: request, kind: :file, path: 'answer', expected: 'purple' }] })
-        records = PWN::Sessions.load(session_id: sid).select { |row| row[:role].to_s == 'verification' }
+        records = PWN::AI::Sessions.load(session_id: sid).select { |row| row[:role].to_s == 'verification' }
         expect(records.length).to eq(1)
         expect(JSON.parse(records.first[:content], symbolize_names: true)).to include(status: 'pass', runner_version: 1)
       end
 
       it 'passes only the observed artifact producer to terminal attribution after a successful noop' do
         request = 'what color is a passion fruit?'
-        sid = PWN::Sessions.create(title: 'attribution')[:id]
+        sid = PWN::AI::Sessions.create(title: 'attribution')[:id]
         allow(PWN::AI::Agent::TaskSummarizer).to receive(:enabled?).and_return(false)
         allow(described_class).to receive(:should_auto_introspect?).and_return(false)
         allow(PWN::AI::Agent::Dispatch).to receive(:call) do |opts|
@@ -966,7 +972,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       end
 
       it 'passes host-observed capability scope to both policy and schema selection' do
-        sid = PWN::Sessions.create(title: 'scope')[:id]
+        sid = PWN::AI::Sessions.create(title: 'scope')[:id]
         context = { environment: 'container', capabilities: { shell: false }, missing_prerequisites: ['shell'] }
         allow(PWN::AI::Agent::TaskSummarizer).to receive(:enabled?).and_return(false)
         allow(described_class).to receive(:should_auto_introspect?).and_return(false)
@@ -988,7 +994,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
         policy = PWN::AI::Agent::Policy
         registry = PWN::AI::Agent::Registry
         request = 'what color is a passion fruit?'
-        session_id = PWN::Sessions.create(title: 'context refresh')[:id]
+        session_id = PWN::AI::Sessions.create(title: 'context refresh')[:id]
         policy.reset
         allow(PWN::AI::Agent::TaskSummarizer).to receive(:enabled?).and_return(false)
         allow(described_class).to receive(:should_auto_introspect?).and_return(false)
@@ -1020,7 +1026,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'passes parsed action arguments and result classification into policy observation' do
       allow(PWN::AI::Agent::Metrics).to receive(:record)
-      allow(PWN::AI::Agent::Reward).to receive(:semantic_ok).and_return(semantic_ok: true, shape: :success)
+      allow(PWN::AI::Agent::Learning::Reward).to receive(:semantic_ok).and_return(semantic_ok: true, shape: :success)
       expected = hash_including(args: { 'operation' => 'read', 'path' => '/tmp/report' }, result_type: :success)
       expect(PWN::AI::Agent::Policy).to receive(:observe_step).with(expected)
       described_class.send(:record_metrics, name: 'file', raw: '{"success":true}', args: '{"operation":"read","path":"/tmp/report"}')
@@ -1085,21 +1091,21 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'parks stale extra budget scars even while the host is hot' do
       tmp = Dir.mktmpdir
-      stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
-      PWN::AI::Agent::Mistakes.reset if PWN::AI::Agent::Mistakes.respond_to?(:reset)
-      a = PWN::AI::Agent::Mistakes.record(
+      stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
+      PWN::AI::Agent::Learning::Mistakes.reset if PWN::AI::Agent::Learning::Mistakes.respond_to?(:reset)
+      a = PWN::AI::Agent::Learning::Mistakes.record(
         tool: 'agent_loop',
         error: '[pwn-ai] iteration budget exhausted A',
         shape: 'budget_exhausted'
       )
-      b = PWN::AI::Agent::Mistakes.record(
+      b = PWN::AI::Agent::Learning::Mistakes.record(
         tool: 'agent_loop',
         error: '[pwn-ai] iteration budget exhausted B',
         shape: 'budget_exhausted'
       )
       described_class.send(:maybe_park_budget_scars!)
       parked_n = [a, b].count do |m|
-        PWN::AI::Agent::Mistakes.find(signature: m[:signature])[:parked]
+        PWN::AI::Agent::Learning::Mistakes.find(signature: m[:signature])[:parked]
       end
       expect(parked_n).to eq(0)
     ensure
@@ -1369,6 +1375,21 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
         )
       ).to eq false
       expect(described_class.needs_host_work?(request: 'Write hello into /tmp/x.txt')).to eq true
+    end
+
+    it 'keeps tools available for a current weather lookup' do
+      req = "what's the weather in Draper today?"
+      expect(described_class.world_knowledge?(request: req)).to eq false
+      expect(described_class.needs_host_work?(request: req)).to eq true
+      expect(described_class.send(:request_need, request: req)).to eq :read
+      expect(PWN::AI::Agent::TurnFinalizer::Conversation.new.select(request: req)).to be_nil
+      expect(
+        described_class.send(
+          :request_unsatisfied?,
+          request: req,
+          messages: [{ role: 'assistant', content: 'I cannot check live weather.', tool_calls: [] }]
+        )
+      ).to eq true
     end
 
     it 'skips the implement compass on a browse/navigate request' do
@@ -1689,7 +1710,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'records a timeout increment mistake instead of treating success:true as ok' do
       tmp = Dir.mktmpdir
-      stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
+      stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
       PWN::AI::Agent::ToolGuard.reset_timeout_budget! if PWN::AI::Agent::ToolGuard.respond_to?(:reset_timeout_budget!)
       raw = JSON.generate(
         success: true,
@@ -2070,7 +2091,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     end
 
     it 'keeps user-declared deliverables pending until the write is observed' do
-      allow(PWN::AI::Agent::Mistakes).to receive(:record)
+      allow(PWN::AI::Agent::Learning::Mistakes).to receive(:record)
       path = "/tmp/pwn-deliv-#{Process.pid}.bin"
       FileUtils.rm_f(path)
       Thread.current[:pwn_loop_deliverables] = [path]
@@ -2115,7 +2136,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       src = File.read(described_class.method(:run).source_location.first)
       expect(src).not_to match(/NAMED_PATH_RX/)
       expect(src).not_to include('%PDF')
-      expect(src).to include('PWN::Reports::PDF.generate')
+      expect(src).to include('PWN::Reports::Format::PDF.generate')
       payload = {
         paths: ['/tmp/out.json'],
         min_seconds: 28_800,
@@ -2348,9 +2369,9 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
         )
       ).to eq false
       sess_tmp = Dir.mktmpdir('pwn-sess-fruit')
-      stub_const('PWN::Sessions::SESSIONS_DIR', sess_tmp)
+      stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess_tmp)
       sid = 'fruit_spec'
-      PWN::Sessions.create(id: sid, title: 'fruit')
+      PWN::AI::Sessions.create(id: sid, title: 'fruit')
       allow(described_class).to receive(:should_auto_introspect?).and_return(false)
       allow(described_class).to receive(:plan_first).and_raise('plan_first must not run on world-knowledge')
       allow(PWN::AI::Agent::TaskSummarizer).to receive(:enabled?).and_return(false) if defined?(PWN::AI::Agent::TaskSummarizer)
@@ -2372,11 +2393,11 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       expect(src).to match(/to_llm_messages|session_chat_history/)
       expect(src).not_to match(/VAGUE_MEMORY_RX.*?to_llm_messages/m)
       sess_tmp = Dir.mktmpdir('pwn-sess-hist')
-      stub_const('PWN::Sessions::SESSIONS_DIR', sess_tmp)
+      stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess_tmp)
       sid = 'hist_run_spec'
-      PWN::Sessions.create(id: sid, title: 'hist-run')
-      PWN::Sessions.append(session_id: sid, role: 'user', content: 'where is OpenGoal implemented?')
-      PWN::Sessions.append(session_id: sid, role: 'assistant', content: 'lib/pwn/ai/agent/open_goal.rb')
+      PWN::AI::Sessions.create(id: sid, title: 'hist-run')
+      PWN::AI::Sessions.append(session_id: sid, role: 'user', content: 'where is OpenGoal implemented?')
+      PWN::AI::Sessions.append(session_id: sid, role: 'assistant', content: 'lib/pwn/ai/agent/open_goal.rb')
       seen = []
       allow(described_class).to receive(:should_auto_introspect?).and_return(false)
       allow(described_class).to receive(:plan_first).and_return(nil)
@@ -2479,9 +2500,9 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'acknowledges a greeting without echoing it or using tools' do
       sess_tmp = Dir.mktmpdir('pwn-sess-greet')
-      stub_const('PWN::Sessions::SESSIONS_DIR', sess_tmp)
+      stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess_tmp)
       sid = 'greet_spec_sess'
-      PWN::Sessions.create(id: sid, title: 'greet-spec')
+      PWN::AI::Sessions.create(id: sid, title: 'greet-spec')
       allow(described_class).to receive(:should_auto_introspect?).and_return(false)
       allow(described_class).to receive(:plan_first).and_raise('plan_first must not run on greeting')
       out = described_class.send(
@@ -2504,11 +2525,11 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'answer_recall returns prior user text from the session without tools' do
       sess_tmp = Dir.mktmpdir('pwn-sess-recall')
-      stub_const('PWN::Sessions::SESSIONS_DIR', sess_tmp)
+      stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess_tmp)
       sid = 'recall_spec_sess'
-      PWN::Sessions.create(id: sid, title: 'recall-user-spec')
-      PWN::Sessions.append(session_id: sid, role: 'user', content: 'THIS WAS MY LAST REQUEST. THIS IS A TEST OF MEMORY RECALL.')
-      PWN::Sessions.append(session_id: sid, role: 'assistant', content: 'ack prior asst')
+      PWN::AI::Sessions.create(id: sid, title: 'recall-user-spec')
+      PWN::AI::Sessions.append(session_id: sid, role: 'user', content: 'THIS WAS MY LAST REQUEST. THIS IS A TEST OF MEMORY RECALL.')
+      PWN::AI::Sessions.append(session_id: sid, role: 'assistant', content: 'ack prior asst')
       # Avoid side-effect introspect noise
       allow(described_class).to receive(:should_auto_introspect?).and_return(false)
       out = described_class.send(
@@ -2525,13 +2546,13 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'answer_recall looks up the previous session file for last-session asks' do
       sess_tmp = Dir.mktmpdir('pwn-sess-last')
-      stub_const('PWN::Sessions::SESSIONS_DIR', sess_tmp)
-      old = PWN::Sessions.create(id: '20200101_000000_oldone', title: 'old')
-      PWN::Sessions.append(session_id: old[:id], role: 'user', content: 'SHIP MARKER LAST SESSION')
-      PWN::Sessions.append(session_id: old[:id], role: 'assistant', content: 'ack old')
-      cur = PWN::Sessions.create(id: '20260101_000000_curone', title: 'current')
-      PWN::Sessions.append(session_id: cur[:id], role: 'user', content: 'what did I just say?')
-      PWN::Sessions.append(session_id: cur[:id], role: 'assistant', content: "You just said:\n\nwhat did I just say?")
+      stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess_tmp)
+      old = PWN::AI::Sessions.create(id: '20200101_000000_oldone', title: 'old')
+      PWN::AI::Sessions.append(session_id: old[:id], role: 'user', content: 'SHIP MARKER LAST SESSION')
+      PWN::AI::Sessions.append(session_id: old[:id], role: 'assistant', content: 'ack old')
+      cur = PWN::AI::Sessions.create(id: '20260101_000000_curone', title: 'current')
+      PWN::AI::Sessions.append(session_id: cur[:id], role: 'user', content: 'what did I just say?')
+      PWN::AI::Sessions.append(session_id: cur[:id], role: 'assistant', content: "You just said:\n\nwhat did I just say?")
       allow(described_class).to receive(:should_auto_introspect?).and_return(false)
       req = 'what did I just say in the last session?'
       expect(described_class.request_intent(request: req)).to eq(:recall)
@@ -2549,11 +2570,11 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'answer_recall returns prior assistant text for how-did-you-respond without tools' do
       sess_tmp = Dir.mktmpdir('pwn-sess-recall-asst')
-      stub_const('PWN::Sessions::SESSIONS_DIR', sess_tmp)
+      stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess_tmp)
       sid = 'recall_spec_asst'
-      PWN::Sessions.create(id: sid, title: 'recall-asst-spec')
-      PWN::Sessions.append(session_id: sid, role: 'user', content: 'this is a test.')
-      PWN::Sessions.append(session_id: sid, role: 'assistant', content: 'Acknowledged — test message received.')
+      PWN::AI::Sessions.create(id: sid, title: 'recall-asst-spec')
+      PWN::AI::Sessions.append(session_id: sid, role: 'user', content: 'this is a test.')
+      PWN::AI::Sessions.append(session_id: sid, role: 'assistant', content: 'Acknowledged — test message received.')
       allow(described_class).to receive(:should_auto_introspect?).and_return(false)
       out = described_class.send(
         :answer_recall,
@@ -2571,15 +2592,15 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'answer_recall resolves how-did-you-respond-when-I-said across nested meta pairs' do
       sess_tmp = Dir.mktmpdir('pwn-sess-recall-nested')
-      stub_const('PWN::Sessions::SESSIONS_DIR', sess_tmp)
+      stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess_tmp)
       sid = 'recall_spec_nested'
-      PWN::Sessions.create(id: sid, title: 'recall-nested')
-      PWN::Sessions.append(session_id: sid, role: 'user', content: 'howdy ho from down below!')
-      PWN::Sessions.append(session_id: sid, role: 'assistant', content: 'Howdy ho right back! System is up on Kali.')
-      PWN::Sessions.append(session_id: sid, role: 'user', content: 'what did I just say?')
-      PWN::Sessions.append(session_id: sid, role: 'assistant', content: "You just said:\n\nhowdy ho from down below!")
-      PWN::Sessions.append(session_id: sid, role: 'user', content: 'and what did you say when I said that?')
-      PWN::Sessions.append(
+      PWN::AI::Sessions.create(id: sid, title: 'recall-nested')
+      PWN::AI::Sessions.append(session_id: sid, role: 'user', content: 'howdy ho from down below!')
+      PWN::AI::Sessions.append(session_id: sid, role: 'assistant', content: 'Howdy ho right back! System is up on Kali.')
+      PWN::AI::Sessions.append(session_id: sid, role: 'user', content: 'what did I just say?')
+      PWN::AI::Sessions.append(session_id: sid, role: 'assistant', content: "You just said:\n\nhowdy ho from down below!")
+      PWN::AI::Sessions.append(session_id: sid, role: 'user', content: 'and what did you say when I said that?')
+      PWN::AI::Sessions.append(
         session_id: sid,
         role: 'assistant',
         content: "Immediately prior user message:\nwhat did I just say?\n\nImmediately prior assistant response:\nYou just said:\n\nhowdy ho from down below!"
@@ -2611,11 +2632,11 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'Loop.run short-circuits pure recall without plan_first or TaskSummarizer tools' do
       sess_tmp = Dir.mktmpdir('pwn-sess-recall-run')
-      stub_const('PWN::Sessions::SESSIONS_DIR', sess_tmp)
+      stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess_tmp)
       sid = 'recall_run_spec'
-      PWN::Sessions.create(id: sid, title: 'recall-run')
-      PWN::Sessions.append(session_id: sid, role: 'user', content: 'SHIP MARKER ALPHA')
-      PWN::Sessions.append(session_id: sid, role: 'assistant', content: 'SHIP MARKER BETA ASST')
+      PWN::AI::Sessions.create(id: sid, title: 'recall-run')
+      PWN::AI::Sessions.append(session_id: sid, role: 'user', content: 'SHIP MARKER ALPHA')
+      PWN::AI::Sessions.append(session_id: sid, role: 'assistant', content: 'SHIP MARKER BETA ASST')
       allow(described_class).to receive(:should_auto_introspect?).and_return(false)
       allow(described_class).to receive(:plan_first).and_raise('plan_first must not run on pure recall')
       allow(PWN::AI::Agent::TaskSummarizer).to receive(:emit_plan!).and_raise('emit_plan must not run on pure recall') if defined?(PWN::AI::Agent::TaskSummarizer)
@@ -2745,9 +2766,9 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     expect(src).not_to include('return false if kind == :question && fails.zero?')
   end
 
-  it 'streams request-processing progress through PWN::Plugins::Log when debug is on' do
+  it 'streams request-processing progress through PWN::Log::Log when debug is on' do
     src = File.read(described_class.method(:run).source_location.first)
-    expect(src).to match(/PWN::Plugins::Log\.start_debug/)
+    expect(src).to match(/PWN::Log::Log\.start_debug/)
     expect(src).to match(/next_request_log!/)
     expect(src).to match(/finish_request_log!/)
     expect(src).to match(/skip_roll|user_path\?/)
@@ -2756,7 +2777,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     expect(src).to match(/final text/)
     expect(src).to match(/debug_tools_line|tools=.*\[/)
     expect(src).to match(/debug_msgs_line|msgs=.*\[/)
-    expect(src).to match(/PWN::Plugins::Log\.progress/)
+    expect(src).to match(/PWN::Log::Log\.progress/)
     expect(src).to match(/quiet_debug_tui!/)
     expect(src).to match(/wait_trace_step!/)
     expect(src).not_to match(/ai.*agent.*debug_trace/)

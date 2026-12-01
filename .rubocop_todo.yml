@@ -17,22 +17,22 @@ Layout/TrailingWhitespace:
 # Configuration parameters: AllowedMethods, AllowedPatterns.
 Lint/NestedMethodDefinition:
   Exclude:
-    - 'lib/pwn/plugins/repl.rb'
-    - 'lib/pwn/plugins/repl/ai.rb'
-    - 'lib/pwn/plugins/repl/asm.rb'
-    - 'lib/pwn/plugins/repl/mesh.rb'
-    - 'lib/pwn/plugins/repl/vault.rb'
+    - 'lib/pwn/runtime/repl.rb'
+    - 'lib/pwn/runtime/repl/ai.rb'
+    - 'lib/pwn/runtime/repl/asm.rb'
+    - 'lib/pwn/runtime/repl/mesh.rb'
+    - 'lib/pwn/runtime/repl/vault.rb'
 
 # Offense count: 8
 # This cop supports safe autocorrection (--autocorrect).
 Lint/RedundantTypeConversion:
   Exclude:
     - 'bin/pwn_xss_dom_vectors'
-    - 'lib/pwn/plugins/beef.rb'
-    - 'lib/pwn/plugins/defect_dojo.rb'
-    - 'lib/pwn/plugins/hacker_one.rb'
-    - 'lib/pwn/plugins/jenkins.rb'
-    - 'lib/pwn/plugins/repl.rb'
+    - 'lib/pwn/exploit/beef.rb'
+    - 'lib/pwn/triage/defect_dojo.rb'
+    - 'lib/pwn/bounty/hacker_one.rb'
+    - 'lib/pwn/cicd/jenkins.rb'
+    - 'lib/pwn/runtime/repl.rb'
 
 # Offense count: 296
 # This cop supports safe autocorrection (--autocorrect).
@@ -42,7 +42,7 @@ Lint/UselessAssignment:
 # Offense count: 2
 Lint/UselessConstantScoping:
   Exclude:
-    - 'lib/pwn/sdr/decoder/bluetooth.rb'
+    - 'lib/pwn/hardware/sdr/decoder/bluetooth.rb'
 
 # Offense count: 1
 # This cop supports safe autocorrection (--autocorrect).
@@ -55,13 +55,13 @@ Lint/Void:
 # Configuration parameters: Max.
 Metrics/CollectionLiteralLength:
   Exclude:
-    - 'lib/pwn/plugins/uri_scheme.rb'
+    - 'lib/pwn/http/uri_scheme.rb'
 
 # Offense count: 1
 # Configuration parameters: AllowedMethods, AllowedPatterns, Max.
 Metrics/CyclomaticComplexity:
   Exclude:
-    - 'lib/pwn/plugins/android.rb'
+    - 'lib/pwn/hardware/android.rb'
 
 # Offense count: 1
 # Configuration parameters: CountComments, Max, CountAsOne, AllowedMethods, AllowedPatterns.
@@ -72,22 +72,22 @@ Metrics/MethodLength:
 # Offense count: 9
 Naming/AccessorMethodName:
   Exclude:
-    - 'lib/pwn/ai/anthropic.rb'
-    - 'lib/pwn/ai/gemini.rb'
-    - 'lib/pwn/ai/grok.rb'
-    - 'lib/pwn/ai/ollama.rb'
-    - 'lib/pwn/ai/open_ai.rb'
-    - 'lib/pwn/ai/open_web_ui.rb'
+    - 'lib/pwn/ai/providers/anthropic.rb'
+    - 'lib/pwn/ai/providers/gemini.rb'
+    - 'lib/pwn/ai/providers/grok.rb'
+    - 'lib/pwn/ai/providers/ollama.rb'
+    - 'lib/pwn/ai/providers/open_ai.rb'
+    - 'lib/pwn/ai/providers/open_web_ui.rb'
     - 'lib/pwn/blockchain/btc.rb'
-    - 'lib/pwn/plugins/jira_data_center.rb'
-    - 'lib/pwn/plugins/vin.rb'
+    - 'lib/pwn/triage/jira_data_center.rb'
+    - 'lib/pwn/pii/vin.rb'
 
 # Offense count: 5
 # Configuration parameters: MinNameLength, AllowNamesEndingInNumbers, AllowedNames, ForbiddenNames.
 # AllowedNames: as, at, by, cc, db, id, if, in, io, ip, of, on, os, pp, to
 Naming/MethodParameterName:
   Exclude:
-    - 'lib/pwn/sdr/decoder/lora.rb'
+    - 'lib/pwn/hardware/sdr/decoder/lora.rb'
 
 # Offense count: 2
 # Configuration parameters: EnforcedStyle, CheckMethodNames, CheckSymbols, AllowedIdentifiers, AllowedPatterns.
@@ -95,7 +95,7 @@ Naming/MethodParameterName:
 # AllowedIdentifiers: TLS1_1, TLS1_2, capture3, iso8601, rfc1123_date, rfc822, rfc2822, rfc3339, x86_64
 Naming/VariableNumber:
   Exclude:
-    - 'lib/pwn/sdr/frequency_allocation.rb'
+    - 'lib/pwn/hardware/sdr/frequency_allocation.rb'
 
 # Offense count: 1
 # This cop supports safe autocorrection (--autocorrect).
@@ -103,7 +103,7 @@ Naming/VariableNumber:
 # SupportedStyles: prefer_alias, prefer_alias_method
 Style/Alias:
   Exclude:
-    - 'lib/pwn/plugins/monkey_patch.rb'
+    - 'lib/pwn/runtime/monkey_patch.rb'
 
 # Offense count: 119
 Style/ClassVars:
@@ -120,26 +120,26 @@ Style/ConditionalAssignment:
 # This cop supports safe autocorrection (--autocorrect).
 Style/ExplicitBlockArgument:
   Exclude:
-    - 'lib/pwn/plugins/nmap_it.rb'
+    - 'lib/pwn/scan/nmap_it.rb'
 
 # Offense count: 2
 Style/FileOpen:
   Exclude:
-    - 'lib/pwn/plugins/log.rb'
+    - 'lib/pwn/log/log.rb'
 
 # Offense count: 2
 # This cop supports safe autocorrection (--autocorrect).
 # Configuration parameters: MinBodyLength, AllowConsecutiveConditionals.
 Style/GuardClause:
   Exclude:
-    - 'lib/pwn/driver.rb'
-    - 'lib/pwn/plugins/monkey_patch.rb'
+    - 'lib/pwn/runtime/driver.rb'
+    - 'lib/pwn/runtime/monkey_patch.rb'
 
 # Offense count: 1
 # This cop supports safe autocorrection (--autocorrect).
 Style/IfUnlessModifier:
   Exclude:
-    - 'lib/pwn/plugins/baresip.rb'
+    - 'lib/pwn/comms/baresip.rb'
 
 # Offense count: 9
 # This cop supports unsafe autocorrection (--autocorrect-all).
@@ -150,22 +150,22 @@ Style/MapIntoArray:
     - 'bin/pwn_jenkins_install_plugin'
     - 'bin/pwn_jenkins_thinBackup_aws_s3'
     - 'bin/pwn_www_uri_buster'
-    - 'lib/pwn/plugins/char.rb'
-    - 'lib/pwn/plugins/nexpose_vuln_scan.rb'
+    - 'lib/pwn/runtime/char.rb'
+    - 'lib/pwn/scan/nexpose_vuln_scan.rb'
 
 # Offense count: 2
 # This cop supports safe autocorrection (--autocorrect).
 # Configuration parameters: AllowMethodComparison, ComparisonsThreshold.
 Style/MultipleComparison:
   Exclude:
-    - 'lib/pwn/www/duckduckgo.rb'
+    - 'lib/pwn/recon/duckduckgo.rb'
     - 'lib/pwn/www/twitter.rb'
 
 # Offense count: 1
 # This cop supports safe autocorrection (--autocorrect).
 Style/RedundantBegin:
   Exclude:
-    - 'lib/pwn/plugins/transparent_browser.rb'
+    - 'lib/pwn/http/transparent_browser.rb'
 
 # Offense count: 94
 # This cop supports safe autocorrection (--autocorrect).
@@ -173,13 +173,13 @@ Style/RedundantBegin:
 # AllowedMethods: infinite?, nonzero?
 Style/RedundantCondition:
   Exclude:
-    - 'lib/pwn/plugins/packet.rb'
+    - 'lib/pwn/net/packet.rb'
 
 # Offense count: 1
 # This cop supports safe autocorrection (--autocorrect).
 Style/RedundantParentheses:
   Exclude:
-    - 'lib/pwn/plugins/xxd.rb'
+    - 'lib/pwn/re/xxd.rb'
 
 # Offense count: 12
 # This cop supports safe autocorrection (--autocorrect).
@@ -195,14 +195,14 @@ Style/RedundantStringEscape:
 # This cop supports unsafe autocorrection (--autocorrect-all).
 Style/SlicingWithRange:
   Exclude:
-    - 'lib/pwn/ai/grok.rb'
-    - 'lib/pwn/ai/ollama.rb'
-    - 'lib/pwn/ai/open_ai.rb'
-    - 'lib/pwn/aws/iam.rb'
-    - 'lib/pwn/plugins/irc.rb'
-    - 'lib/pwn/plugins/open_api.rb'
-    - 'lib/pwn/plugins/repl.rb'
-    - 'lib/pwn/plugins/serial.rb'
-    - 'lib/pwn/plugins/xxd.rb'
+    - 'lib/pwn/ai/providers/grok.rb'
+    - 'lib/pwn/ai/providers/ollama.rb'
+    - 'lib/pwn/ai/providers/open_ai.rb'
+    - 'lib/pwn/cloud/aws/iam.rb'
+    - 'lib/pwn/comms/irc.rb'
+    - 'lib/pwn/http/open_api.rb'
+    - 'lib/pwn/runtime/repl.rb'
+    - 'lib/pwn/hardware/serial.rb'
+    - 'lib/pwn/re/xxd.rb'
     - 'lib/pwn/sast/pom_version.rb'
     - 'lib/pwn/sast/test_case_engine.rb'

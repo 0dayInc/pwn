@@ -19,7 +19,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::Ghidra.decompile(
+    PWN::RE::Ghidra.decompile(
       bin: args[:bin] || args[:path] || args['bin'],
       project_dir: args[:project_dir] || args['project_dir']
     )

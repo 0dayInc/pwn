@@ -77,14 +77,14 @@ describe 'P0 signal hygiene (handler + inbox + policy-cold + calibrate)' do
 
   it 'promotes parked scars to an operator inbox and skips practice' do
     tmp = Dir.mktmpdir
-    stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
-    PWN::AI::Agent::Mistakes.reset if PWN::AI::Agent::Mistakes.respond_to?(:reset)
-    m = PWN::AI::Agent::Mistakes.record(tool: 'shell', error: 'enoent placeholder unique inbox')
-    PWN::AI::Agent::Mistakes.park(signature: m[:signature], reason: 'needs_code_change')
-    inbox = PWN::AI::Agent::Mistakes.operator_inbox
+    stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
+    PWN::AI::Agent::Learning::Mistakes.reset if PWN::AI::Agent::Learning::Mistakes.respond_to?(:reset)
+    m = PWN::AI::Agent::Learning::Mistakes.record(tool: 'shell', error: 'enoent placeholder unique inbox')
+    PWN::AI::Agent::Learning::Mistakes.park(signature: m[:signature], reason: 'needs_code_change')
+    inbox = PWN::AI::Agent::Learning::Mistakes.operator_inbox
     expect(inbox[:count]).to be >= 1
     expect(inbox[:items].map { |i| i[:signature] }).to include(m[:signature])
-    prac = PWN::AI::Agent::Mistakes.top(unresolved_only: true, practiceable_only: true)
+    prac = PWN::AI::Agent::Learning::Mistakes.top(unresolved_only: true, practiceable_only: true)
     expect(prac.map { |r| r[:signature] }).not_to include(m[:signature])
   end
 
@@ -104,8 +104,8 @@ describe 'P0 signal hygiene (handler + inbox + policy-cold + calibrate)' do
   it 'aggregates Metrics.calibration across engines' do
     stub_const('PWN::AI::Agent::Metrics::METRICS_FILE', File.join(Dir.mktmpdir, 'm.json'))
     PWN::AI::Agent::Metrics.reset
-    PWN::AI::Agent::Curriculum.calibrate(predicted: 0.9, actual: 0.3, engine: :grok)
-    PWN::AI::Agent::Curriculum.calibrate(predicted: 0.8, actual: 1.0, engine: :ollama)
+    PWN::AI::Agent::Learning::Curriculum.calibrate(predicted: 0.9, actual: 0.3, engine: :grok)
+    PWN::AI::Agent::Learning::Curriculum.calibrate(predicted: 0.8, actual: 1.0, engine: :ollama)
     all = PWN::AI::Agent::Metrics.calibration
     expect(all[:n]).to eq(2)
     one = PWN::AI::Agent::Metrics.calibration(engine: :ollama)
@@ -113,8 +113,8 @@ describe 'P0 signal hygiene (handler + inbox + policy-cold + calibrate)' do
   end
 
   it 'treats review/opinion asks as goals with no request type' do
-    allow(PWN::Env).to receive(:dig).and_call_original
-    allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_llm).and_return(false)
+    allow(PWN::Config::Env).to receive(:dig).and_call_original
+    allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_llm).and_return(false)
     expect(PWN::AI::Agent::TaskSummarizer).not_to respond_to(:request_kind)
     expect(PWN::AI::Agent::TaskSummarizer.needs_task_breakdown?(request: 'suggest areas for improvement')).to eq(true)
     expect(PWN::AI::Agent::TaskSummarizer.needs_task_breakdown?(request: 'fix all the issues you just described')).to eq(true)

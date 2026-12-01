@@ -13,7 +13,7 @@ Original audit context: This is a working-tree audit, not a release or a claim a
 
 ## Inventory and evidence contract
 
-Runtime enumeration of `PWN::SDR::Decoder::REGISTRY` yields **24 keys, 21 unique protocol modules**, plus shared **Base and DSP**. All **50 decoder/namespace source and spec files** were read, including `base_iq_spec.rb`, `dsp_native_spec.rb`, namespace registry and namespace spec. The machine ledger deduplicates file paths and records module-to-source/spec/aliases, acceptance IDs, supported and missing layers, rates, security/native boundaries and reviewed hashes. Ancillary fixture/build/integration material is recorded separately; merely hashing a binary fixture does not mean it was decoded.
+Runtime enumeration of `PWN::Hardware::SDR::Decoder::REGISTRY` yields **24 keys, 21 unique protocol modules**, plus shared **Base and DSP**. All **50 decoder/namespace source and spec files** were read, including `base_iq_spec.rb`, `dsp_native_spec.rb`, namespace registry and namespace spec. The machine ledger deduplicates file paths and records module-to-source/spec/aliases, acceptance IDs, supported and missing layers, rates, security/native boundaries and reviewed hashes. Ancillary fixture/build/integration material is recorded separately; merely hashing a binary fixture does not mean it was decoded.
 
 Evidence labels in this document:
 
@@ -47,7 +47,7 @@ An unqualified “every protocol ever called WiFi/RFID/ISM” has no finite hist
 
 ## Shared infrastructure matrix
 
-Local evidence: `lib/pwn/sdr/decoder.rb`, `base.rb`, `dsp.rb`; `spec/lib/pwn/sdr/decoder_spec.rb`, `base_spec.rb`, `base_iq_spec.rb`, `dsp_spec.rb`, `dsp_native_spec.rb`; `lib/pwn/sdr/gqrx.rb` and `spec/lib/pwn/sdr/gqrx_spec.rb`.
+Local evidence: `lib/pwn/hardware/sdr/decoder.rb`, `base.rb`, `dsp.rb`; `spec/lib/pwn/hardware/sdr/decoder_spec.rb`, `base_spec.rb`, `base_iq_spec.rb`, `dsp_spec.rb`, `dsp_native_spec.rb`; `lib/pwn/hardware/sdr/gqrx.rb` and `spec/lib/pwn/hardware/sdr/gqrx_spec.rb`.
 
 | ID | Reviewed support | Acceptance / remaining gap |
 |---|---|---|
@@ -72,7 +72,7 @@ Every row remains partial overall. Source and spec links are exact repository fi
 
 ### ADSB
 
-Aliases: `adsb`. Local evidence: [lib/pwn/sdr/decoder/adsb.rb](../lib/pwn/sdr/decoder/adsb.rb), [spec/lib/pwn/sdr/decoder/adsb_spec.rb](../spec/lib/pwn/sdr/decoder/adsb_spec.rb). Protocol baseline/reference[11]
+Aliases: `adsb`. Local evidence: [lib/pwn/hardware/sdr/decoder/adsb.rb](../lib/pwn/hardware/sdr/decoder/adsb.rb), [spec/lib/pwn/hardware/sdr/decoder/adsb_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/adsb_spec.rb). Protocol baseline/reference[11]
 
 | Dimension | Assessment |
 |---|---|
@@ -92,7 +92,7 @@ Aliases: `adsb`. Local evidence: [lib/pwn/sdr/decoder/adsb.rb](../lib/pwn/sdr/de
 
 ### APT
 
-Aliases: `apt`. Local evidence: [lib/pwn/sdr/decoder/apt.rb](../lib/pwn/sdr/decoder/apt.rb), [spec/lib/pwn/sdr/decoder/apt_spec.rb](../spec/lib/pwn/sdr/decoder/apt_spec.rb). Protocol baseline/reference[26]
+Aliases: `apt`. Local evidence: [lib/pwn/hardware/sdr/decoder/apt.rb](../lib/pwn/hardware/sdr/decoder/apt.rb), [spec/lib/pwn/hardware/sdr/decoder/apt_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/apt_spec.rb). Protocol baseline/reference[26]
 
 | Dimension | Assessment |
 |---|---|
@@ -112,7 +112,7 @@ Aliases: `apt`. Local evidence: [lib/pwn/sdr/decoder/apt.rb](../lib/pwn/sdr/deco
 
 ### Bluetooth
 
-Aliases: `bluetooth`. Local evidence: [lib/pwn/sdr/decoder/bluetooth.rb](../lib/pwn/sdr/decoder/bluetooth.rb), [spec/lib/pwn/sdr/decoder/bluetooth_spec.rb](../spec/lib/pwn/sdr/decoder/bluetooth_spec.rb). Protocol baseline/reference[2]
+Aliases: `bluetooth`. Local evidence: [lib/pwn/hardware/sdr/decoder/bluetooth.rb](../lib/pwn/hardware/sdr/decoder/bluetooth.rb), [spec/lib/pwn/hardware/sdr/decoder/bluetooth_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/bluetooth_spec.rb). Protocol baseline/reference[2]
 
 | Dimension | Assessment |
 |---|---|
@@ -132,7 +132,7 @@ Aliases: `bluetooth`. Local evidence: [lib/pwn/sdr/decoder/bluetooth.rb](../lib/
 
 ### DECT
 
-Aliases: `dect`. Local evidence: [lib/pwn/sdr/decoder/dect.rb](../lib/pwn/sdr/decoder/dect.rb), [spec/lib/pwn/sdr/decoder/dect_spec.rb](../spec/lib/pwn/sdr/decoder/dect_spec.rb). Protocol baseline/reference[12]
+Aliases: `dect`. Local evidence: [lib/pwn/hardware/sdr/decoder/dect.rb](../lib/pwn/hardware/sdr/decoder/dect.rb), [spec/lib/pwn/hardware/sdr/decoder/dect_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/dect_spec.rb). Protocol baseline/reference[12]
 
 | Dimension | Assessment |
 |---|---|
@@ -152,7 +152,7 @@ Aliases: `dect`. Local evidence: [lib/pwn/sdr/decoder/dect.rb](../lib/pwn/sdr/de
 
 ### Flex
 
-Aliases: `flex`. Local evidence: [lib/pwn/sdr/decoder/flex.rb](../lib/pwn/sdr/decoder/flex.rb), [spec/lib/pwn/sdr/decoder/flex_spec.rb](../spec/lib/pwn/sdr/decoder/flex_spec.rb). Protocol baseline/reference[8]
+Aliases: `flex`. Local evidence: [lib/pwn/hardware/sdr/decoder/flex.rb](../lib/pwn/hardware/sdr/decoder/flex.rb), [spec/lib/pwn/hardware/sdr/decoder/flex_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/flex_spec.rb). Protocol baseline/reference[8]
 
 | Dimension | Assessment |
 |---|---|
@@ -172,7 +172,7 @@ Aliases: `flex`. Local evidence: [lib/pwn/sdr/decoder/flex.rb](../lib/pwn/sdr/de
 
 ### GPS
 
-Aliases: `gps`. Local evidence: [lib/pwn/sdr/decoder/gps.rb](../lib/pwn/sdr/decoder/gps.rb), [spec/lib/pwn/sdr/decoder/gps_spec.rb](../spec/lib/pwn/sdr/decoder/gps_spec.rb). Protocol baseline/reference[3]
+Aliases: `gps`. Local evidence: [lib/pwn/hardware/sdr/decoder/gps.rb](../lib/pwn/hardware/sdr/decoder/gps.rb), [spec/lib/pwn/hardware/sdr/decoder/gps_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/gps_spec.rb). Protocol baseline/reference[3]
 
 | Dimension | Assessment |
 |---|---|
@@ -192,7 +192,7 @@ Aliases: `gps`. Local evidence: [lib/pwn/sdr/decoder/gps.rb](../lib/pwn/sdr/deco
 
 ### GSM
 
-Aliases: `gprs`, `gsm`. Local evidence: [lib/pwn/sdr/decoder/gsm.rb](../lib/pwn/sdr/decoder/gsm.rb), [spec/lib/pwn/sdr/decoder/gsm_spec.rb](../spec/lib/pwn/sdr/decoder/gsm_spec.rb). Protocol baseline/reference[1]
+Aliases: `gprs`, `gsm`. Local evidence: [lib/pwn/hardware/sdr/decoder/gsm.rb](../lib/pwn/hardware/sdr/decoder/gsm.rb), [spec/lib/pwn/hardware/sdr/decoder/gsm_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/gsm_spec.rb). Protocol baseline/reference[1]
 
 | Dimension | Assessment |
 |---|---|
@@ -212,7 +212,7 @@ Aliases: `gprs`, `gsm`. Local evidence: [lib/pwn/sdr/decoder/gsm.rb](../lib/pwn/
 
 ### Iridium
 
-Aliases: `iridium`. Local evidence: [lib/pwn/sdr/decoder/iridium.rb](../lib/pwn/sdr/decoder/iridium.rb), [spec/lib/pwn/sdr/decoder/iridium_spec.rb](../spec/lib/pwn/sdr/decoder/iridium_spec.rb). Protocol baseline/reference[25]
+Aliases: `iridium`. Local evidence: [lib/pwn/hardware/sdr/decoder/iridium.rb](../lib/pwn/hardware/sdr/decoder/iridium.rb), [spec/lib/pwn/hardware/sdr/decoder/iridium_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/iridium_spec.rb). Protocol baseline/reference[25]
 
 | Dimension | Assessment |
 |---|---|
@@ -232,7 +232,7 @@ Aliases: `iridium`. Local evidence: [lib/pwn/sdr/decoder/iridium.rb](../lib/pwn/
 
 ### LTE
 
-Aliases: `lte`. Local evidence: [lib/pwn/sdr/decoder/lte.rb](../lib/pwn/sdr/decoder/lte.rb), [spec/lib/pwn/sdr/decoder/lte_spec.rb](../spec/lib/pwn/sdr/decoder/lte_spec.rb). Protocol baseline/reference[15]
+Aliases: `lte`. Local evidence: [lib/pwn/hardware/sdr/decoder/lte.rb](../lib/pwn/hardware/sdr/decoder/lte.rb), [spec/lib/pwn/hardware/sdr/decoder/lte_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/lte_spec.rb). Protocol baseline/reference[15]
 
 | Dimension | Assessment |
 |---|---|
@@ -252,7 +252,7 @@ Aliases: `lte`. Local evidence: [lib/pwn/sdr/decoder/lte.rb](../lib/pwn/sdr/deco
 
 ### LoRa
 
-Aliases: `lora`. Local evidence: [lib/pwn/sdr/decoder/lora.rb](../lib/pwn/sdr/decoder/lora.rb), [spec/lib/pwn/sdr/decoder/lora_spec.rb](../spec/lib/pwn/sdr/decoder/lora_spec.rb). Protocol baseline/reference[21]
+Aliases: `lora`. Local evidence: [lib/pwn/hardware/sdr/decoder/lora.rb](../lib/pwn/hardware/sdr/decoder/lora.rb), [spec/lib/pwn/hardware/sdr/decoder/lora_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/lora_spec.rb). Protocol baseline/reference[21]
 
 | Dimension | Assessment |
 |---|---|
@@ -272,7 +272,7 @@ Aliases: `lora`. Local evidence: [lib/pwn/sdr/decoder/lora.rb](../lib/pwn/sdr/de
 
 ### Morse
 
-Aliases: `morse`. Local evidence: [lib/pwn/sdr/decoder/morse.rb](../lib/pwn/sdr/decoder/morse.rb), [spec/lib/pwn/sdr/decoder/morse_spec.rb](../spec/lib/pwn/sdr/decoder/morse_spec.rb). Protocol baseline/reference[4]
+Aliases: `morse`. Local evidence: [lib/pwn/hardware/sdr/decoder/morse.rb](../lib/pwn/hardware/sdr/decoder/morse.rb), [spec/lib/pwn/hardware/sdr/decoder/morse_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/morse_spec.rb). Protocol baseline/reference[4]
 
 | Dimension | Assessment |
 |---|---|
@@ -292,7 +292,7 @@ Aliases: `morse`. Local evidence: [lib/pwn/sdr/decoder/morse.rb](../lib/pwn/sdr/
 
 ### P25
 
-Aliases: `p25`. Local evidence: [lib/pwn/sdr/decoder/p25.rb](../lib/pwn/sdr/decoder/p25.rb), [spec/lib/pwn/sdr/decoder/p25_spec.rb](../spec/lib/pwn/sdr/decoder/p25_spec.rb). Protocol baseline/reference[14]
+Aliases: `p25`. Local evidence: [lib/pwn/hardware/sdr/decoder/p25.rb](../lib/pwn/hardware/sdr/decoder/p25.rb), [spec/lib/pwn/hardware/sdr/decoder/p25_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/p25_spec.rb). Protocol baseline/reference[14]
 
 | Dimension | Assessment |
 |---|---|
@@ -312,7 +312,7 @@ Aliases: `p25`. Local evidence: [lib/pwn/sdr/decoder/p25.rb](../lib/pwn/sdr/deco
 
 ### POCSAG
 
-Aliases: `pocsag`. Local evidence: [lib/pwn/sdr/decoder/pocsag.rb](../lib/pwn/sdr/decoder/pocsag.rb), [spec/lib/pwn/sdr/decoder/pocsag_spec.rb](../spec/lib/pwn/sdr/decoder/pocsag_spec.rb). Protocol baseline/reference[19]
+Aliases: `pocsag`. Local evidence: [lib/pwn/hardware/sdr/decoder/pocsag.rb](../lib/pwn/hardware/sdr/decoder/pocsag.rb), [spec/lib/pwn/hardware/sdr/decoder/pocsag_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/pocsag_spec.rb). Protocol baseline/reference[19]
 
 | Dimension | Assessment |
 |---|---|
@@ -332,7 +332,7 @@ Aliases: `pocsag`. Local evidence: [lib/pwn/sdr/decoder/pocsag.rb](../lib/pwn/sd
 
 ### Pager
 
-Aliases: `pager`. Local evidence: [lib/pwn/sdr/decoder/pager.rb](../lib/pwn/sdr/decoder/pager.rb), [spec/lib/pwn/sdr/decoder/pager_spec.rb](../spec/lib/pwn/sdr/decoder/pager_spec.rb). Protocol baseline/reference[8][19]
+Aliases: `pager`. Local evidence: [lib/pwn/hardware/sdr/decoder/pager.rb](../lib/pwn/hardware/sdr/decoder/pager.rb), [spec/lib/pwn/hardware/sdr/decoder/pager_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/pager_spec.rb). Protocol baseline/reference[8][19]
 
 | Dimension | Assessment |
 |---|---|
@@ -352,7 +352,7 @@ Aliases: `pager`. Local evidence: [lib/pwn/sdr/decoder/pager.rb](../lib/pwn/sdr/
 
 ### RDS
 
-Aliases: `rds`. Local evidence: [lib/pwn/sdr/decoder/rds.rb](../lib/pwn/sdr/decoder/rds.rb), [spec/lib/pwn/sdr/decoder/rds_spec.rb](../spec/lib/pwn/sdr/decoder/rds_spec.rb). Protocol baseline/reference[23]
+Aliases: `rds`. Local evidence: [lib/pwn/hardware/sdr/decoder/rds.rb](../lib/pwn/hardware/sdr/decoder/rds.rb), [spec/lib/pwn/hardware/sdr/decoder/rds_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/rds_spec.rb). Protocol baseline/reference[23]
 
 | Dimension | Assessment |
 |---|---|
@@ -372,7 +372,7 @@ Aliases: `rds`. Local evidence: [lib/pwn/sdr/decoder/rds.rb](../lib/pwn/sdr/deco
 
 ### RFID
 
-Aliases: `rfid`. Local evidence: [lib/pwn/sdr/decoder/rfid.rb](../lib/pwn/sdr/decoder/rfid.rb), [spec/lib/pwn/sdr/decoder/rfid_spec.rb](../spec/lib/pwn/sdr/decoder/rfid_spec.rb). Protocol baseline/reference[9]
+Aliases: `rfid`. Local evidence: [lib/pwn/hardware/sdr/decoder/rfid.rb](../lib/pwn/hardware/sdr/decoder/rfid.rb), [spec/lib/pwn/hardware/sdr/decoder/rfid_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/rfid_spec.rb). Protocol baseline/reference[9]
 
 | Dimension | Assessment |
 |---|---|
@@ -392,7 +392,7 @@ Aliases: `rfid`. Local evidence: [lib/pwn/sdr/decoder/rfid.rb](../lib/pwn/sdr/de
 
 ### RTL433
 
-Aliases: `ism`, `keyfob`, `rtl433`. Local evidence: [lib/pwn/sdr/decoder/rtl433.rb](../lib/pwn/sdr/decoder/rtl433.rb), [spec/lib/pwn/sdr/decoder/rtl433_spec.rb](../spec/lib/pwn/sdr/decoder/rtl433_spec.rb). Protocol baseline/reference[10]
+Aliases: `ism`, `keyfob`, `rtl433`. Local evidence: [lib/pwn/hardware/sdr/decoder/rtl433.rb](../lib/pwn/hardware/sdr/decoder/rtl433.rb), [spec/lib/pwn/hardware/sdr/decoder/rtl433_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/rtl433_spec.rb). Protocol baseline/reference[10]
 
 | Dimension | Assessment |
 |---|---|
@@ -412,7 +412,7 @@ Aliases: `ism`, `keyfob`, `rtl433`. Local evidence: [lib/pwn/sdr/decoder/rtl433.
 
 ### RTTY
 
-Aliases: `rtty`. Local evidence: [lib/pwn/sdr/decoder/rtty.rb](../lib/pwn/sdr/decoder/rtty.rb), [spec/lib/pwn/sdr/decoder/rtty_spec.rb](../spec/lib/pwn/sdr/decoder/rtty_spec.rb). Protocol baseline/reference[20]
+Aliases: `rtty`. Local evidence: [lib/pwn/hardware/sdr/decoder/rtty.rb](../lib/pwn/hardware/sdr/decoder/rtty.rb), [spec/lib/pwn/hardware/sdr/decoder/rtty_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/rtty_spec.rb). Protocol baseline/reference[20]
 
 | Dimension | Assessment |
 |---|---|
@@ -432,7 +432,7 @@ Aliases: `rtty`. Local evidence: [lib/pwn/sdr/decoder/rtty.rb](../lib/pwn/sdr/de
 
 ### Tempest
 
-Aliases: `tempest`. Local evidence: [lib/pwn/sdr/decoder/tempest.rb](../lib/pwn/sdr/decoder/tempest.rb), [spec/lib/pwn/sdr/decoder/tempest_spec.rb](../spec/lib/pwn/sdr/decoder/tempest_spec.rb). Protocol baseline/reference[18]
+Aliases: `tempest`. Local evidence: [lib/pwn/hardware/sdr/decoder/tempest.rb](../lib/pwn/hardware/sdr/decoder/tempest.rb), [spec/lib/pwn/hardware/sdr/decoder/tempest_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/tempest_spec.rb). Protocol baseline/reference[18]
 
 | Dimension | Assessment |
 |---|---|
@@ -452,7 +452,7 @@ Aliases: `tempest`. Local evidence: [lib/pwn/sdr/decoder/tempest.rb](../lib/pwn/
 
 ### WiFi
 
-Aliases: `wifi`. Local evidence: [lib/pwn/sdr/decoder/wifi.rb](../lib/pwn/sdr/decoder/wifi.rb), [spec/lib/pwn/sdr/decoder/wifi_spec.rb](../spec/lib/pwn/sdr/decoder/wifi_spec.rb). Protocol baseline/reference[13]
+Aliases: `wifi`. Local evidence: [lib/pwn/hardware/sdr/decoder/wifi.rb](../lib/pwn/hardware/sdr/decoder/wifi.rb), [spec/lib/pwn/hardware/sdr/decoder/wifi_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/wifi_spec.rb). Protocol baseline/reference[13]
 
 | Dimension | Assessment |
 |---|---|
@@ -472,7 +472,7 @@ Aliases: `wifi`. Local evidence: [lib/pwn/sdr/decoder/wifi.rb](../lib/pwn/sdr/de
 
 ### ZigBee
 
-Aliases: `zigbee`. Local evidence: [lib/pwn/sdr/decoder/zigbee.rb](../lib/pwn/sdr/decoder/zigbee.rb), [spec/lib/pwn/sdr/decoder/zigbee_spec.rb](../spec/lib/pwn/sdr/decoder/zigbee_spec.rb). Protocol baseline/reference[16][24]
+Aliases: `zigbee`. Local evidence: [lib/pwn/hardware/sdr/decoder/zigbee.rb](../lib/pwn/hardware/sdr/decoder/zigbee.rb), [spec/lib/pwn/hardware/sdr/decoder/zigbee_spec.rb](../spec/lib/pwn/hardware/sdr/decoder/zigbee_spec.rb). Protocol baseline/reference[16][24]
 
 | Dimension | Assessment |
 |---|---|
@@ -519,7 +519,7 @@ Priority orders risk and integration value; it is not a claim that later rows ar
 ## Verification performed and remaining evidence
 
 - Runtime registry enumeration completed using direct namespace loading: 24 aliases, 21 unique values. No radio selected.
-- Executed `bundle exec rspec spec/lib/pwn/sdr/decoder_spec.rb spec/lib/pwn/sdr/decoder/base_spec.rb spec/lib/pwn/sdr/decoder/dsp_spec.rb` in `/opt/pwn`: **44 examples, 0 failures**. This verifies only that focused run; it is not a protocol-completeness metric.
+- Executed `bundle exec rspec spec/lib/pwn/hardware/sdr/decoder_spec.rb spec/lib/pwn/hardware/sdr/decoder/base_spec.rb spec/lib/pwn/hardware/sdr/decoder/dsp_spec.rb` in `/opt/pwn`: **44 examples, 0 failures**. This verifies only that focused run; it is not a protocol-completeness metric.
 - An earlier process launched from the research interpreter had a different gem environment and failed Bundler dependency materialization. The actual terminal environment ran the focused specs successfully. No package installation or lockfile changes were made by this audit.
 - All module/spec inventory and acceptance-ID coverage are checked programmatically against `REGISTRY.values.uniq`; source/spec hashes identify what was read. No fabricated decoded frames or measurements are used.
 - No full `rake`, complete optional-native matrix, sensitivity test or live RF test was run by this documentation audit. Concurrent implementation was active; run full gates after integration settles. Current normal rake/spec does not regenerate tracked module skills; `rake module_skills` is explicit. Neither this limitation nor a future green suite resolves the OPEN acceptance rows.

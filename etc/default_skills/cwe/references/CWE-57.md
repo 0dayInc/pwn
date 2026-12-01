@@ -19,7 +19,7 @@ Do not mark CWE-57 complete because a scanner listed it. Complete means every in
 
 ## Tooling (PWN)
 
-PWN::Bounty::LifecycleAuthzReplay (two-role replay), PWN::Plugins::BurpSuite; PWN::Plugins::BareSIP, extro_telecomm
+PWN::Scan::BurpSuite (two-role replay), PWN::Scan::BurpSuite; PWN::Comms::BareSIP, extro_telecomm
 
 ## Procedure
 

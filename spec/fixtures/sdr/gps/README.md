@@ -44,7 +44,7 @@ Download/extract the publisher archive outside the repository, then run:
 
 ```sh
 PWN_GPS_IQ_FIXTURE=/absolute/path/to/2013_04_04_GNSS_SIGNAL_at_CTTC_SPAIN.dat \
-  bundle exec rspec spec/lib/pwn/sdr/decoder/gps_spec.rb
+  bundle exec rspec spec/lib/pwn/hardware/sdr/decoder/gps_spec.rb
 ```
 
 The optional real-IQ example checks Linux `/proc/<receiver-pid>/fdinfo` at the

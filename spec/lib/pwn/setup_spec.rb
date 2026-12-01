@@ -31,7 +31,7 @@ describe PWN::Setup do
   end
 
   it 'ensure_cron seeds defaults and starts (or reuses) the worker', :isolated_cron_store do
-    allow(PWN::Cron).to receive(:install_worker_crontab).and_return('stubbed')
+    allow(PWN::AI::Cron).to receive(:install_worker_crontab).and_return('stubbed')
     io = StringIO.new
     first = PWN::Setup.ensure_cron(restart: false, io: io)
     expect(first[:ok]).to be true
@@ -46,7 +46,7 @@ describe PWN::Setup do
     expect(second[:worker][:pid]).to eq(pid)
   ensure
     begin
-      PWN::Cron.stop_worker
+      PWN::AI::Cron.stop_worker
     rescue StandardError
       nil
     end
@@ -54,7 +54,7 @@ describe PWN::Setup do
 
   it 'ensure_cron dry_run does not spawn', :isolated_cron_store do
     io = StringIO.new
-    allow(PWN::Cron).to receive(:worker_status).and_return(
+    allow(PWN::AI::Cron).to receive(:worker_status).and_return(
       running: false, pid: nil, pid_file: '/tmp/x', log: '/tmp/y'
     )
     res = PWN::Setup.ensure_cron(dry_run: true, io: io)
@@ -63,19 +63,19 @@ describe PWN::Setup do
   end
   it 'ensure_cron enabled:false disables only the internal worker without native changes', :isolated_cron_store do
     io = StringIO.new
-    expect(PWN::Cron).not_to receive(:install_scheduler)
-    expect(PWN::Cron).not_to receive(:uninstall_scheduler)
+    expect(PWN::AI::Cron).not_to receive(:install_scheduler)
+    expect(PWN::AI::Cron).not_to receive(:uninstall_scheduler)
     res = PWN::Setup.ensure_cron(enabled: false, apply: false, io: io)
     expect(res[:enabled]).to be false
     expect(res[:ok]).to be true
-    expect(PWN::Cron.cron_enabled?).to be false
+    expect(PWN::AI::Cron.cron_enabled?).to be false
     again = PWN::Setup.ensure_cron(enabled: true, apply: false, io: StringIO.new, restart: false)
     expect(again[:enabled]).to be true
-    expect(PWN::Cron.cron_enabled?).to be true
+    expect(PWN::AI::Cron.cron_enabled?).to be true
     expect(%i[systemd_user crontab launchd schtasks worker]).to include(again[:backend])
   ensure
     begin
-      PWN::Cron.stop_worker
+      PWN::AI::Cron.stop_worker
     rescue StandardError
       nil
     end
@@ -90,7 +90,8 @@ describe PWN::Setup do
   end
 
   it 'TOOLCHAIN covers every plugin required_bins name' do
-    plugin_bins = Dir[File.expand_path('../../../lib/pwn/plugins/*.rb', __dir__)].flat_map do |path|
+    roots = %w[auth bounty cicd comms db doc exploit fuzz hardware http isolate log net point_of_sale queue re recon runtime scan scm triage vm]
+    plugin_bins = roots.flat_map { |ns| Dir[File.expand_path("../../../lib/pwn/#{ns}/*.rb", __dir__)] }.flat_map do |path|
       src = File.read(path)
       m = src.match(/public_class_method def self\.required_bins\n\s+%w\[([^\]]*)\]/)
       next [] unless m
@@ -114,8 +115,8 @@ describe PWN::Setup do
     r = PWN::Setup.deps(profile: :full, dry_run: true, io: io)
     cmds = Array(r[:ran]).map { |h| h[:cmd] }.join("\n")
     expect(r[:skipped]).not_to be true
-    distro = PWN::Plugins::DetectOS.distro
-    version = PWN::Plugins::DetectOS.version
+    distro = PWN::Runtime::DetectOS.distro
+    version = PWN::Runtime::DetectOS.version
     PWN::Setup::TOOLCHAIN.each do |bin, meta|
       next if PWN::Setup.packages_for(bin: bin, distro: distro, version: version).any?
 
@@ -198,7 +199,7 @@ describe PWN::Setup do
 
   it 'selects pkg_add when DetectOS.distro is openbsd' do
     PWN::Setup.instance_variable_set(:@pkg_manager, nil)
-    allow(PWN::Plugins::DetectOS).to receive(:distro).and_return(:openbsd)
+    allow(PWN::Runtime::DetectOS).to receive(:distro).and_return(:openbsd)
     pm = PWN::Setup.pkg_manager
     expect(pm[:key]).to eq(:pkg_add)
     expect(pm[:install]).to match(/pkg_add/)
@@ -208,8 +209,8 @@ describe PWN::Setup do
 
   it 'deps does not raise unknown package manager on OpenBSD' do
     PWN::Setup.instance_variable_set(:@pkg_manager, nil)
-    allow(PWN::Plugins::DetectOS).to receive(:distro).and_return(:openbsd)
-    allow(PWN::Plugins::DetectOS).to receive(:version).and_return('7.6')
+    allow(PWN::Runtime::DetectOS).to receive(:distro).and_return(:openbsd)
+    allow(PWN::Runtime::DetectOS).to receive(:version).and_return('7.6')
     r = PWN::Setup.deps(profile: :core, dry_run: true, io: StringIO.new, distro: :openbsd, version: '7.6')
     expect(r[:profile]).to eq(:core)
     expect(PWN::Setup.pkg_manager[:key]).to eq(:pkg_add)

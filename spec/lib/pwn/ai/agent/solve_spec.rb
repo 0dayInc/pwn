@@ -47,13 +47,13 @@ RSpec.describe 'Swarm solve' do # rubocop:disable Metrics/BlockLength -- end-to-
     end
     allow(PWN::AI::Agent::Loop).to receive(:run).and_call_original
     allow(PWN::AI::Agent::TaskSummarizer).to receive(:enabled?).and_return(false)
-    PWN::Env[:ai][:active] = :openai
-    PWN::Env[:ai][:openai] = { key: 'offline-fixture-key' }
+    PWN::Config::Env[:ai][:active] = :openai
+    PWN::Config::Env[:ai][:providers][:openai] = { key: 'offline-fixture-key' }
     @agent_cfg[:plan_first] = false
     runtime = PWN::AI::Agent::RequestRuntime.new(request: 'Enclosing request', session_id: 'enclosing', artifact_root: File.join(@tmp, 'controller'), trace: false)
     expect(runtime).not_to receive(:call)
     Thread.current[:pwn_request_runtime] = runtime
-    allow(PWN::AI::OpenAI).to receive(:chat_with_tools) do |opts|
+    allow(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools) do |opts|
       system = opts[:messages].find { |row| row[:role].to_s == 'system' }[:content]
       handoff = JSON.parse(system.split("SOLVE HANDOFF\n").last, symbolize_names: true)
       phase = handoff[:phase]
@@ -72,8 +72,8 @@ RSpec.describe 'Swarm solve' do # rubocop:disable Metrics/BlockLength -- end-to-
       { choices: [{ message: { role: 'assistant', content: JSON.generate(content), tool_calls: [] } }] }
     end
     require 'timeout'
-    controller = PWN::Plugins::REPL::AISwarm::Controller.new(session_id: 'real-loop-fixture')
-    console = PWN::Plugins::REPL::AIConsole::Console.new(pry: Pry.new, input: StringIO.new, curses: nil, getch: nil)
+    controller = PWN::Runtime::REPL::AISwarm::Controller.new(session_id: 'real-loop-fixture')
+    console = PWN::Runtime::REPL::AIConsole::Console.new(pry: Pry.new, input: StringIO.new, curses: nil, getch: nil)
     console.instance_variable_set(:@swarm, controller)
     console.instance_variable_set(:@mission_options, { workspace: @workspace, worktree: true, rounds: 1, verification_timeout: 60 })
     out = Timeout.timeout(15) do
@@ -146,7 +146,7 @@ RSpec.describe 'Swarm solve' do # rubocop:disable Metrics/BlockLength -- end-to-
       lock.flock(File::LOCK_EX)
       expect(PWN::AI::Agent::Loop).not_to receive(:run)
       Dir.chdir(@workspace) do
-        expect { PWN::Plugins::REPL.pwn_ai_run_steerable(request: 'Keep original', input: StringIO.new, output: StringIO.new) }.to raise_error(/workspace/)
+        expect { PWN::Runtime::REPL.pwn_ai_run_steerable(request: 'Keep original', input: StringIO.new, output: StringIO.new) }.to raise_error(/workspace/)
       end
     end
     expect(Thread.current[:pwn_steering_input]).to be_nil
@@ -156,9 +156,9 @@ RSpec.describe 'Swarm solve' do # rubocop:disable Metrics/BlockLength -- end-to-
     pry = Pry.new
     controller = nil
     Dir.chdir(@workspace) do
-      expect(PWN::Plugins::REPL.pwn_ai_dispatch_slash!(request: '/swarm mission Write hello to greeting.txt', pry: pry)).to be(true)
+      expect(PWN::Runtime::REPL.pwn_ai_dispatch_slash!(request: '/swarm mission Write hello to greeting.txt', pry: pry)).to be(true)
       controller = pry.config.pwn_ai_swarm
-      expect(controller).to be_a(PWN::Plugins::REPL::AISwarm::Controller)
+      expect(controller).to be_a(PWN::Runtime::REPL::AISwarm::Controller)
       controller.send(:workers).each(&:join)
       expect(controller.snapshot[:jobs].last[:state]).to eq('accepted')
     end
@@ -578,8 +578,8 @@ RSpec.describe 'Swarm solve' do # rubocop:disable Metrics/BlockLength -- end-to-
   end
 
   it 'refuses unconfigured providers before any role or login runs' do
-    PWN::Env[:ai][:active] = :openai
-    PWN::Env[:ai][:openai] = {}
+    PWN::Config::Env[:ai][:active] = :openai
+    PWN::Config::Env[:ai][:providers][:openai] = {}
     expect(PWN::AI::Agent::Loop).not_to receive(:run)
     out = PWN::AI::Agent::Swarm.solve(request: 'Write hello', workspace: @workspace)
     expect(out[:reply]).to include('configure openai credentials')
@@ -611,10 +611,10 @@ RSpec.describe 'Swarm solve' do # rubocop:disable Metrics/BlockLength -- end-to-
 
   it 'never opens OAuth or a credential prompt during a solve provider call' do
     Thread.current[:pwn_solve_tools] = []
-    { openai: [PWN::AI::OpenAI, :open_ai_rest_call], anthropic: [PWN::AI::Anthropic, :anthropic_rest_call], grok: [PWN::AI::Grok, :grok_rest_call] }.each do |engine, (provider, method)|
-      PWN::Env[:ai][engine] = {}
+    { openai: [PWN::AI::Providers::OpenAI, :open_ai_rest_call], anthropic: [PWN::AI::Providers::Anthropic, :anthropic_rest_call], grok: [PWN::AI::Providers::Grok, :grok_rest_call] }.each do |engine, (provider, method)|
+      PWN::Config::Env[:ai][engine] = {}
       expect(provider).not_to receive(:obtain_oauth_bearer_token)
-      expect(PWN::Plugins::AuthenticationHelper).not_to receive(:mask_password)
+      expect(PWN::Auth::Prompt).not_to receive(:mask_password)
       expect(provider.send(method, rest_call: 'fixture')).to be_nil
     end
   ensure
@@ -630,7 +630,7 @@ RSpec.describe 'Swarm solve' do # rubocop:disable Metrics/BlockLength -- end-to-
         release.pop
       end
     end
-    controller = PWN::Plugins::REPL::AISwarm::Controller.new(session_id: 'fixture')
+    controller = PWN::Runtime::REPL::AISwarm::Controller.new(session_id: 'fixture')
     job = controller.execute(line: '/swarm mission Write hello', workspace: @workspace)
     entered.pop
     expect(controller.execute(line: "/swarm pause #{job[:job_id]}")[:ok]).to be(true)
@@ -655,8 +655,8 @@ RSpec.describe 'Swarm solve' do # rubocop:disable Metrics/BlockLength -- end-to-
   end
 
   it 'runs a draft-preserving Mission with team through the curses confirmation entry' do
-    console = PWN::Plugins::REPL::AIConsole::Console.new(pry: Pry.new, input: StringIO.new, curses: nil, getch: nil)
-    controller = PWN::Plugins::REPL::AISwarm::Controller.new(session_id: 'fixture')
+    console = PWN::Runtime::REPL::AIConsole::Console.new(pry: Pry.new, input: StringIO.new, curses: nil, getch: nil)
+    controller = PWN::Runtime::REPL::AISwarm::Controller.new(session_id: 'fixture')
     console.instance_variable_set(:@swarm, controller)
     editor = console.instance_variable_get(:@editor)
     editor.place('Write hello to greeting.txt', 4)

@@ -11,9 +11,9 @@ fixture = File.expand_path('../../spec/fixtures/sdr/rds/mpx-testfile-yksi.flac',
 frames = []
 started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 result = Timeout.timeout(10) do
-  PWN::SDR::Decoder::RDS.decode(freq_obj: {}, backend: :redsea, executable: backend,
-                                file: fixture, interactive: false, log_file: false,
-                                output: StringIO.new, on_frame: ->(frame) { frames << frame })
+  PWN::Hardware::SDR::Decoder::RDS.decode(freq_obj: {}, backend: :redsea, executable: backend,
+                                          file: fixture, interactive: false, log_file: false,
+                                          output: StringIO.new, on_frame: ->(frame) { frames << frame })
 end
 elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
 raise "Wrong stream result: #{result.inspect}" unless result[:reason] == :eof

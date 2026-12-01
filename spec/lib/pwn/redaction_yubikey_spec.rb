@@ -33,9 +33,9 @@ RSpec.describe PWN::Redaction, 'hardware and MFA field redaction' do
       '--access-code=112233', 'oath_secret=fixture-oath', 'static_password=fixture-static',
       'scp_enc=fixture-enc', 'mfa_code=102938', '{"pin": "123456", "puk": 654321}'
     ]
-    expect(PWN::Plugins::Vault).not_to receive(:store)
-    expect(PWN::Plugins::Vault).not_to receive(:fetch)
-    expect(PWN::Plugins::Vault).not_to receive(:expand)
+    expect(PWN::Vault).not_to receive(:store)
+    expect(PWN::Vault).not_to receive(:fetch)
+    expect(PWN::Vault).not_to receive(:expand)
     samples.each do |text|
       clean = described_class.redact(value: text)
       expect(clean).to include('[REDACTED]'), text

@@ -4,7 +4,7 @@ Build explicitly from the repository/gem root:
 
 ```sh
 ruby ext/pwn_dsp/build.rb
-PWN_TEST_DSP_NATIVE=1 bundle exec rspec spec/lib/pwn/ffi/dsp_native_spec.rb spec/lib/pwn/sdr/decoder/dsp_native_spec.rb
+PWN_TEST_DSP_NATIVE=1 bundle exec rspec spec/lib/pwn/ffi/dsp_native_spec.rb spec/lib/pwn/hardware/sdr/decoder/dsp_native_spec.rb
 bundle exec ruby -Ilib ext/pwn_dsp/benchmark.rb
 ```
 
@@ -15,8 +15,8 @@ current-directory library lookup, executable download, or shared compile cache.
 Restart Ruby after building. The binary is intentionally ignored by git; ship
 source/build support, not a host-specific shared object.
 
-`PWN::FFI::DSPNative.available?` reports availability and `load_error` explains
-an unavailable helper. `PWN::SDR::Decoder::DSP.process_iq` returns
+`PWN::Hardware::SDR::DSPNative.available?` reports availability and `load_error` explains
+an unavailable helper. `PWN::Hardware::SDR::Decoder::DSP.process_iq` returns
 `{ samples: [...], backend: :native }` or explicitly degraded `backend: :ruby`.
 An unavailable/failed helper leaves processing functional but not guaranteed
 realtime. `native: false` forces the Ruby path. The existing unpack, magnitude,
@@ -24,7 +24,7 @@ FM and power-of-two FFT methods use the helper when available.
 
 ```ruby
 state = {} # one per stream; do not share concurrently or across formats
-result = PWN::SDR::Decoder::DSP.process_iq(
+result = PWN::Hardware::SDR::Decoder::DSP.process_iq(
   data: chunk, format: :cu8, operation: :fm, state: state, kf: 1.0
 )
 ```

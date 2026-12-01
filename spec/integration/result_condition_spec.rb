@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  #4 — Result.condition is the ONLY thing standing between PWN::Env
+#  #4 — Result.condition is the ONLY thing standing between PWN::Config::Env
 #  secrets and the model. Oversized originals persist privately for paging.
 #
 #  Fixture credentials are built by concatenation (exactly as
@@ -17,7 +17,7 @@ RSpec.describe 'PWN::AI::Agent::Result.condition — redaction & paging', :aggre
   let(:result)   { PWN::AI::Agent::Result }
   let(:registry) { PWN::AI::Agent::Registry }
 
-  before { stub_const('PWN::Plugins::ArtifactRegistry::ROOT', File.join(@tmp, 'artifacts')) }
+  before { stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(@tmp, 'artifacts')) }
 
   it 'spills over-cap output intact and returns a bounded retrieval handle' do
     entry = registry::Entry.new(name: 't', max_chars: 100)
@@ -46,16 +46,16 @@ RSpec.describe 'PWN::AI::Agent::Result.condition — redaction & paging', :aggre
     end
   end
 
-  it 'redacts SENSITIVE_KEYS values pulled from PWN::Env at any depth' do
+  it 'redacts SENSITIVE_KEYS values pulled from PWN::Config::Env at any depth' do
     secret = 'super-secret-value-xyz'
     allow(result).to receive(:env_credential_values).and_call_original
-    PWN::Env[:svc] = { api_key: secret, nested: { token: 'anothertoken!' } }
+    PWN::Config::Env[:svc] = { api_key: secret, nested: { token: 'anothertoken!' } }
     out = result.redact(content: "leak #{secret} and anothertoken! done")
     expect(out).not_to include(secret)
     expect(out).not_to include('anothertoken!')
     expect(out.scan('<<<REDACTED>>>').length).to be >= 2
   ensure
-    PWN::Env.delete(:svc)
+    PWN::Config::Env.delete(:svc)
   end
 
   it 'does NOT over-redact benign look-alikes' do

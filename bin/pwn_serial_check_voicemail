@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-vNUM', '--voicemail_num=num', '<Required - Number to Voicemail Service>') do |num|
     opts[:voicemail_num] = num
   end
@@ -16,14 +16,14 @@ end.parse!
 voicemail_num = opts[:voicemail_num].to_s.scrub.strip.chomp.delete('-').delete('.').to_i
 
 if opts[:voicemail_pin].nil?
-  voicemail_pin = PWN::Plugins::AuthenticationHelper.mask_password.to_s.scrub
+  voicemail_pin = PWN::Auth::Prompt.mask_password.to_s.scrub
 else
   voicemail_pin = opts[:voicemail_pin].to_s.scrub
 end
 
-serial_obj = PWN::Plugins::Serial.connect
+serial_obj = PWN::Hardware::Serial.connect
 
-PWN::Plugins::Serial.request(
+PWN::Hardware::Serial.request(
   serial_obj: serial_obj,
   payload: "ATDT#{voicemail_num};\r\n"
 )
@@ -32,25 +32,25 @@ PWN::Plugins::Serial.request(
 sleep 13
 
 voicemail_pin.each_char do |pin_char|
-  PWN::Plugins::Serial.request(
+  PWN::Hardware::Serial.request(
     serial_obj: serial_obj,
     payload: "AT+VTS=#{pin_char}\r\n"
   )
 end
 
-PWN::Plugins::Serial.request(
+PWN::Hardware::Serial.request(
   serial_obj: serial_obj,
   payload: "AT+VTS=#\r\n"
 )
 
-PWN::Plugins::Serial.request(
+PWN::Hardware::Serial.request(
   serial_obj: serial_obj,
   payload: "AT+CHUP;\r\n"
 )
 
-session_data = PWN::Plugins::Serial.dump_session_data
+session_data = PWN::Hardware::Serial.dump_session_data
 puts '~' * 200
 puts session_data
 puts '~' * 200
 
-PWN::Plugins::Serial.disconnect(serial_obj: serial_obj)
+PWN::Hardware::Serial.disconnect(serial_obj: serial_obj)

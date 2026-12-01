@@ -32,6 +32,6 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::Recon.run({ ingest: true }.merge(args.transform_keys(&:to_sym)))
+    PWN::Recon::Recon.run({ ingest: true }.merge(args.transform_keys(&:to_sym)))
   }
 )

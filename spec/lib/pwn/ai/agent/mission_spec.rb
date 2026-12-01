@@ -99,7 +99,7 @@ describe PWN::AI::Agent::Mission do
   it 'reattaches an idempotent LOST job and does not treat it as success' do
     described_class.begin!(id: 'lab', request: 'scan')
     described_class.note_job!(id: 'lab', job_id: 'job9', idempotent: true, log_offset: 12, command: 'true')
-    allow(PWN::Plugins::Jobs).to receive(:status).with(id: 'job9').and_return(id: 'job9', status: 'LOST')
+    allow(PWN::Runtime::Jobs).to receive(:status).with(id: 'job9').and_return(id: 'job9', status: 'LOST')
     report = described_class.recover!(id: 'lab')
     expect(report[:success]).to eq(false)
     expect(report[:reattach]).to eq(['job9'])
@@ -111,7 +111,7 @@ describe PWN::AI::Agent::Mission do
     described_class.note_job!(id: 'lab', job_id: 'job9', idempotent: false, command: 'true')
     log = File.join(tmp, 'secret-tail.txt')
     File.write(log, 'TAIL_SHOULD_NOT_ENTER_LEDGER')
-    allow(PWN::Plugins::Jobs).to receive(:status).with(id: 'job9').and_return(id: 'job9', status: 'RUNNING', log: log)
+    allow(PWN::Runtime::Jobs).to receive(:status).with(id: 'job9').and_return(id: 'job9', status: 'RUNNING', log: log)
     expect(described_class.busy?(id: 'lab')).to eq(true)
     expect(described_class.ledger_text(id: 'lab')).to include('job9')
     expect(described_class.ledger_text(id: 'lab')).not_to include('TAIL_SHOULD_NOT_ENTER_LEDGER')

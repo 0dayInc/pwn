@@ -11,7 +11,7 @@ RSpec.describe PWN::SAST::SQL, 'candidate preservation' do
     end
   end
 
-  before { stub_const('PWN::Env', { ai: { module_reflection: false } }) }
+  before { stub_const('PWN::Config::Env', { ai: { module_reflection: false } }) }
 
   candidates = [
     %q{db.execute("SELECT name FROM users WHERE name = '" + user_input + "' AND email LIKE '%@example.invalid'")},

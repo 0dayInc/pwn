@@ -1,6 +1,6 @@
 # YubiKey device operations
 
-`PWN::Plugins::YubiKey` implements YubiKey application protocols in Ruby. It
+`PWN::Auth::YubiKey` implements YubiKey application protocols in Ruby. It
 talks to the device through HIDAPI and PC/SC (`::FFI` bindings to those host
 libraries). It does not start `ykman`, another device CLI, a Python helper, or
 any subprocess. It is not a WebAuthn relying party.
@@ -20,11 +20,11 @@ executable. Loading the module does not open a device. `available?` only probes
 those libraries. A missing library, a missing device, a permission failure and
 an unsupported application are different conditions. Preflight reports
 `FIDO native transport` and `PC/SC native transport` without discovering
-hardware. See [Plugin Degradation](Plugin-Degradation.md#pwn-plugins-yubikey).
+hardware. See [Plugin Degradation](Plugin-Degradation.md#pwn-auth-yubikey).
 
 ```ruby
 require 'pwn'
-yk = PWN::Plugins::YubiKey
+yk = PWN::Auth::YubiKey
 yk.required_bins                       # => []
 yk.available?(backend: 'hid')          # library probe; no device open
 yk.devices                             # explicit listing; may be []
@@ -124,7 +124,7 @@ handle is still closed.
 ```ruby
 require 'securerandom'
 challenge = SecureRandom.random_bytes(32) # Public challenge, not a provisioning key.
-response = PWN::Plugins::YubiKey.challenge_response(
+response = PWN::Auth::YubiKey.challenge_response(
   challenge: challenge,
   slot: 2,
   serial: '12345678',
@@ -152,7 +152,7 @@ authentication method, and test recovery before discarding the new key.
 ```ruby
 require 'securerandom'
 secret_key = SecureRandom.random_bytes(20); nil
-PWN::Plugins::YubiKey.provision_challenge_response(
+PWN::Auth::YubiKey.provision_challenge_response(
   key: secret_key,
   serial: '12345678',
   slot: 2,
@@ -172,7 +172,7 @@ already have changed: inspect it before retrying. Do not assume rollback.
 ## Exact OATH retrieval
 
 ```ruby
-code = PWN::Plugins::YubiKey.oath_code(
+code = PWN::Auth::YubiKey.oath_code(
   account: 'Example:alice', # Exact identifier, not a substring.
   serial: '12345678',
   confirm: true,
@@ -204,8 +204,8 @@ attempts.
 ## Offline verification
 
 ```text
-bundle exec rspec spec/lib/pwn/plugins/yubikey_spec.rb spec/lib/pwn/plugins/yubikey_security_spec.rb spec/lib/pwn/plugins/yubikey_terminal_spec.rb
-bundle exec rubocop lib/pwn/plugins/yubikey.rb spec/lib/pwn/plugins/yubikey_spec.rb spec/lib/pwn/plugins/yubikey_security_spec.rb spec/lib/pwn/plugins/yubikey_terminal_spec.rb
+bundle exec rspec spec/lib/pwn/auth/yubikey_spec.rb spec/lib/pwn/auth/yubikey_security_spec.rb spec/lib/pwn/auth/yubikey_terminal_spec.rb
+bundle exec rubocop lib/pwn/auth/yubikey.rb spec/lib/pwn/auth/yubikey_spec.rb spec/lib/pwn/auth/yubikey_security_spec.rb spec/lib/pwn/auth/yubikey_terminal_spec.rb
 ```
 
 Those specs use synthetic connections and credentials, including an independent

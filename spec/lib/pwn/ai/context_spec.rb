@@ -15,7 +15,7 @@ describe PWN::AI::Context do
   it 'attaches a file with sha256 and chunks' do
     Dir.mktmpdir do |dir|
       allow(Dir).to receive(:home).and_return(dir)
-      stub_const('PWN::Plugins::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
+      stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
       path = File.join(dir, 'note.md')
       File.write(path, 'hello world ' * 20)
       row = described_class.attach_file(path: path, session_id: 's1')
@@ -28,7 +28,7 @@ describe PWN::AI::Context do
   it 'attaches a hexdump slice' do
     Dir.mktmpdir do |dir|
       allow(Dir).to receive(:home).and_return(dir)
-      stub_const('PWN::Plugins::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
+      stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
       path = File.join(dir, 'blob.bin')
       File.binwrite(path, "\x7fELF#{0.chr * 64}")
       row = described_class.attach_hexdump(path: path, offset: 0, length: 16)
@@ -40,7 +40,7 @@ describe PWN::AI::Context do
   it 'attaches an HTTP transcript string' do
     Dir.mktmpdir do |dir|
       allow(Dir).to receive(:home).and_return(dir)
-      stub_const('PWN::Plugins::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
+      stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
       row = described_class.attach_http_transcript(har_or_raw: '{"log":{"entries":[]}}')
       expect(row[:kind]).to eq('http_transcript')
     end

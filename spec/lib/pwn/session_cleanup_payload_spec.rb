@@ -1,21 +1,21 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
-require File.expand_path('../../../etc/default_cron/session_cleanup', __dir__)
+require File.expand_path('../../../lib/pwn/ai/sessions/cleanup', __dir__)
 
-RSpec.describe PWN::SessionCleanup do
+RSpec.describe PWN::AI::Sessions::Cleanup do
   include_context 'pwn tmp sandbox'
 
   let(:id) { '20200101_010203_abcdef12' }
   let(:title) { "pwn-ai session #{id}" }
-  let(:path) { File.join(PWN::Sessions.sessions_dir, "#{id}.jsonl") }
+  let(:path) { File.join(PWN::AI::Sessions.sessions_dir, "#{id}.jsonl") }
   let(:meta_path) { path.sub('.jsonl', '.meta.json') }
 
   before do
     allow(Dir).to receive(:home).and_return(File.join(@tmp, 'home'))
     FileUtils.mkdir_p(File.join(Dir.home, '.pwn'))
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
-    PWN::Sessions.create(id: id)
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
+    PWN::AI::Sessions.create(id: id)
   end
 
   def metadata(value)
@@ -24,7 +24,7 @@ RSpec.describe PWN::SessionCleanup do
 
   describe 'housekeeping inventory' do
     it 'keeps filesystem metadata and bytes unchanged during status and maintenance dry-run' do
-      File.unlink(PWN::Sessions.support_path(kind: :lease, session_id: id))
+      File.unlink(PWN::AI::Sessions.support_path(kind: :lease, session_id: id))
       snapshot = lambda do
         Dir.glob(File.join(@tmp, '**', '*'), File::FNM_DOTMATCH).sort.to_h do |entry|
           stat = File.lstat(entry)
@@ -58,9 +58,9 @@ RSpec.describe PWN::SessionCleanup do
       File.write(File.join(Dir.home, '.pwn', 'maintenance', 'policy.json'), JSON.generate(config))
       binary = File.join(@tmp, 'binary')
       File.binwrite(binary, "binary\xFF".b)
-      allow(PWN::Plugins::Ghidra).to receive(:analyze).and_return(stdout: '分析', exit: 0)
-      expect(PWN::Plugins::Ghidra.decompile(bin: binary)[:stdout]).to eq('分析')
-      expect(PWN::Plugins::Ghidra.decompile(bin: binary)[:cached]).to be(true)
+      allow(PWN::RE::Ghidra).to receive(:analyze).and_return(stdout: '分析', exit: 0)
+      expect(PWN::RE::Ghidra.decompile(bin: binary)[:stdout]).to eq('分析')
+      expect(PWN::RE::Ghidra.decompile(bin: binary)[:cached]).to be(true)
       cache = File.join(Dir.home, '.pwn', 'cache', 'decompile', "#{Digest::SHA256.file(binary).hexdigest}.json")
       unknown = File.join(File.dirname(cache), 'unknown')
       File.write(unknown, 'keep')
@@ -85,39 +85,39 @@ RSpec.describe PWN::SessionCleanup do
     it 'rotates real ordinary logs and protects debug writers through request closure' do
       described_class.install
       log = File.join(Dir.home, '.pwn', 'logs', 'pwn.log')
-      PWN::Plugins::Log.append(level: :info, msg: 'first', which_self: self)
+      PWN::Log::Log.append(level: :info, msg: 'first', which_self: self)
       expect(File.read(log)).to include('first')
       File.open(log, 'a') { |file| file.write('x' * 1_024_000) }
-      PWN::Plugins::Log.append(level: :info, msg: 'second', which_self: self)
+      PWN::Log::Log.append(level: :info, msg: 'second', which_self: self)
       expect(File.read(log)).to include('second')
       expect(File.size(log)).to be < 1_024_000
       expect(Dir.glob("#{log}.*").reject { |name| name.end_with?('.lease') }.length).to eq(1)
       debug = File.join(Dir.home, '.pwn', 'logs', 'request.log')
-      PWN::Plugins::Log.send(:open_debug_file!, path: debug)
+      PWN::Log::Log.send(:open_debug_file!, path: debug)
       expect { described_class.register_disposable(path: debug, category: 'logs') }.to raise_error(IOError, /active/)
-      PWN::Plugins::Log.send(:close_debug_file!)
+      PWN::Log::Log.send(:close_debug_file!)
       manifest = File.join(Dir.home, '.pwn', 'maintenance', 'disposable', "#{Digest::SHA256.hexdigest(debug)}.json")
       expect(File.file?(manifest)).to be(true)
     ensure
-      PWN::Plugins::Log.send(:close_debug_file!)
+      PWN::Log::Log.send(:close_debug_file!)
     end
 
     it 'coalesces startup work without scanning and executes it once through the existing cron tick' do
       cron = File.join(Dir.home, '.pwn', 'cron')
-      allow(PWN::Cron).to receive(:cron_dir).and_return(cron)
+      allow(PWN::AI::Cron).to receive(:cron_dir).and_return(cron)
       FileUtils.mkdir_p(cron)
       expect(described_class).not_to receive(:status)
       expect(described_class).not_to receive(:maintain)
-      PWN::Cron.install_defaults
+      PWN::AI::Cron.install_defaults
       request = File.join(Dir.home, '.pwn', 'maintenance', 'background.json')
       bytes = File.binread(request)
-      PWN::Cron.install_defaults
+      PWN::AI::Cron.install_defaults
       expect(File.binread(request)).to eq(bytes)
-      allow(PWN::Cron).to receive(:due_jobs).and_return({})
-      job = PWN::Cron.list.values.find { |entry| entry[:name] == 'session_cleanup' }
-      expect(PWN::Cron).to receive(:run).with(id: job[:id]).once.and_return(status: 'success', duration: 0)
-      expect(PWN::Cron.tick.length).to eq(1)
-      expect(PWN::Cron.tick).to be_empty
+      allow(PWN::AI::Cron).to receive(:due_jobs).and_return({})
+      job = PWN::AI::Cron.list.values.find { |entry| entry[:name] == 'session_cleanup' }
+      expect(PWN::AI::Cron).to receive(:run).with(id: job[:id]).once.and_return(status: 'success', duration: 0)
+      expect(PWN::AI::Cron.tick.length).to eq(1)
+      expect(PWN::AI::Cron.tick).to be_empty
       expect(JSON.parse(File.read(request))['state']).to eq('completed')
     end
 
@@ -152,17 +152,17 @@ RSpec.describe PWN::SessionCleanup do
 
     it 'bounds evidence migration without dropping unmigrated rows or breaking readers' do
       other = '20200101_010204_abcdef12'
-      PWN::Sessions.create(id: other)
-      [id, other].each { |sid| PWN::Sessions.append(session_id: sid, role: 'user', content: '証拠') }
-      file = PWN::AI::Agent::Learning::LEARNING_FILE
+      PWN::AI::Sessions.create(id: other)
+      [id, other].each { |sid| PWN::AI::Sessions.append(session_id: sid, role: 'user', content: '証拠') }
+      file = PWN::AI::Agent::Learning::Learning::LEARNING_FILE
       File.write(file, [id, other].map { |sid| JSON.generate(session_id: sid, outcome: 'fixture') }.join("\n"))
-      result = PWN::AI::Agent::Learning.migrate_evidence(dry_run: false, max_sessions: 1)
+      result = PWN::AI::Agent::Learning::Learning.migrate_evidence(dry_run: false, max_sessions: 1)
       expect(result[:migrated_rows]).to eq(1)
       rows = File.readlines(file).map { |line| JSON.parse(line) }
       expect(rows.length).to eq(2)
       expect(rows.count { |row| row['evidence_ref'] }).to eq(1)
-      expect(PWN::Sessions.load(session_id: other).last[:content]).to eq('証拠')
-      expect(PWN::AI::Agent::Learning.migrate_evidence(dry_run: false, max_sessions: 1)[:migrated_rows]).to eq(1)
+      expect(PWN::AI::Sessions.load(session_id: other).last[:content]).to eq('証拠')
+      expect(PWN::AI::Agent::Learning::Learning.migrate_evidence(dry_run: false, max_sessions: 1)[:migrated_rows]).to eq(1)
     end
 
     it 'honors session retention floors and cooperative cancellation before deletion' do
@@ -184,7 +184,7 @@ RSpec.describe PWN::SessionCleanup do
     end
 
     it 'leaves centralized recovery expiry to shared admission rather than quarantine pruning' do
-      file = File.join(described_class.disposable_directory('tmp'), 'expired-backup')
+      file = File.join(described_class.disposable_directory(category: 'tmp'), 'expired-backup')
       FileUtils.mkdir_p(File.dirname(file))
       File.write(file, 'disposable')
       described_class.register_disposable(path: file, category: 'tmp', expires_at: 0)
@@ -206,10 +206,10 @@ RSpec.describe PWN::SessionCleanup do
       swarm.spawn(name: 'fixture', role: 'fixture', swarm_id: sid)
       map = File.join(root, sid, 'personas.json')
       File.write(map, JSON.generate('fixture' => id))
-      lease = PWN::Sessions.activate(session_id: id)
+      lease = PWN::AI::Sessions.activate(session_id: id)
       expect { swarm.retire(name: 'fixture', swarm_id: sid, local: true, continuation: true) }.to raise_error(IOError, /active/)
       expect(JSON.parse(File.read(map))['fixture']).to eq(id)
-      PWN::Sessions.deactivate(lease: lease)
+      PWN::AI::Sessions.deactivate(lease: lease)
       lease = nil
       result = swarm.retire(name: 'fixture', swarm_id: sid, local: true, continuation: true)
       expect(result[:continuation]).to include(session_id: id, state: 'committed')
@@ -217,12 +217,12 @@ RSpec.describe PWN::SessionCleanup do
       expect(File.exist?(path)).to be(true)
       expect(swarm.send(:persona_session, swarm_id: sid, name: 'fixture')).not_to eq(id)
     ensure
-      PWN::Sessions.deactivate(lease: lease) if lease
+      PWN::AI::Sessions.deactivate(lease: lease) if lease
     end
 
     it 'bounds applying session batches without hiding remaining candidates' do
       allow(described_class).to receive(:legacy_owners).and_return([])
-      PWN::Sessions.create(id: '20200101_010203_abcdef13')
+      PWN::AI::Sessions.create(id: '20200101_010203_abcdef13')
       described_class.install
       config = File.join(Dir.home, '.pwn', 'maintenance', 'policy.json')
       File.write(config, JSON.generate(described_class.policy.merge('batch_size' => 1)))
@@ -230,11 +230,11 @@ RSpec.describe PWN::SessionCleanup do
       expect(result[:deleted_ids].length).to eq(1)
       expect(result[:candidate_ids].length).to eq(2)
       expect(result[:skipped][:batch_limit]).to eq(1)
-      expect(Dir.glob(File.join(PWN::Sessions.sessions_dir, '*.jsonl')).length).to eq(1)
+      expect(Dir.glob(File.join(PWN::AI::Sessions.sessions_dir, '*.jsonl')).length).to eq(1)
     end
 
     it 'preserves failed writes and exposes interrupted prepared records instead of declaring completion' do
-      file = File.join(described_class.disposable_directory('tmp'), 'failure')
+      file = File.join(described_class.disposable_directory(category: 'tmp'), 'failure')
       FileUtils.mkdir_p(File.dirname(file))
       File.binwrite(file, "binary\xFF".b)
       described_class.register_disposable(path: file, category: 'tmp', expires_at: 0)
@@ -251,7 +251,7 @@ RSpec.describe PWN::SessionCleanup do
     end
 
     it 'recovers exact disposable backups without overwriting changed destinations' do
-      file = File.join(described_class.disposable_directory('tmp'), 'binary')
+      file = File.join(described_class.disposable_directory(category: 'tmp'), 'binary')
       FileUtils.mkdir_p(File.dirname(file))
       bytes = "café\xFF\x00".b
       File.binwrite(file, bytes)
@@ -274,16 +274,16 @@ RSpec.describe PWN::SessionCleanup do
         entered = Queue.new
         writer = Thread.new do
           entered << true
-          PWN::Sessions.append(session_id: id, role: 'assistant', content: 'retained append')
+          PWN::AI::Sessions.append(session_id: id, role: 'assistant', content: 'retained append')
         end
         entered.pop
         expect(writer.join(0.05)).to be_nil
       end
       writer.join(2)
       expect(writer).not_to be_alive
-      expect(PWN::Sessions.load(session_id: id).last[:content]).to eq('retained append')
+      expect(PWN::AI::Sessions.load(session_id: id).last[:content]).to eq('retained append')
       inode = File.stat(lock_path).ino
-      PWN::Sessions.send(:compact_transcript!, path: path, assistant_content_max: 2)
+      PWN::AI::Sessions.send(:compact_transcript!, path: path, assistant_content_max: 2)
       expect(File.stat(lock_path).ino).to eq(inode)
       expect(Dir.glob("#{path}.*.tmp")).to be_empty
     ensure
@@ -291,8 +291,8 @@ RSpec.describe PWN::SessionCleanup do
     end
 
     it 'dispatches maintenance status locally and shares routine cleanup with the cron entry point' do
-      expect(PWN::Plugins::REPL).to receive(:pwn_ai_print_result).with(value: hash_including(operation: 'status'))
-      expect(PWN::Plugins::REPL.pwn_ai_dispatch_slash!(request: '/maintenance status', raise_errors: true)).to be_truthy
+      expect(PWN::Runtime::REPL).to receive(:pwn_ai_print_result).with(value: hash_including(operation: 'status'))
+      expect(PWN::Runtime::REPL.pwn_ai_dispatch_slash!(request: '/maintenance status', raise_errors: true)).to be_truthy
       allow(described_class).to receive(:legacy_owners).and_return([])
       expect(described_class).to receive(:clean_disposables).with(dry_run: true).and_call_original
       expect(described_class.maintain(dry_run: true)[:storage]).to include(operation: 'routine')
@@ -320,7 +320,7 @@ RSpec.describe PWN::SessionCleanup do
 
     it 'reports all storage categories read-only and preserves unknown files' do
       root = File.join(Dir.home, '.pwn')
-      runtime = described_class.disposable_directory('tmp')
+      runtime = described_class.disposable_directory(category: 'tmp')
       FileUtils.mkdir_p(runtime)
       unknown = File.join(runtime, 'unknown.bin')
       File.binwrite(unknown, "\xFF\x00".b)
@@ -334,19 +334,19 @@ RSpec.describe PWN::SessionCleanup do
   end
 end
 
-RSpec.describe PWN::SessionCleanup do
+RSpec.describe PWN::AI::Sessions::Cleanup do
   include_context 'pwn tmp sandbox'
 
   let(:id) { '20200101_010203_abcdef12' }
   let(:title) { "pwn-ai session #{id}" }
-  let(:path) { File.join(PWN::Sessions.sessions_dir, "#{id}.jsonl") }
+  let(:path) { File.join(PWN::AI::Sessions.sessions_dir, "#{id}.jsonl") }
   let(:meta_path) { path.sub('.jsonl', '.meta.json') }
 
   before do
     allow(Dir).to receive(:home).and_return(File.join(@tmp, 'home'))
     FileUtils.mkdir_p(File.join(Dir.home, '.pwn'))
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
-    PWN::Sessions.create(id: id)
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
+    PWN::AI::Sessions.create(id: id)
   end
 
   def metadata(value)
@@ -377,7 +377,7 @@ RSpec.describe PWN::SessionCleanup do
         File.write(File.join(root, name), JSON.generate(row))
       end
       expected = stores.keys.map { |name| File.join(root, name) } + [mapping]
-      expect(PWN::Sessions.dependency_index[:dependencies][id]).to match_array(expected)
+      expect(PWN::AI::Sessions.dependency_index[:dependencies][id]).to match_array(expected)
       expect(described_class.run(dry_run: false)[:deleted_ids]).to be_empty
       expect(File.exist?(path)).to be(true)
       expect(swarm.send(:persona_session, swarm_id: swarm_id, name: 'fixture')).to eq(id)
@@ -386,81 +386,81 @@ RSpec.describe PWN::SessionCleanup do
     it 'preserves reflection values, drift observations and practice results without retaining their provenance transcripts' do
       allow(described_class).to receive(:legacy_owners).and_return([])
       root = File.join(Dir.home, '.pwn')
-      stub_const('PWN::Memory::MEMORY_FILE', File.join(root, 'memory.json'))
+      stub_const('PWN::AI::Memory::MEMORY_FILE', File.join(root, 'memory.json'))
       stub_const('PWN::AI::Agent::Extrospection::EXTRO_FILE', File.join(root, 'extrospection.json'))
-      stub_const('PWN::AI::Agent::Curriculum::CURRICULUM_DIR', File.join(root, 'curriculum'))
-      PWN::Memory.remember(key: "reflect_#{id}_abcdef12", value: 'Use verified results café', category: :lesson, source: :reflect)
+      stub_const('PWN::AI::Agent::Learning::Curriculum::CURRICULUM_DIR', File.join(root, 'curriculum'))
+      PWN::AI::Memory.remember(key: "reflect_#{id}_abcdef12", value: 'Use verified results café', category: :lesson, source: :reflect)
       PWN::AI::Agent::Extrospection.observe(source: 'auto_extrospect', category: :env, data: 'Host changed café', tags: ['drift', id])
       run = { session_id: id, prompt: 'fixture', final: nil, trace: nil, score: nil, verdict: 'unknown', training_score: nil }
-      PWN::AI::Agent::Curriculum.send(:log, event: :practice, data: [{ signature: 'fixture', tool: 'shell', prompts: ['fixture'], resolved: false, runs: [run] }])
+      PWN::AI::Agent::Learning::Curriculum.send(:log, event: :practice, data: [{ signature: 'fixture', tool: 'shell', prompts: ['fixture'], resolved: false, runs: [run] }])
       stores = %w[memory.json extrospection.json curriculum/log.jsonl].to_h { |name| [File.join(root, name), File.binread(File.join(root, name))] }
-      expect(PWN::Sessions.dependency_index[:dependencies].fetch(id, [])).to be_empty
+      expect(PWN::AI::Sessions.dependency_index[:dependencies].fetch(id, [])).to be_empty
       expect(described_class.run(dry_run: false)[:deleted_ids]).to include(id)
       stores.each { |file, bytes| expect(File.binread(file)).to eq(bytes) }
-      expect(PWN::Memory.recall(query: "reflect_#{id}_abcdef12", include_session: false).values.first[:value]).to eq('Use verified results café')
+      expect(PWN::AI::Memory.recall(query: "reflect_#{id}_abcdef12", include_session: false).values.first[:value]).to eq('Use verified results café')
       expect(PWN::AI::Agent::Extrospection.observations.first[:data]).to eq('Host changed café')
     end
 
     it 'removes transcripts without altering self-contained mistake history or its readers' do
       allow(described_class).to receive(:legacy_owners).and_return([])
       store = File.join(Dir.home, '.pwn', 'mistakes.json')
-      stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', store)
-      mistake = PWN::AI::Agent::Mistakes.record(tool: 'fixture', error: 'Unicode failure café', session_id: id)
-      PWN::AI::Agent::Mistakes.record(tool: 'unrelated', error: 'unrelated retained failure', session_id: '20200101_010203_abcdef99')
+      stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', store)
+      mistake = PWN::AI::Agent::Learning::Mistakes.record(tool: 'fixture', error: 'Unicode failure café', session_id: id)
+      PWN::AI::Agent::Learning::Mistakes.record(tool: 'unrelated', error: 'unrelated retained failure', session_id: '20200101_010203_abcdef99')
       bytes = File.binread(store)
-      expect(PWN::Sessions.dependency_index[:dependencies].fetch(id, [])).not_to include(store)
-      expect(PWN::Sessions.protected_session_ids(hot_days: 0)).not_to include(id)
+      expect(PWN::AI::Sessions.dependency_index[:dependencies].fetch(id, [])).not_to include(store)
+      expect(PWN::AI::Sessions.protected_session_ids(hot_days: 0)).not_to include(id)
       expect(described_class.run(dry_run: false, current_session_id: id)[:deleted_ids]).to be_empty
-      lease = PWN::Sessions.activate(session_id: id)
+      lease = PWN::AI::Sessions.activate(session_id: id)
       begin
         expect(described_class.run(dry_run: false)[:deleted_ids]).to be_empty
         expect(File.exist?(path)).to be(true)
       ensure
-        PWN::Sessions.deactivate(lease: lease)
+        PWN::AI::Sessions.deactivate(lease: lease)
       end
       result = described_class.run(dry_run: false)
       expect(result[:deleted_ids]).to include(id)
       expect(File.exist?(path)).to be(false)
       expect(File.binread(store)).to eq(bytes)
-      expect(PWN::AI::Agent::Mistakes.for_tool(tool: 'fixture').first).to eq(mistake)
+      expect(PWN::AI::Agent::Learning::Mistakes.for_tool(tool: 'fixture').first).to eq(mistake)
     end
   end
 
   describe 'offline storage layout' do
     it 'preserves externally anchored metadata and legacy trace paths rather than breaking evidence' do
       allow(described_class).to receive(:legacy_owners).and_return([])
-      PWN::SessionTrace.append(session_id: id, event: 'request', data: 'fixture')
-      trace = File.join(PWN::Sessions.sessions_dir, id, 'trace.jsonl')
+      PWN::AI::Sessions::Trace.append(session_id: id, event: 'request', data: 'fixture')
+      trace = File.join(PWN::AI::Sessions.sessions_dir, id, 'trace.jsonl')
       File.write(File.join(Dir.home, '.pwn', 'findings.jsonl'), JSON.generate(session_id: id, evidence_paths: [meta_path, trace]))
       result = described_class.reorganize(dry_run: false, writers_stopped: true)
       expect(File.file?(meta_path)).to be(true)
       expect(File.file?(trace)).to be(true)
       expect(result[:retained_support]).to include(meta_path, trace)
-      expect(PWN::SessionTrace.read(session_id: id).length).to eq(1)
+      expect(PWN::AI::Sessions::Trace.read(session_id: id).length).to eq(1)
     end
 
     it 'requires stopped writers and preserves transcripts, metadata and lock inode through migration' do
       allow(described_class).to receive(:legacy_owners).and_return([])
-      lock_path = PWN::Sessions.support_path(kind: :lease, session_id: id)
+      lock_path = PWN::AI::Sessions.support_path(kind: :lease, session_id: id)
       inode = File.stat(lock_path).ino
       bytes = File.binread(path)
-      lease = PWN::Sessions.activate(session_id: id)
+      lease = PWN::AI::Sessions.activate(session_id: id)
       expect { described_class.reorganize(dry_run: false, writers_stopped: true) }.to raise_error(IOError, /active/)
-      PWN::Sessions.deactivate(lease: lease)
+      PWN::AI::Sessions.deactivate(lease: lease)
       expect { described_class.reorganize(dry_run: false) }.to raise_error(ArgumentError, /stopped/)
       result = described_class.reorganize(dry_run: false, writers_stopped: true)
       expect(result[:state]).to eq('committed')
       expect(File.binread(path)).to eq(bytes)
-      expect(File.stat(PWN::Sessions.support_path(kind: :lease, session_id: id)).ino).to eq(inode)
+      expect(File.stat(PWN::AI::Sessions.support_path(kind: :lease, session_id: id)).ino).to eq(inode)
       expect(File.exist?(meta_path)).to be(false)
-      expect(PWN::Sessions.metadata(session_id: id)[:title]).to eq(title)
-      expect(PWN::Sessions.dependency_index[:errors]).to be_empty
-      lease = PWN::Sessions.activate(session_id: id)
+      expect(PWN::AI::Sessions.metadata(session_id: id)[:title]).to eq(title)
+      expect(PWN::AI::Sessions.dependency_index[:errors]).to be_empty
+      lease = PWN::AI::Sessions.activate(session_id: id)
       expect { described_class.reorganize(dry_run: false, writers_stopped: true) }.to raise_error(IOError, /active/)
-      PWN::Sessions.deactivate(lease: lease)
+      PWN::AI::Sessions.deactivate(lease: lease)
       expect(described_class.run(dry_run: false)[:deleted_ids]).to eq([id])
     ensure
-      PWN::Sessions.deactivate(lease: lease)
+      PWN::AI::Sessions.deactivate(lease: lease)
     end
   end
 
@@ -469,7 +469,7 @@ RSpec.describe PWN::SessionCleanup do
       allow(described_class).to receive(:legacy_owners).and_return([])
       entered = Queue.new
       release = Queue.new
-      allow(PWN::AI::Agent::Learning).to receive(:migrate_evidence).and_wrap_original do |method, **options|
+      allow(PWN::AI::Agent::Learning::Learning).to receive(:migrate_evidence).and_wrap_original do |method, **options|
         unless options[:dry_run]
           entered << true
           release.pop
@@ -507,8 +507,8 @@ RSpec.describe PWN::SessionCleanup do
 
     it 'does not wait on a title provider and retains its active session lease' do
       allow(described_class).to receive(:legacy_owners).and_return([])
-      PWN::Sessions.append(session_id: id, role: 'user', content: 'Fixture title topic')
-      other = PWN::Sessions.create[:id]
+      PWN::AI::Sessions.append(session_id: id, role: 'user', content: 'Fixture title topic')
+      other = PWN::AI::Sessions.create[:id]
       entered = Queue.new
       release = Queue.new
       allow(PWN::AI::Router).to receive(:summarize) do
@@ -516,14 +516,14 @@ RSpec.describe PWN::SessionCleanup do
         release.pop
         JSON.generate(title: 'Fixture topic summary', summary: 'Offline fixture summary')
       end
-      worker = Thread.new { PWN::Sessions.refresh_title(session_id: id) }
+      worker = Thread.new { PWN::AI::Sessions.refresh_title(session_id: id) }
       Timeout.timeout(2) { entered.pop }
       result = Timeout.timeout(3) { described_class.maintain }
       expect(result[:deleted_ids]).to eq([other])
       expect(result[:records].find { |row| row[:id] == id }[:skip]).to eq(:active)
       release << true
       expect(worker.join(2)).to eq(worker)
-      expect(PWN::Sessions.title_status(session_id: id)[:is_summarized]).to be(true)
+      expect(PWN::AI::Sessions.title_status(session_id: id)[:is_summarized]).to be(true)
     ensure
       release << true if release
       worker&.join(2)
@@ -531,19 +531,19 @@ RSpec.describe PWN::SessionCleanup do
   end
 end
 
-RSpec.describe PWN::SessionCleanup do
+RSpec.describe PWN::AI::Sessions::Cleanup do
   include_context 'pwn tmp sandbox'
 
   let(:id) { '20200101_010203_abcdef12' }
   let(:title) { "pwn-ai session #{id}" }
-  let(:path) { File.join(PWN::Sessions.sessions_dir, "#{id}.jsonl") }
+  let(:path) { File.join(PWN::AI::Sessions.sessions_dir, "#{id}.jsonl") }
   let(:meta_path) { path.sub('.jsonl', '.meta.json') }
 
   before do
     allow(Dir).to receive(:home).and_return(File.join(@tmp, 'home'))
     FileUtils.mkdir_p(File.join(Dir.home, '.pwn'))
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
-    PWN::Sessions.create(id: id)
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
+    PWN::AI::Sessions.create(id: id)
   end
 
   def metadata(value)
@@ -552,31 +552,31 @@ RSpec.describe PWN::SessionCleanup do
 
   it 'runs evidence preservation and deletion through the default maintenance path idempotently' do
     allow(described_class).to receive(:legacy_owners).and_return([])
-    PWN::Sessions.append(session_id: id, role: 'user', content: 'offline evidence fixture café')
-    PWN::Sessions.append(session_id: id, role: 'tool', content: 'verified tool observation 日本語')
-    PWN::Sessions.append(session_id: id, role: 'assistant', content: 'fixture final')
+    PWN::AI::Sessions.append(session_id: id, role: 'user', content: 'offline evidence fixture café')
+    PWN::AI::Sessions.append(session_id: id, role: 'tool', content: 'verified tool observation 日本語')
+    PWN::AI::Sessions.append(session_id: id, role: 'assistant', content: 'fixture final')
     mistakes = File.join(Dir.home, '.pwn', 'mistakes.json')
-    stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', mistakes)
-    PWN::AI::Agent::Mistakes.record(tool: 'fixture', error: 'fixture failure', session_id: id)
+    stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', mistakes)
+    PWN::AI::Agent::Learning::Mistakes.record(tool: 'fixture', error: 'fixture failure', session_id: id)
     mistake_bytes = File.binread(mistakes)
-    File.write(PWN::AI::Agent::Learning::LEARNING_FILE, "#{JSON.generate(session_id: id, outcome: 'fixture')}\n")
-    original = PWN::Sessions.load(session_id: id)
+    File.write(PWN::AI::Agent::Learning::Learning::LEARNING_FILE, "#{JSON.generate(session_id: id, outcome: 'fixture')}\n")
+    original = PWN::AI::Sessions.load(session_id: id)
     plan = described_class.maintain(dry_run: true)
     expect(plan[:evidence_migration][:migratable_sessions]).to eq(1)
     expect(File).to exist(path)
     result = described_class.maintain
     expect(result[:deleted_ids]).to eq([id])
-    expect(PWN::Sessions.load(session_id: id)).to eq(original)
+    expect(PWN::AI::Sessions.load(session_id: id)).to eq(original)
     expect(File.binread(mistakes)).to eq(mistake_bytes)
-    row = JSON.parse(File.read(PWN::AI::Agent::Learning::LEARNING_FILE), symbolize_names: true)
-    expect(PWN::AI::Agent::Learning.evidence_complete?(row: row)).to be(true)
+    row = JSON.parse(File.read(PWN::AI::Agent::Learning::Learning::LEARNING_FILE), symbolize_names: true)
+    expect(PWN::AI::Agent::Learning::Learning.evidence_complete?(row: row)).to be(true)
     evidence = File.join(Dir.home, '.pwn', 'learning', 'evidence', "#{row[:evidence_ref][:sha256]}.json")
     expect(Digest::SHA256.file(evidence).hexdigest).to eq(row[:evidence_ref][:sha256])
-    binding = PWN::AI::Agent::Reward.prm_snapshot(session_id: id, request: 'offline evidence fixture café')[:binding]
-    PWN::AI::Agent::Reward.send(:annotate_session, session_id: id, rewards: [1], binding: binding)
-    expect(PWN::Sessions.load(session_id: id).find { |entry| entry[:role] == 'tool' }[:step_reward]).to eq(1)
+    binding = PWN::AI::Agent::Learning::Reward.prm_snapshot(session_id: id, request: 'offline evidence fixture café')[:binding]
+    PWN::AI::Agent::Learning::Reward.send(:annotate_session, session_id: id, rewards: [1], binding: binding)
+    expect(PWN::AI::Sessions.load(session_id: id).find { |entry| entry[:role] == 'tool' }[:step_reward]).to eq(1)
     expect(Digest::SHA256.file(evidence).hexdigest).to eq(row[:evidence_ref][:sha256])
-    expect(PWN::Sessions.catalog[:sessions]).to eq([])
+    expect(PWN::AI::Sessions.catalog[:sessions]).to eq([])
     expect(described_class.maintain[:deleted_ids]).to eq([])
     expect(result[:maintenance_ledger]).to be_a(String)
     expect(JSON.parse(File.read(result[:maintenance_ledger]))['state']).to eq('committed')
@@ -584,53 +584,54 @@ RSpec.describe PWN::SessionCleanup do
 
   it 'validates versioned request checkpoints as provenance rather than transcript dependencies' do
     runtime = PWN::AI::Agent::RequestRuntime.new(request: 'offline fixture', session_id: id, request_id: 'fixture-request')
-    index = PWN::Sessions.dependency_index
+    index = PWN::AI::Sessions.dependency_index
     expect(index[:errors]).to eq([])
     expect(index[:dependencies].fetch(id, [])).not_to include(runtime.checkpoint_path)
     expect(index[:provenance][id]).to eq([runtime.checkpoint_path])
     data = JSON.parse(File.read(runtime.checkpoint_path))
     data['version'] = 99
     File.write(runtime.checkpoint_path, JSON.generate(data))
-    index = PWN::Sessions.dependency_index
+    index = PWN::AI::Sessions.dependency_index
     expect(index[:errors]).to include(runtime.checkpoint_path)
     expect(index[:diagnostics].map { |row| row[:code] }).to include('Unsupported request checkpoint version')
   end
 
   it 'paginates visible retained sessions and reports global diagnostics only once' do
     ids = [id, '20200101_010203_abcdef13', '20200101_010203_abcdef14']
-    ids.drop(1).each { |sid| PWN::Sessions.create(id: sid) }
+    ids.drop(1).each { |sid| PWN::AI::Sessions.create(id: sid) }
     File.write(File.join(Dir.home, '.pwn', 'learning.jsonl'), ids.map { |sid| JSON.generate(session_id: sid) }.join("\n"))
     File.write(File.join(Dir.home, '.pwn', 'memory.json'), '{')
-    page = PWN::Sessions.catalog(offset: 0, limit: 2)
+    page = PWN::AI::Sessions.catalog(offset: 0, limit: 2)
     expect(page).to include(total: 3, has_more: true)
     expect(page[:sessions].length).to eq(2)
     expect(page[:sessions].flat_map(&:keys)).not_to include(:unresolved_dependency_stores, :dependency_errors)
     expect(page[:unresolved_dependency_stores].length).to eq(1)
-    last = PWN::Sessions.catalog(offset: 2, limit: 2)
+    last = PWN::AI::Sessions.catalog(offset: 2, limit: 2)
     expect(last).to include(total: 3, has_more: false)
     expect((page[:sessions] + last[:sessions]).map { |row| row[:id] }).to match_array(ids)
   end
 
   it 'shares default command, seeded cron and legacy cron maintenance behavior' do
     allow(described_class).to receive(:legacy_owners).and_return([])
-    PWN::Sessions.append(session_id: id, role: 'user', content: 'retained café 日本語 🔒 fixture')
-    File.write(PWN::AI::Agent::Learning::LEARNING_FILE, JSON.generate(session_id: id, task: 'résumé'))
-    expect { PWN::Plugins::REPL.pwn_ai_run_sessions(args: ['cleanup']) }.to output(/deleted: 1/).to_stdout
+    PWN::AI::Sessions.append(session_id: id, role: 'user', content: 'retained café 日本語 🔒 fixture')
+    File.write(PWN::AI::Agent::Learning::Learning::LEARNING_FILE, JSON.generate(session_id: id, task: 'résumé'))
+    expect { PWN::Runtime::REPL.pwn_ai_run_sessions(args: ['cleanup']) }.to output(/deleted: 1/).to_stdout
     expect(File).not_to exist(path)
-    expect(PWN::Sessions.load(session_id: id)).not_to be_empty
-    cron_id = PWN::Sessions.create[:id]
-    payload = PWN::Cron::DEFAULT_JOBS.find { |job| job[:name] == 'session_cleanup' }[:ruby]
-    allow(PWN::Cron).to receive(:cron_dir).and_return(File.expand_path('../../../etc/default_cron', __dir__))
+    expect(PWN::AI::Sessions.load(session_id: id)).not_to be_empty
+    cron_id = PWN::AI::Sessions.create[:id]
+    payload = PWN::AI::Cron::DEFAULT_JOBS.find { |job| job[:name] == 'session_cleanup' }[:ruby]
+    PWN::AI::Cron.install_defaults
+    expect(File.read(File.join(PWN::AI::Cron.cron_dir, 'session_cleanup.rb'))).to eq(File.read(File.expand_path('../../../lib/pwn/ai/sessions/cleanup.rb', __dir__)))
     coordinated = eval(payload) # rubocop:disable Security/Eval -- execute the exact bundled local job
     expect(coordinated.dig(:phases, :maintenance, :deleted_ids)).to eq([cron_id])
-    expect(File).not_to exist(File.join(PWN::Sessions.sessions_dir, "#{cron_id}.jsonl"))
-    legacy_id = PWN::Sessions.create[:id]
+    expect(File).not_to exist(File.join(PWN::AI::Sessions.sessions_dir, "#{cron_id}.jsonl"))
+    legacy_id = PWN::AI::Sessions.create[:id]
     expect(described_class.run(dry_run: false)[:deleted_ids]).to eq([legacy_id])
   end
 
   it 'does not migrate evidence or delete while legacy ownership is unresolved' do
     allow(described_class).to receive(:legacy_owners).and_return([{ pid: 123, reason: 'legacy_session_ownership_unknown' }])
-    expect(PWN::AI::Agent::Learning).to receive(:migrate_evidence).with(hash_including(dry_run: true, max_sessions: 100)).and_call_original
+    expect(PWN::AI::Agent::Learning::Learning).to receive(:migrate_evidence).with(hash_including(dry_run: true, max_sessions: 100)).and_call_original
     expect(described_class.maintain[:apply_blocked]).to be(true)
     expect(File).to exist(path)
   end
@@ -643,11 +644,11 @@ RSpec.describe PWN::SessionCleanup do
       invalid = store == 'mistakes.json' ? { sessions: [id, 123] } : 123
       valid = store == 'mistakes.json' ? { sessions: [], description: 'résumé 日本語 🔒' } : { value: 'keep résumé 日本語 🔒', category: 'fact' }
       File.write(target, JSON.generate(key => invalid, 'unrelated' => valid))
-      expect(PWN::Sessions.dependency_index[:session_errors].keys).to eq([id])
-      expect(PWN::Sessions.list.map { |row| row[:id] }).not_to include(id)
-      lease = PWN::Sessions.activate(session_id: id)
+      expect(PWN::AI::Sessions.dependency_index[:session_errors].keys).to eq([id])
+      expect(PWN::AI::Sessions.list.map { |row| row[:id] }).not_to include(id)
+      lease = PWN::AI::Sessions.activate(session_id: id)
       expect(described_class.sweep(dry_run: false)[:deleted_ids]).to eq([])
-      PWN::Sessions.deactivate(lease: lease)
+      PWN::AI::Sessions.deactivate(lease: lease)
       result = described_class.sweep(dry_run: false)
       expect(result[:deleted_ids]).to eq([id])
       expect(JSON.parse(File.read(target))).to eq('unrelated' => JSON.parse(JSON.generate(valid)))
@@ -655,7 +656,7 @@ RSpec.describe PWN::SessionCleanup do
       expect(removal[:state]).to eq('committed')
       expect(JSON.parse(File.read(removal[:backup]))).to have_key(key)
     ensure
-      PWN::Sessions.deactivate(lease: lease)
+      PWN::AI::Sessions.deactivate(lease: lease)
     end
   end
 
@@ -674,7 +675,7 @@ RSpec.describe PWN::SessionCleanup do
   it 'protects a session while a cooperative writer can introduce a new dependency' do
     allow(described_class).to receive(:legacy_owners).and_return([])
     target = File.join(Dir.home, '.pwn', 'memory.json')
-    PWN::Memory.transaction(path: target) do
+    PWN::AI::Memory.transaction(path: target) do
       expect(described_class.sweep(dry_run: false)[:deleted_ids]).to eq([])
       expect(File).to exist(path)
     end
@@ -684,7 +685,7 @@ RSpec.describe PWN::SessionCleanup do
     allow(described_class).to receive(:legacy_owners).and_return([])
     target = File.join(Dir.home, '.pwn', 'memory.json')
     File.write(target, JSON.generate("reflect_#{id}_abcdef12" => 123))
-    PWN::Memory.transaction(path: target) do
+    PWN::AI::Memory.transaction(path: target) do
       expect(described_class.sweep(dry_run: false)[:deleted_ids]).to eq([])
     end
     expect(described_class.sweep(dry_run: false)[:deleted_ids]).to eq([id])
@@ -693,17 +694,17 @@ RSpec.describe PWN::SessionCleanup do
   it 'protects only a held session lease and releases it while the owner remains alive' do
     proc_root = File.join(@tmp, 'processes')
     FileUtils.mkdir_p(proc_root)
-    other = PWN::Sessions.create(id: '20200101_010203_abcdef13')[:id]
+    other = PWN::AI::Sessions.create(id: '20200101_010203_abcdef13')[:id]
     ready_r, ready_w = IO.pipe
     stop_r, stop_w = IO.pipe
     pid = fork do
       $0 = 'pwn-ai'
       ready_r.close
       stop_w.close
-      lease = PWN::Sessions.activate(session_id: id)
+      lease = PWN::AI::Sessions.activate(session_id: id)
       ready_w.puts('ready')
       stop_r.gets
-      PWN::Sessions.deactivate(lease: lease)
+      PWN::AI::Sessions.deactivate(lease: lease)
       ready_w.puts('released')
       stop_r.gets
       exit! 0
@@ -713,7 +714,7 @@ RSpec.describe PWN::SessionCleanup do
     File.symlink("/proc/#{pid}", File.join(proc_root, pid.to_s))
     expect(ready_r.wait_readable(5)).not_to be_nil
     expect(ready_r.gets).to eq("ready\n")
-    expect(described_class.legacy_owners(proc_root)).to eq([])
+    expect(described_class.legacy_owners(proc_root: proc_root)).to eq([])
     result = described_class.sweep(dry_run: false, proc_root: proc_root)
     expect(result[:deleted_ids]).to eq([other])
     expect(result[:records].find { |row| row[:id] == id }[:skip]).to eq(:active)
@@ -731,7 +732,7 @@ RSpec.describe PWN::SessionCleanup do
     FileUtils.mkdir_p(proc_root)
     ready_r, ready_w = IO.pipe
     stop_r, stop_w = IO.pipe
-    lease = PWN::Sessions.activate(session_id: id)
+    lease = PWN::AI::Sessions.activate(session_id: id)
     pid = fork do
       $0 = 'pwn-ai'
       ready_r.close
@@ -745,13 +746,13 @@ RSpec.describe PWN::SessionCleanup do
     File.symlink("/proc/#{pid}", File.join(proc_root, pid.to_s))
     expect(ready_r.wait_readable(5)).not_to be_nil
     expect(ready_r.gets).to eq("ready\n")
-    PWN::Sessions.deactivate(lease: lease)
-    expect(described_class.legacy_owners(proc_root)).to eq([])
-    expect(PWN::Sessions.active?(session_id: id)).to be(true)
-    other = PWN::Sessions.create(id: '20200101_010203_abcdef13')[:id]
+    PWN::AI::Sessions.deactivate(lease: lease)
+    expect(described_class.legacy_owners(proc_root: proc_root)).to eq([])
+    expect(PWN::AI::Sessions.active?(session_id: id)).to be(true)
+    other = PWN::AI::Sessions.create(id: '20200101_010203_abcdef13')[:id]
     expect(described_class.sweep(dry_run: false, proc_root: proc_root)[:deleted_ids]).to eq([other])
   ensure
-    PWN::Sessions.deactivate(lease: lease)
+    PWN::AI::Sessions.deactivate(lease: lease)
     stop_w&.close
     ready_r&.close
     Process.wait(pid) if pid
@@ -763,7 +764,7 @@ RSpec.describe PWN::SessionCleanup do
     pid = fork do
       ready_r.close
       stop_w.close
-      lease = PWN::Sessions.activate(session_id: id)
+      lease = PWN::AI::Sessions.activate(session_id: id)
       ready_w.puts(lease.fileno)
       stop_r.gets
       exit! 19
@@ -772,16 +773,16 @@ RSpec.describe PWN::SessionCleanup do
     stop_r.close
     expect(ready_r.wait_readable(5)).not_to be_nil
     expect(ready_r.gets).not_to be_nil
-    expect(PWN::Sessions.active?(session_id: id)).to be(true)
+    expect(PWN::AI::Sessions.active?(session_id: id)).to be(true)
     stop_w.puts('crash without ensure')
     expect(Process.wait2(pid).last.exitstatus).to eq(19)
     pid = nil
-    File.write(File.join(PWN::Sessions.sessions_dir, ".#{id}.cleanup.lock"), JSON.generate(pid: Process.pid, start: 'wrong-start'))
-    expect(PWN::Sessions.active?(session_id: id)).to be(false)
-    lease = PWN::Sessions.activate(session_id: id)
-    expect(PWN::Sessions.active?(session_id: id)).to be(true)
+    File.write(File.join(PWN::AI::Sessions.sessions_dir, ".#{id}.cleanup.lock"), JSON.generate(pid: Process.pid, start: 'wrong-start'))
+    expect(PWN::AI::Sessions.active?(session_id: id)).to be(false)
+    lease = PWN::AI::Sessions.activate(session_id: id)
+    expect(PWN::AI::Sessions.active?(session_id: id)).to be(true)
   ensure
-    PWN::Sessions.deactivate(lease: lease)
+    PWN::AI::Sessions.deactivate(lease: lease)
     stop_w&.close
     ready_r&.close
     Process.wait(pid) if pid
@@ -790,9 +791,9 @@ RSpec.describe PWN::SessionCleanup do
   it 'rejects activation during deletion and does not recreate a deleted session' do
     allow(described_class).to receive(:legacy_owners).and_return([])
     allow(described_class).to receive(:backup).and_wrap_original do |original, *args|
-      expect { PWN::Sessions.activate(session_id: id) }.to raise_error(IOError, /being removed/)
+      expect { PWN::AI::Sessions.activate(session_id: id) }.to raise_error(IOError, /being removed/)
       child = fork do
-        PWN::Sessions.activate(session_id: id)
+        PWN::AI::Sessions.activate(session_id: id)
         exit! 1
       rescue IOError
         exit! 23
@@ -801,70 +802,70 @@ RSpec.describe PWN::SessionCleanup do
       original.call(*args)
     end
     expect(described_class.sweep(dry_run: false)[:deleted_ids]).to eq([id])
-    expect { PWN::Sessions.activate(session_id: id) }.to raise_error(IOError, /not found/)
-    expect { PWN::Sessions.append(session_id: id, content: 'late writer') }.to raise_error(/not found/)
+    expect { PWN::AI::Sessions.activate(session_id: id) }.to raise_error(IOError, /not found/)
+    expect { PWN::AI::Sessions.append(session_id: id, content: 'late writer') }.to raise_error(/not found/)
     expect(File).not_to exist(path)
   end
 
   it 'protects nested independent owners even from force deletion' do
-    first = PWN::Sessions.activate(session_id: id)
-    second = PWN::Sessions.activate(session_id: id)
-    PWN::Sessions.deactivate(lease: first)
-    expect(PWN::Sessions.active?(session_id: id)).to be(true)
-    expect { PWN::Sessions.delete(session_id: id, force: true) }.to raise_error(/active/)
-    PWN::Sessions.deactivate(lease: second)
-    expect(PWN::Sessions.active?(session_id: id)).to be(false)
+    first = PWN::AI::Sessions.activate(session_id: id)
+    second = PWN::AI::Sessions.activate(session_id: id)
+    PWN::AI::Sessions.deactivate(lease: first)
+    expect(PWN::AI::Sessions.active?(session_id: id)).to be(true)
+    expect { PWN::AI::Sessions.delete(session_id: id, force: true) }.to raise_error(/active/)
+    PWN::AI::Sessions.deactivate(lease: second)
+    expect(PWN::AI::Sessions.active?(session_id: id)).to be(false)
   ensure
-    PWN::Sessions.deactivate(lease: first)
-    PWN::Sessions.deactivate(lease: second)
+    PWN::AI::Sessions.deactivate(lease: first)
+    PWN::AI::Sessions.deactivate(lease: second)
   end
 
   it 'holds an independent lease through nested Loop workers and exception unwinding' do
     worker = PWN::AI::Agent::Loop
-    other = PWN::Sessions.create(id: '20200101_010203_abcdef13')[:id]
+    other = PWN::AI::Sessions.create(id: '20200101_010203_abcdef13')[:id]
     allow(worker).to receive(:run_turn) do |options|
-      expect(PWN::Sessions.active?(session_id: id)).to be(true)
+      expect(PWN::AI::Sessions.active?(session_id: id)).to be(true)
       if options[:nested]
-        expect(PWN::Sessions.active?(session_id: other)).to be(true)
+        expect(PWN::AI::Sessions.active?(session_id: other)).to be(true)
         raise IOError, 'worker fixture failure'
       end
       worker.run(session_id: other, request: 'child', nested: true)
     end
     expect { worker.run(session_id: id, request: 'parent') }.to raise_error(IOError, 'worker fixture failure')
-    expect(PWN::Sessions.active?(session_id: id)).to be(false)
-    expect(PWN::Sessions.active?(session_id: other)).to be(false)
+    expect(PWN::AI::Sessions.active?(session_id: id)).to be(false)
+    expect(PWN::AI::Sessions.active?(session_id: other)).to be(false)
   end
 
   it 'keeps self-play sessions leased through grading and releases after the trial' do
     seen = nil
     allow(PWN::AI::Agent::Loop).to receive(:run) do |options|
       seen = options[:session_id]
-      expect(PWN::Sessions.active?(session_id: seen)).to be(true)
+      expect(PWN::AI::Sessions.active?(session_id: seen)).to be(true)
       'fixture response'
     end
-    allow(PWN::AI::Agent::Reward).to receive(:judge) do
-      expect(PWN::Sessions.active?(session_id: seen)).to be(true)
+    allow(PWN::AI::Agent::Learning::Reward).to receive(:judge) do
+      expect(PWN::AI::Sessions.active?(session_id: seen)).to be(true)
       { score: 0.5 }
     end
-    PWN::AI::Agent::Curriculum.send(:self_play, prompt: 'fixture', tag: 'test')
+    PWN::AI::Agent::Learning::Curriculum.send(:self_play, prompt: 'fixture', tag: 'test')
     expect(seen).not_to be_nil
-    expect(PWN::Sessions.active?(session_id: seen)).to be(false)
+    expect(PWN::AI::Sessions.active?(session_id: seen)).to be(false)
   end
 end
 
-RSpec.describe PWN::SessionCleanup do
+RSpec.describe PWN::AI::Sessions::Cleanup do
   include_context 'pwn tmp sandbox'
 
   let(:id) { '20200101_010203_abcdef12' }
   let(:title) { "pwn-ai session #{id}" }
-  let(:path) { File.join(PWN::Sessions.sessions_dir, "#{id}.jsonl") }
+  let(:path) { File.join(PWN::AI::Sessions.sessions_dir, "#{id}.jsonl") }
   let(:meta_path) { path.sub('.jsonl', '.meta.json') }
 
   before do
     allow(Dir).to receive(:home).and_return(File.join(@tmp, 'home'))
     FileUtils.mkdir_p(File.join(Dir.home, '.pwn'))
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
-    PWN::Sessions.create(id: id)
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
+    PWN::AI::Sessions.create(id: id)
   end
 
   def metadata(value)
@@ -873,23 +874,23 @@ RSpec.describe PWN::SessionCleanup do
 
   it 'hides unretained sessions without attributing global store errors to them' do
     File.write(File.join(Dir.home, '.pwn', 'memory.json'), '{')
-    expect(PWN::Sessions.list).to eq([])
-    row = PWN::Sessions.list(include_hidden: true).find { |session| session[:id] == id }
+    expect(PWN::AI::Sessions.list).to eq([])
+    row = PWN::AI::Sessions.list(include_hidden: true).find { |session| session[:id] == id }
     expect(row[:dependency_errors]).to eq([])
     expect(row).not_to have_key(:unresolved_dependency_stores)
-    expect(PWN::Sessions.catalog[:unresolved_dependency_stores]).to eq([File.join(Dir.home, '.pwn', 'memory.json')])
+    expect(PWN::AI::Sessions.catalog[:unresolved_dependency_stores]).to eq([File.join(Dir.home, '.pwn', 'memory.json')])
   end
 
   it 'attributes broken learning evidence to its owner and preserves mixed valid rows' do
-    other = PWN::Sessions.create(id: '20200101_010203_abcdef13')[:id]
+    other = PWN::AI::Sessions.create(id: '20200101_010203_abcdef13')[:id]
     store = File.join(Dir.home, '.pwn', 'learning.jsonl')
     good = "#{JSON.generate(session_id: other, score: 1)}\n"
     File.write(store, "#{JSON.generate(session_id: id, evidence_ref: {})}\n#{good}")
-    index = PWN::Sessions.dependency_index
+    index = PWN::AI::Sessions.dependency_index
     expect(index[:errors]).to eq([])
     expect(index[:session_errors]).to eq(id => [store])
     expect(index[:dependencies]).to eq(other => [store])
-    expect(PWN::Sessions.list.map { |row| row[:id] }).to eq([other])
+    expect(PWN::AI::Sessions.list.map { |row| row[:id] }).to eq([other])
     allow(described_class).to receive(:legacy_owners).and_return([])
     result = described_class.sweep(dry_run: false)
     expect(result[:deleted_ids]).to eq([id])
@@ -900,9 +901,9 @@ RSpec.describe PWN::SessionCleanup do
   end
 
   it 'uses a shared dependency snapshot for a dry-run inventory' do
-    4.times { |index| PWN::Sessions.create(id: "20200101_010203_abcdef2#{index}") }
+    4.times { |index| PWN::AI::Sessions.create(id: "20200101_010203_abcdef2#{index}") }
     allow(described_class).to receive(:legacy_owners).and_return([])
-    expect(PWN::Sessions).to receive(:dependency_index).at_most(3).times.and_call_original
+    expect(PWN::AI::Sessions).to receive(:dependency_index).at_most(3).times.and_call_original
     expect(described_class.sweep[:candidate_ids].length).to eq(5)
   end
 
@@ -910,27 +911,27 @@ RSpec.describe PWN::SessionCleanup do
     store = File.join(Dir.home, '.pwn', 'learning.jsonl')
     bytes = JSON.generate(session_id: id, evidence_ref: {})
     File.write(store, bytes)
-    lease = PWN::Sessions.activate(session_id: id)
+    lease = PWN::AI::Sessions.activate(session_id: id)
     allow(described_class).to receive(:legacy_owners).and_return([])
-    expect(PWN::Sessions.list).to eq([])
+    expect(PWN::AI::Sessions.list).to eq([])
     result = described_class.sweep(dry_run: false)
     expect(result[:deleted_ids]).to eq([])
     expect(result[:skipped][:active]).to eq(1)
     expect(File.binread(store)).to eq(bytes)
     expect(File).to exist(path)
   ensure
-    PWN::Sessions.deactivate(lease: lease)
+    PWN::AI::Sessions.deactivate(lease: lease)
   end
 
   it 'preserves valid map entries while reporting attributable and unresolved remediation separately' do
-    other = PWN::Sessions.create(id: '20200101_010203_abcdef13')[:id]
+    other = PWN::AI::Sessions.create(id: '20200101_010203_abcdef13')[:id]
     store = File.join(Dir.home, '.pwn', 'mistakes.json')
     bytes = JSON.generate(bad: { sessions: [id], verified_sessions: {} }, good: { sessions: [other] })
     File.write(store, bytes)
-    index = PWN::Sessions.dependency_index
+    index = PWN::AI::Sessions.dependency_index
     expect(index[:session_errors]).to eq(id => [store])
     expect(index[:dependencies]).to eq(other => [store])
-    expect(PWN::Sessions.list.map { |row| row[:id] }).to eq([other])
+    expect(PWN::AI::Sessions.list.map { |row| row[:id] }).to eq([other])
     allow(described_class).to receive(:legacy_owners).and_return([])
     result = described_class.sweep(dry_run: false)
     expect(result[:deleted_ids]).to eq([id])
@@ -942,8 +943,8 @@ RSpec.describe PWN::SessionCleanup do
     metadata(title: 'Valid summary title', title_source: 'summary', summary: 'Conversation summary', summary_turns: 2)
     store = File.join(Dir.home, '.pwn', 'memory.json')
     File.write(store, '{')
-    expect(PWN::Sessions.list.map { |row| row[:id] }).to eq([id])
-    expect(PWN::Sessions.list.first[:dependency_errors]).to eq([])
+    expect(PWN::AI::Sessions.list.map { |row| row[:id] }).to eq([id])
+    expect(PWN::AI::Sessions.list.first[:dependency_errors]).to eq([])
     allow(described_class).to receive(:legacy_owners).and_return([])
     result = described_class.sweep(dry_run: false)
     expect(result[:unresolved_store_remediation]).to eq([store])
@@ -971,9 +972,9 @@ RSpec.describe PWN::SessionCleanup do
     FileUtils.mkdir_p(File.dirname(dependency))
     File.write(dependency, JSON.generate(session_id: id))
     expect(described_class.sweep(dry_run: false)[:deleted_ids]).to eq([])
-    row = PWN::Sessions.list.find { |session| session[:id] == id }
+    row = PWN::AI::Sessions.list.find { |session| session[:id] == id }
     expect(row[:dependencies]).to eq([dependency])
-    expect(PWN::Sessions.resolve(identifier: id)).to eq(id)
+    expect(PWN::AI::Sessions.resolve(identifier: id)).to eq(id)
   end
 
   it 'pins engagement memory and embeddings by their real session-scoped paths' do
@@ -982,11 +983,11 @@ RSpec.describe PWN::SessionCleanup do
     [memory, database].each { |file| FileUtils.mkdir_p(File.dirname(file)) }
     File.write(memory, '{}')
     File.write(database, 'opaque database bytes')
-    expect(PWN::Sessions.list.find { |session| session[:id] == id }[:dependencies]).to match_array([memory, database])
+    expect(PWN::AI::Sessions.list.find { |session| session[:id] == id }[:dependencies]).to match_array([memory, database])
   end
 
   it 'lists an explicit empty dependency array for unreferenced sessions' do
-    expect(PWN::Sessions.list(include_hidden: true).find { |session| session[:id] == id }[:dependencies]).to eq([])
+    expect(PWN::AI::Sessions.list(include_hidden: true).find { |session| session[:id] == id }[:dependencies]).to eq([])
   end
 
   it 'fails closed without reading through a symlinked artifact parent' do
@@ -997,7 +998,7 @@ RSpec.describe PWN::SessionCleanup do
     root = File.join(Dir.home, '.pwn', 'artifacts')
     FileUtils.mkdir_p(root)
     File.symlink(target, File.join(root, id))
-    expect(PWN::Sessions.dependency_index[:errors]).not_to be_empty
+    expect(PWN::AI::Sessions.dependency_index[:errors]).not_to be_empty
     expect(described_class.sweep(dry_run: false)[:deleted_ids]).to eq([])
   end
 
@@ -1011,16 +1012,16 @@ RSpec.describe PWN::SessionCleanup do
 
   it 'never treats a placeholder as a generated title despite summary markers' do
     metadata(title_source: 'summary', summary: 'A valid conversation summary', summary_turns: 2)
-    expect(PWN::Sessions.title_status(session_id: id)).to include(classification: :unnamed, is_summarized: false, title_reason: 'placeholder_not_summary')
-    expect(PWN::Sessions.list(include_hidden: true).find { |row| row[:id] == id }[:is_summarized]).to be(false)
+    expect(PWN::AI::Sessions.title_status(session_id: id)).to include(classification: :unnamed, is_summarized: false, title_reason: 'placeholder_not_summary')
+    expect(PWN::AI::Sessions.list(include_hidden: true).find { |row| row[:id] == id }[:is_summarized]).to be(false)
   end
 
   it 'accepts an exact current placeholder with provisional non-summary metadata' do
     metadata(title_source: 'provisional')
-    expect(described_class.classify(path, id)).to eq(:unnamed)
+    expect(described_class.classify(path: path, id: id)).to eq(:unnamed)
     ['pwn-ai', 'pwn-ai 2020-01-01 01:02'].each do |name|
       metadata(title: name, title_source: 'provisional')
-      expect(described_class.classify(path, id)).to eq(:unnamed)
+      expect(described_class.classify(path: path, id: id)).to eq(:unnamed)
     end
   end
 
@@ -1028,14 +1029,14 @@ RSpec.describe PWN::SessionCleanup do
     File.unlink(meta_path)
     ['', 'pwn-ai', title, 'pwn-ai 2020-01-01 01:02'].each do |name|
       File.write(path, "#{JSON.generate(role: 'system', content: "Session started: #{name}")}\n")
-      expect(described_class.classify(path, id)).to eq(:unnamed)
+      expect(described_class.classify(path: path, id: id)).to eq(:unnamed)
     end
   end
 
   it 'does not infer LLM provenance from arbitrary display titles' do
     ["#{title} notes", "notes #{title}", 'pwn-ai session 20200101_010203_abcdef13', 'pwn-ai work'].each do |name|
       metadata(title: name)
-      expect(described_class.classify(path, id)).to eq(:unnamed)
+      expect(described_class.classify(path: path, id: id)).to eq(:unnamed)
     end
   end
 
@@ -1045,7 +1046,7 @@ RSpec.describe PWN::SessionCleanup do
       { title_history: [{ title: title, title_source: 'summary' }] }
     ].each do |value|
       metadata(value)
-      expect(described_class.classify(path, id)).to eq(:unknown)
+      expect(described_class.classify(path: path, id: id)).to eq(:unknown)
     end
   end
 
@@ -1058,59 +1059,59 @@ RSpec.describe PWN::SessionCleanup do
       { title_aliases: ['Human name'] }, { title_history: ['Prior topic'] }
     ].each do |value|
       metadata(value)
-      row = PWN::Sessions.list(include_hidden: true).find { |session| session[:id] == id }
+      row = PWN::AI::Sessions.list(include_hidden: true).find { |session| session[:id] == id }
       expect(row).to include(is_summarized: false, classification: :unnamed)
-      expect(described_class.classify(path, id)).to eq(row[:classification])
+      expect(described_class.classify(path: path, id: id)).to eq(row[:classification])
     end
     metadata(title_aliases: ['Human name'])
-    expect(PWN::Sessions.resolve(identifier: 'Human name')).to eq(id)
+    expect(PWN::AI::Sessions.resolve(identifier: 'Human name')).to eq(id)
   end
 
   it 'recognizes provenance written by the real title worker without altering history' do
-    PWN::Sessions.append(session_id: id, role: 'user', content: 'Repair the console')
+    PWN::AI::Sessions.append(session_id: id, role: 'user', content: 'Repair the console')
     history = File.binread(path)
     summary = 'Overall goals and outcomes. ' * 100
     allow(PWN::AI::Router).to receive(:summarize).with(hash_including(llm: true, session: true)).and_return(JSON.generate(title: 'One two three four five six seven eight', summary: summary))
-    PWN::Sessions.refresh_title(session_id: id)
-    expect(described_class.classify(path, id)).to eq(:named)
-    expect(PWN::Sessions.list.first).to include(title: 'One two three four five six seven', title_source: 'summary', is_summarized: true)
-    expect(PWN::Sessions.metadata(session_id: id)[:summary]).to eq(summary)
+    PWN::AI::Sessions.refresh_title(session_id: id)
+    expect(described_class.classify(path: path, id: id)).to eq(:named)
+    expect(PWN::AI::Sessions.list.first).to include(title: 'One two three four five six seven', title_source: 'summary', is_summarized: true)
+    expect(PWN::AI::Sessions.metadata(session_id: id)[:summary]).to eq(summary)
     expect(File.binread(path)).to eq(history)
   end
 
   it 'names only a title carrying complete persisted LLM summary evidence' do
     metadata(title: 'One two three four five six seven', title_source: 'summary', summary: 'Overall conversation', summary_turns: 2)
-    expect(described_class.classify(path, id)).to eq(:named)
-    expect(PWN::Sessions.list.first).to include(title_source: 'summary', is_summarized: true, title_reason: 'llm_summary')
+    expect(described_class.classify(path: path, id: id)).to eq(:named)
+    expect(PWN::AI::Sessions.list.first).to include(title_source: 'summary', is_summarized: true, title_reason: 'llm_summary')
     [nil, '', "\u2003", false].each do |summary|
       metadata(title_source: 'summary', summary: summary, summary_turns: 2)
-      expect(described_class.classify(path, id)).to eq(:unknown)
+      expect(described_class.classify(path: path, id: id)).to eq(:unknown)
     end
     [nil, 0, -1, '2', false].each do |cursor|
       metadata(title_source: 'summary', summary: 'Overall conversation', summary_turns: cursor)
-      expect(described_class.classify(path, id)).to eq(:unknown)
+      expect(described_class.classify(path: path, id: id)).to eq(:unknown)
     end
   end
 
   it 'retains malformed and ambiguous sidecars' do
     [[], { title: '' }, { id: 'other' }, { summary_turns: '0' }, { summary_turns: false }, { summary: false }, { future_field: true }, { title_aliases: nil }].each do |value|
       value.is_a?(Hash) ? metadata(value) : File.write(meta_path, JSON.generate(value))
-      expect(described_class.classify(path, id)).to eq(:unknown)
+      expect(described_class.classify(path: path, id: id)).to eq(:unknown)
     end
     File.write(meta_path, '{')
-    expect(described_class.classify(path, id)).to eq(:unknown)
+    expect(described_class.classify(path: path, id: id)).to eq(:unknown)
   end
 
   it 'retains malformed transcripts but never infers summary from embedded prior names' do
     File.write(path, "{\n")
-    expect(described_class.classify(path, id)).to eq(:unknown)
+    expect(described_class.classify(path: path, id: id)).to eq(:unknown)
     File.write(path, "#{JSON.generate(role: 'system', content: 'Session started: Named previously')}\n")
-    expect(described_class.classify(path, id)).to eq(:unnamed)
+    expect(described_class.classify(path: path, id: id)).to eq(:unnamed)
   end
 
   it 'classifies known swarm producer metadata without inventing summary provenance' do
     metadata(source: 'pwn-ai-swarm', title: 'swarm:fixture persona:critic')
-    expect(PWN::Sessions.title_status(session_id: id)).to include(classification: :unnamed, title_reason: 'missing_summary_provenance')
+    expect(PWN::AI::Sessions.title_status(session_id: id)).to include(classification: :unnamed, title_reason: 'missing_summary_provenance')
     allow(described_class).to receive(:legacy_owners).and_return([])
     expect(described_class.sweep(dry_run: false)[:deleted_ids]).to eq([id])
   end
@@ -1119,24 +1120,24 @@ RSpec.describe PWN::SessionCleanup do
     original = File.read(path)
     [-1, 0, 1].each do |reward|
       File.write(path, original + "#{JSON.generate(role: 'tool', content: '', step_reward: reward)}\n")
-      expect(described_class.classify(path, id)).to eq(:unnamed)
+      expect(described_class.classify(path: path, id: id)).to eq(:unnamed)
     end
     ['1', { title: 'Named history' }, nil].each do |reward|
       File.write(path, original + "#{JSON.generate(role: 'tool', content: '', step_reward: reward)}\n")
-      expect(described_class.classify(path, id)).to eq(:unknown)
+      expect(described_class.classify(path: path, id: id)).to eq(:unknown)
     end
   end
 
   it 'retains transcript summary markers even with an automatic current title' do
     File.open(path, 'a') { |file| file.puts(JSON.generate(role: 'system', content: '', summary: 'previous summary')) }
-    expect(described_class.classify(path, id)).to eq(:unknown)
+    expect(described_class.classify(path: path, id: id)).to eq(:unknown)
   end
 
   it 'retains symlinks and noncanonical ids' do
     File.unlink(meta_path)
     File.symlink(path, meta_path)
-    expect(described_class.classify(path, id)).to eq(:unknown)
-    expect(described_class.classify(path, '../unsafe')).to eq(:unknown)
+    expect(described_class.classify(path: path, id: id)).to eq(:unknown)
+    expect(described_class.classify(path: path, id: '../unsafe')).to eq(:unknown)
   end
 
   it 'dry-runs and applies only to temporary old unpinned fixtures through Sessions.delete' do
@@ -1147,7 +1148,7 @@ RSpec.describe PWN::SessionCleanup do
     expect(dry[:candidate_ids]).to include(id)
     expect(dry[:deleted_ids]).to eq([])
     expect(File).to exist(path)
-    expect(PWN::Sessions).to receive(:delete).with(session_id: id, current_session_id: nil, force: true, cleanup_lock: an_instance_of(File), deletion_progress: an_instance_of(Proc)).and_call_original
+    expect(PWN::AI::Sessions).to receive(:delete).with(session_id: id, current_session_id: nil, force: true, cleanup_lock: an_instance_of(File), deletion_progress: an_instance_of(Proc)).and_call_original
     expect(described_class.sweep(dry_run: false)[:deleted_ids]).to eq([id])
     expect(File).not_to exist(path)
     expect(File).not_to exist(meta_path)
@@ -1166,22 +1167,22 @@ RSpec.describe PWN::SessionCleanup do
     expect(File.binread(archived)).to eq(original)
     expect(File.stat(archived).mode & 0o777).to eq(0o600)
     expect(File.stat(result[:archive_dir]).mode & 0o777).to eq(0o700)
-    expect(PWN::Sessions.list.map { |row| row[:id] }).not_to include(id)
+    expect(PWN::AI::Sessions.list.map { |row| row[:id] }).not_to include(id)
   end
 end
 
-RSpec.describe PWN::SessionCleanup do
+RSpec.describe PWN::AI::Sessions::Cleanup do
   include_context 'pwn tmp sandbox'
 
   let(:id) { '20200101_010203_abcdef12' }
-  let(:path) { File.join(PWN::Sessions.sessions_dir, "#{id}.jsonl") }
+  let(:path) { File.join(PWN::AI::Sessions.sessions_dir, "#{id}.jsonl") }
   let(:meta_path) { path.sub('.jsonl', '.meta.json') }
 
   before do
     allow(Dir).to receive(:home).and_return(File.join(@tmp, 'home'))
     FileUtils.mkdir_p(File.join(Dir.home, '.pwn'))
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
-    PWN::Sessions.create(id: id)
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
+    PWN::AI::Sessions.create(id: id)
   end
 
   it 'retains current/referenced sessions and defers active processes' do
@@ -1206,13 +1207,13 @@ RSpec.describe PWN::SessionCleanup do
     cmdline = File.join(process_dir, 'cmdline')
     File.symlink('/bin/bash', exe)
     File.binwrite(cmdline, ['/bin/bash', '-c', 'cd /opt/pwn && ruby helper.rb'].join("\0"))
-    expect(described_class.legacy_owners(proc_root)).to eq([])
+    expect(described_class.legacy_owners(proc_root: proc_root)).to eq([])
     File.unlink(exe)
     File.symlink('/usr/bin/ruby', exe)
     File.binwrite(cmdline, ['ruby', '-I', '/opt/pwn', 'helper.rb'].join("\0"))
-    expect(described_class.legacy_owners(proc_root)).to eq([])
+    expect(described_class.legacy_owners(proc_root: proc_root)).to eq([])
     File.binwrite(cmdline, ['ruby', '-e', 'puts "pwn"'].join("\0"))
-    expect(described_class.legacy_owners(proc_root)).to eq([])
+    expect(described_class.legacy_owners(proc_root: proc_root)).to eq([])
     [
       ['ruby', '/usr/local/bin/pwn'],
       ['ruby', '-I', '/opt/pwn/lib', '/usr/local/bin/pwn-ai'],
@@ -1220,7 +1221,7 @@ RSpec.describe PWN::SessionCleanup do
       ['/usr/local/bin/pwn-ai']
     ].each do |argv|
       File.binwrite(cmdline, argv.join("\0"))
-      expect(described_class.legacy_owners(proc_root)).not_to be_empty
+      expect(described_class.legacy_owners(proc_root: proc_root)).not_to be_empty
     end
   end
 
@@ -1230,13 +1231,13 @@ RSpec.describe PWN::SessionCleanup do
     FileUtils.mkdir_p(process_dir)
     File.binwrite(File.join(process_dir, 'cmdline'), "chromium\0--type=renderer\0")
     allow(File).to receive(:readlink).with(File.join(process_dir, 'exe')).and_raise(Errno::EACCES)
-    expect(described_class.legacy_owners(proc_root)).to eq([])
+    expect(described_class.legacy_owners(proc_root: proc_root)).to eq([])
   end
 
   it 'fails closed on unknown pin stores and unavailable process inventories' do
     File.write(File.join(Dir.home, '.pwn', 'memory.json'), '{')
     expect(described_class.sweep(dry_run: false)[:skipped][:unknown_pins]).to eq(1)
-    expect(described_class.legacy_owners(File.join(@tmp, 'absent'))).not_to be_empty
+    expect(described_class.legacy_owners(proc_root: File.join(@tmp, 'absent'))).not_to be_empty
     expect(File).to exist(path)
   end
 
@@ -1319,11 +1320,11 @@ RSpec.describe PWN::SessionCleanup do
   it 'deletes an unreferenced unnamed fixture despite listing mentions, keeping actual evidence visible' do
     allow(described_class).to receive(:legacy_owners).and_return([])
     kept = '20200101_010203_abcdef13'
-    PWN::Sessions.create(id: kept)
-    observer = PWN::Sessions.create(id: '20200101_010203_abcdef14', title: 'Named observer')
+    PWN::AI::Sessions.create(id: kept)
+    observer = PWN::AI::Sessions.create(id: '20200101_010203_abcdef14', title: 'Named observer')
     File.write(observer[:path].sub('.jsonl', '.meta.json'), JSON.generate(title: 'Named observer', title_source: 'summary', summary: 'Observed conversation', summary_turns: 2))
     File.open(observer[:path], 'a') do |file|
-      25.times { file.puts(JSON.generate(role: 'tool', content: JSON.generate(PWN::Sessions.list))) }
+      25.times { file.puts(JSON.generate(role: 'tool', content: JSON.generate(PWN::AI::Sessions.list))) }
     end
     dependency = File.join(Dir.home, '.pwn', 'learning.jsonl')
     File.write(dependency, JSON.generate(session_id: kept, details: "A prose mention of #{id}"))
@@ -1331,7 +1332,7 @@ RSpec.describe PWN::SessionCleanup do
     expect(dry[:candidate_ids]).to eq([id])
     expect(dry[:deleted_ids]).to eq([])
     expect(described_class.sweep(dry_run: false)[:deleted_ids]).to eq([id])
-    rows = PWN::Sessions.list
+    rows = PWN::AI::Sessions.list
     expect(rows.map { |row| row[:id] }).to contain_exactly(kept, '20200101_010203_abcdef14')
     expect(rows.find { |row| row[:id] == kept }[:dependencies]).to eq([dependency])
     expect(Dir.glob(File.join(Dir.home, '.pwn', 'session_cleanup_archive', '**', "#{kept}.jsonl"))).to eq([])

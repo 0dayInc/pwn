@@ -25,9 +25,9 @@ describe PWN::AI::Agent::TurnFinalizer do
       expect(described_class.should_defer?).to be false
 
       described_class.enter_user_path!
-      PWN::Env[:ai] ||= {}
-      PWN::Env[:ai][:agent] ||= {}
-      PWN::Env[:ai][:agent][:defer_introspect] = true
+      PWN::Config::Env[:ai] ||= {}
+      PWN::Config::Env[:ai][:agent] ||= {}
+      PWN::Config::Env[:ai][:agent][:defer_introspect] = true
       expect(described_class.user_path?).to be true
       expect(described_class.should_defer?).to be true
 
@@ -38,17 +38,17 @@ describe PWN::AI::Agent::TurnFinalizer do
 
     it 'does not defer when defer_introspect is false' do
       described_class.enter_user_path!
-      PWN::Env[:ai] ||= {}
-      PWN::Env[:ai][:agent] ||= {}
-      PWN::Env[:ai][:agent][:defer_introspect] = false
+      PWN::Config::Env[:ai] ||= {}
+      PWN::Config::Env[:ai][:agent] ||= {}
+      PWN::Config::Env[:ai][:agent][:defer_introspect] = false
       expect(described_class.should_defer?).to be false
     end
   end
 
   describe '.defer' do
-    it 'returns immediately and runs Learning.auto_introspect off-thread' do
+    it 'returns immediately and runs Learning::Learning.auto_introspect off-thread' do
       seen = Queue.new
-      allow(PWN::AI::Agent::Learning).to receive(:auto_introspect) do |opts|
+      allow(PWN::AI::Agent::Learning::Learning).to receive(:auto_introspect) do |opts|
         packed = [Thread.current.object_id, opts[:session_id], opts[:inline]]
         seen << packed
         { deferred_ran: true }
@@ -79,7 +79,7 @@ describe PWN::AI::Agent::TurnFinalizer do
         opts[:episode]
       end
       allow(PWN::AI::Agent::Policy).to receive(:current_episode).and_return(nil)
-      allow(PWN::AI::Agent::Learning).to receive(:auto_introspect).and_return({})
+      allow(PWN::AI::Agent::Learning::Learning).to receive(:auto_introspect).and_return({})
 
       described_class.defer(session_id: 'tf_pol', request: 'x', final: 'y')
       described_class.join_all!(timeout: 5)
@@ -89,16 +89,16 @@ describe PWN::AI::Agent::TurnFinalizer do
     end
   end
 
-  describe 'Learning.auto_introspect gate' do
+  describe 'Learning::Learning.auto_introspect gate' do
     it 'defers when Loop is on the user path' do
       described_class.enter_user_path!
-      PWN::Env[:ai] ||= {}
-      PWN::Env[:ai][:agent] ||= {}
-      PWN::Env[:ai][:agent][:defer_introspect] = true
-      PWN::Env[:ai][:agent][:auto_introspect] = true
+      PWN::Config::Env[:ai] ||= {}
+      PWN::Config::Env[:ai][:agent] ||= {}
+      PWN::Config::Env[:ai][:agent][:defer_introspect] = true
+      PWN::Config::Env[:ai][:agent][:auto_introspect] = true
       allow(described_class).to receive(:defer).and_return({ deferred: true })
 
-      out = PWN::AI::Agent::Learning.auto_introspect(
+      out = PWN::AI::Agent::Learning::Learning.auto_introspect(
         session_id: 'tf_gate',
         request: 'hi',
         final: 'ack'
@@ -217,7 +217,7 @@ describe PWN::AI::Agent::TurnFinalizer do
         File.write(other, 'else')
         pages = reader.for_request(request: 'Read ./input.txt.', cwd: dir)
         observe = lambda do |**args|
-          page = PWN::Plugins::ArtifactRegistry.read_page(**args)
+          page = PWN::Runtime::ArtifactRegistry.read_page(**args)
           pages.observe('artifact_read', JSON.generate(success: true, effect: 'read', result: page))
         end
         observe.call(path: other)

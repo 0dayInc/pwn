@@ -9,7 +9,7 @@ RSpec.describe PWN::AI::Context, 'byte range regressions' do
     it "persists precisely the bytes selected by #{range.inspect}" do
       Dir.mktmpdir('context-range-audit-') do |dir|
         allow(Dir).to receive(:home).and_return(dir)
-        stub_const('PWN::Plugins::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
+        stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
         path = File.join(dir, 'source.txt')
         File.binwrite(path, 'abcdef')
         result = described_class.attach_file(path: path, range: range, session_id: 'fixture-range')

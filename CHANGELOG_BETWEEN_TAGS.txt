@@ -39,7 +39,7 @@ c8a53623 Merge pull request #1076 from ninp0/master
 b0a4a09f Merge pull request #1075 from ninp0/master
 d00ff67b pwn-mesh - visual enhancements in SENDER / RECEIVER TUI panes
 12c02347 Merge pull request #1074 from ninp0/master
-d9df8424 PWN::ModuleSkills.refresh #bugfix interrupting latest pull from repo - for hosts already blocked, `cd /opt/pwn && git stash push -m "pwn: preserve legacy generated skills before upgrade" -- etc/default_skills/pwn && ./upgrade_pwn.sh`
+d9df8424 PWN::AI::ModuleSkills.refresh #bugfix interrupting latest pull from repo - for hosts already blocked, `cd /opt/pwn && git stash push -m "pwn: preserve legacy generated skills before upgrade" -- etc/default_skills/pwn && ./upgrade_pwn.sh`
 d5b98699 Merge pull request #1073 from ninp0/master
 7a92b6c2 pwn-meah enhanced TUI8
 d32b9294 Merge pull request #1072 from ninp0/master
@@ -117,7 +117,7 @@ fc9e13d4 pwn-mesh in pwn REPL -dynamic sized conv windows
 fa019918 Merge pull request #1041 from ninp0/master
 073f135a pwn-mesh in pwn REPL - chunk long messages
 786be04b Merge pull request #1040 from ninp0/master
-8c013427 PWN::Plugins::REPL overhaul
+8c013427 PWN::Runtime::REPL overhaul
 4fd42a02 Merge pull request #1039 from ninp0/master
 ef707e20 Gemfile - bump gem versions
 4c8a5567 Merge pull request #1038 from ninp0/master
@@ -128,9 +128,9 @@ c6481bac rSpec #bugfixes
 9f612ed5 Merge pull request #1036 from ninp0/master
 7ba5358e rSpec #bugfixes
 d7c8a99c Merge pull request #1035 from ninp0/master
-b7b3042e Spec to ensure pwn stays Ruby, bugfix when executing identical payloads, cleanup temp research files, rake fixes, and PWN::SDR::Decoder module updates
-6aa2d7fa Spec to ensure pwn stays Ruby, bugfix when executing identical payloads, cleanup temp research files, and PWN::SDR::Decoder module updates
-3bd68315 Spec to ensure pwn stays Ruby, bugfix when executing identical payloads, and PWN::SDR::Decoder module updates
+b7b3042e Spec to ensure pwn stays Ruby, bugfix when executing identical payloads, cleanup temp research files, rake fixes, and PWN::Hardware::SDR::Decoder module updates
+6aa2d7fa Spec to ensure pwn stays Ruby, bugfix when executing identical payloads, cleanup temp research files, and PWN::Hardware::SDR::Decoder module updates
+3bd68315 Spec to ensure pwn stays Ruby, bugfix when executing identical payloads, and PWN::Hardware::SDR::Decoder module updates
 8824e019 Merge pull request #1034 from ninp0/master
 b11fe9dd pwn-ai - support CTRL+D for exiting (in addtion to `back`) and enable thinking for models that support it in favor of task summarizer
 2c589aec Merge pull request #1033 from ninp0/master
@@ -144,9 +144,9 @@ dcbb7a0e Merge pull request #1032 from ninp0/master
 0895b0cc Merge pull request #1029 from ninp0/master
 1d78a19f `pwn-ai` - enhancements
 e430b2c6 Merge pull request #1028 from ninp0/master
-2bb5a16f PWN::Plugins::ExploitDB module - sync ExploitDB and GTFOBins to ~/.pwn/intel/ #gtfobins_bugfix, PWN::Plugins::DetectOS.living_off_the_land #bugfix
+2bb5a16f PWN::Exploit::ExploitDB module - sync ExploitDB and GTFOBins to ~/.pwn/intel/ #gtfobins_bugfix, PWN::Runtime::DetectOS.living_off_the_land #bugfix
 97aebfff Merge pull request #1027 from ninp0/master
-4729946e PWN::Plugins::ExploitDB module - sync ExploitDB and GTFOBins to ~/.pwn/intel/
+4729946e PWN::Exploit::ExploitDB module - sync ExploitDB and GTFOBins to ~/.pwn/intel/
 f0783c72 Merge pull request #1026 from ninp0/master
 8e3dbc36 PWN::Plugins::DerectOS - better logic in living_off_the_land method #no_caps
 b591dae7 Merge pull request #1025 from ninp0/master

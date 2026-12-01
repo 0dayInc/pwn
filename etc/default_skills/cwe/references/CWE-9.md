@@ -21,7 +21,7 @@ Do not mark CWE-9 complete because a scanner listed it. Complete means every in-
 
 ## Tooling (PWN)
 
-skills_recall cwe → read references/CWE-<id>.md; pwn_eval for protocol probes; PWN::Plugins::BurpSuite or TransparentBrowser for HTTP; PWN::SAST::Factory.start when source exists; shell only for host tools
+skills_recall cwe → read references/CWE-<id>.md; pwn_eval for protocol probes; PWN::Scan::BurpSuite or TransparentBrowser for HTTP; PWN::SAST::Factory.start when source exists; shell only for host tools
 
 ## Procedure
 

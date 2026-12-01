@@ -7,7 +7,7 @@ describe PWN::Blockchain::BTC do # rubocop:disable Metrics/BlockLength
   let(:http) { instance_double(Net::HTTP) }
 
   before do
-    stub_const('PWN::Env', { plugins: { blockchain: { bitcoin: config } } })
+    stub_const('PWN::Config::Env', { blockchain: { btc: config } })
     allow(Net::HTTP).to receive(:new).and_return(http)
     allow(http).to receive(:open_timeout=)
     allow(http).to receive(:read_timeout=)
@@ -36,7 +36,7 @@ describe PWN::Blockchain::BTC do # rubocop:disable Metrics/BlockLength
 
   it 'uses verified TLS, bounded timeouts and authenticated POST' do
     config = self.config.merge(rpc_scheme: 'https')
-    stub_const('PWN::Env', { plugins: { blockchain: { bitcoin: config } } })
+    stub_const('PWN::Config::Env', { blockchain: { btc: config } })
     expect(http).to receive(:use_ssl=).with(true)
     expect(http).to receive(:verify_mode=).with(OpenSSL::SSL::VERIFY_PEER)
     expect(http).to receive(:read_timeout=).with(30)
@@ -346,10 +346,10 @@ describe PWN::Blockchain::BTC do # rubocop:disable Metrics/BlockLength
   it 'rejects absent credentials, unsafe hosts, invalid ports and timeouts without connecting' do
     expect(http).not_to receive(:request)
     [config.merge(rpc_pass: nil), config.merge(rpc_host: 'http://secret@host'), config.merge(rpc_port: '8332oops')].each do |invalid|
-      stub_const('PWN::Env', { plugins: { blockchain: { bitcoin: invalid.freeze } } })
+      stub_const('PWN::Config::Env', { blockchain: { btc: invalid.freeze } })
       expect { described_class.get_latest_block }.to raise_error(ArgumentError)
     end
-    stub_const('PWN::Env', { plugins: { blockchain: { bitcoin: config } } })
+    stub_const('PWN::Config::Env', { blockchain: { btc: config } })
     expect { described_class.chain_status(timeout: 0) }.to raise_error(ArgumentError)
     expect { described_class.chain_status(timeout: '30') }.to raise_error(ArgumentError)
   end

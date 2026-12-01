@@ -41,17 +41,17 @@ module PWN
       'pg' => {
         apt: %w[postgresql-server-dev-all], dnf: %w[postgresql-devel],
         pacman: %w[postgresql-libs], brew: %w[postgresql], port: %w[postgresql16-server],
-        plugins: %w[PWN::Plugins::DAOPostgres]
+        plugins: %w[PWN::DB::DAOPostgres]
       },
       'sqlite3' => {
         apt: %w[libsqlite3-dev], dnf: %w[sqlite-devel],
         pacman: %w[sqlite], brew: %w[sqlite], port: %w[sqlite3],
-        plugins: %w[PWN::Plugins::DAOSqlite3]
+        plugins: %w[PWN::DB::DAOSQLite3]
       },
       'pcaprub' => {
         apt: %w[libpcap-dev], dnf: %w[libpcap-devel],
         pacman: %w[libpcap], brew: %w[libpcap], port: %w[libpcap],
-        plugins: %w[PWN::Plugins::Packet extro_packet]
+        plugins: %w[PWN::Net::Packet extro_packet]
       },
       'packetfu' => {
         # Transitively requires pcaprub (native, libpcap headers) — moved to
@@ -59,38 +59,38 @@ module PWN
         # `pwn setup --profile net` installs libpcap + this + pcaprub together.
         apt: %w[libpcap-dev], dnf: %w[libpcap-devel],
         pacman: %w[libpcap], brew: %w[libpcap], port: %w[libpcap],
-        plugins: %w[PWN::Plugins::Packet extro_packet]
+        plugins: %w[PWN::Net::Packet extro_packet]
       },
       'packetgen' => {
         # Same rationale as packetfu — hard-depends on pcaprub.
         apt: %w[libpcap-dev], dnf: %w[libpcap-devel],
         pacman: %w[libpcap], brew: %w[libpcap], port: %w[libpcap],
-        plugins: %w[PWN::Plugins::Packet extro_packet]
+        plugins: %w[PWN::Net::Packet extro_packet]
       },
       'rmagick' => {
         apt: %w[imagemagick libmagickwand-dev], dnf: %w[ImageMagick-devel],
         pacman: %w[imagemagick], brew: %w[imagemagick], port: %w[imagemagick],
-        plugins: %w[PWN::Plugins::OCR PWN::Reports]
+        plugins: %w[PWN::Doc::OCR PWN::Reports]
       },
       'rtesseract' => {
         apt: %w[tesseract-ocr tesseract-ocr-all], dnf: %w[tesseract],
         pacman: %w[tesseract tesseract-data-eng], brew: %w[tesseract], port: %w[tesseract],
-        plugins: %w[PWN::Plugins::OCR extro_vision]
+        plugins: %w[PWN::Doc::OCR extro_vision]
       },
       'ruby-audio' => {
         apt: %w[libsndfile1-dev], dnf: %w[libsndfile-devel],
         pacman: %w[libsndfile], brew: %w[libsndfile], port: %w[libsndfile],
-        plugins: %w[PWN::Plugins::Voice PWN::SDR extro_voice]
+        plugins: %w[PWN::Comms::Voice PWN::Hardware::SDR extro_voice]
       },
       'curses' => {
         apt: %w[libncurses-dev], dnf: %w[ncurses-devel],
         pacman: %w[ncurses], brew: %w[ncurses], port: %w[ncurses],
-        plugins: %w[PWN::Plugins::REPL]
+        plugins: %w[PWN::Runtime::REPL]
       },
       'libusb' => {
         apt: %w[libusb-1.0-0-dev], dnf: %w[libusbx-devel],
         pacman: %w[libusb], brew: %w[libusb], port: %w[libusb],
-        plugins: %w[PWN::SDR PWN::Plugins::BusPirate]
+        plugins: %w[PWN::Hardware::SDR PWN::Hardware::BusPirate]
       },
       'ffi' => {
         apt: %w[libffi-dev], dnf: %w[libffi-devel],
@@ -100,17 +100,17 @@ module PWN
       'nokogiri' => {
         apt: %w[libxml2-dev libxslt1-dev], dnf: %w[libxml2-devel libxslt-devel],
         pacman: %w[libxml2 libxslt], brew: %w[libxml2], port: %w[libxml2 libxslt],
-        plugins: %w[PWN::Plugins::TransparentBrowser PWN::WWW]
+        plugins: %w[PWN::HTTP::TransparentBrowser PWN::WWW]
       },
       'oily_png' => {
         apt: %w[build-essential], dnf: %w[gcc make],
         pacman: %w[base-devel], brew: %w[gcc], port: %w[gcc12],
-        plugins: %w[PWN::Plugins::ScannableCodes]
+        plugins: %w[PWN::Doc::ScannableCodes]
       },
       'eventmachine' => {
         apt: %w[libssl-dev], dnf: %w[openssl-devel],
         pacman: %w[openssl], brew: %w[openssl], port: %w[openssl],
-        plugins: %w[PWN::Plugins::Sock PWN::Plugins::IRC]
+        plugins: %w[PWN::Net::Sock PWN::Comms::IRC]
       },
       'gruff' => {
         apt: %w[imagemagick libmagickwand-dev], dnf: %w[ImageMagick-devel],
@@ -125,7 +125,7 @@ module PWN
       'meshtastic' => {
         apt: %w[], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
         min_ruby: '4.0.0',
-        plugins: %w[PWN::Plugins::REPL#pwn-mesh]
+        plugins: %w[PWN::Runtime::REPL#pwn-mesh]
       }
     }.freeze
 
@@ -141,7 +141,7 @@ module PWN
           macos: %w[libhidapi.dylib /opt/homebrew/lib/libhidapi.dylib /usr/local/lib/libhidapi.dylib /opt/local/lib/libhidapi.dylib],
           windows: %w[hidapi.dll]
         },
-        plugins: %w[PWN::Plugins::YubiKey]
+        plugins: %w[PWN::Auth::YubiKey]
       },
       'pcsc' => {
         apt: %w[libpcsclite1 pcscd libccid], dnf: %w[pcsc-lite-libs pcsc-lite pcsc-lite-ccid],
@@ -151,7 +151,7 @@ module PWN
           macos: %w[/System/Library/Frameworks/PCSC.framework/PCSC],
           windows: %w[winscard.dll]
         },
-        plugins: %w[PWN::Plugins::YubiKey]
+        plugins: %w[PWN::Auth::YubiKey]
       }
     }.freeze
 
@@ -161,7 +161,7 @@ module PWN
     TOOLCHAIN = {
       'setpriv' => {
         apt: %w[util-linux], dnf: %w[util-linux], pacman: %w[util-linux], brew: %w[], port: %w[],
-        plugins: %w[PWN::SessionTrace]
+        plugins: %w[PWN::AI::Sessions::Trace]
       },
       'unshare' => {
         apt: %w[util-linux], dnf: %w[util-linux], pacman: %w[util-linux], brew: %w[], port: %w[],
@@ -169,85 +169,85 @@ module PWN
       },
       'nmap' => {
         apt: %w[nmap], dnf: %w[nmap], pacman: %w[nmap], brew: %w[nmap], port: %w[nmap],
-        plugins: %w[PWN::Plugins::NmapIt]
+        plugins: %w[PWN::Scan::NmapIt]
       },
       'chromium' => {
         apt: %w[chromium], dnf: %w[chromium], pacman: %w[chromium], brew: %w[chromium], port: %w[chromium],
-        plugins: %w[PWN::Plugins::TransparentBrowser extro_verify extro_watch]
+        plugins: %w[PWN::HTTP::TransparentBrowser extro_verify extro_watch]
       },
       'geckodriver' => {
         apt: %w[firefox-esr], dnf: %w[firefox], pacman: %w[geckodriver], brew: %w[geckodriver], port: %w[geckodriver],
-        plugins: %w[PWN::Plugins::TransparentBrowser]
+        plugins: %w[PWN::HTTP::TransparentBrowser]
       },
       'msfconsole' => {
         apt: %w[metasploit-framework], dnf: %w[metasploit-framework], pacman: %w[metasploit],
         brew: %w[metasploit], port: %w[],
-        plugins: %w[PWN::Plugins::Metasploit]
+        plugins: %w[PWN::Exploit::Metasploit]
       },
       'burpsuite' => {
         apt: %w[burpsuite], dnf: %w[], pacman: %w[burpsuite], brew: %w[burp-suite], port: %w[],
-        plugins: %w[PWN::Plugins::BurpSuite]
+        plugins: %w[PWN::Scan::BurpSuite]
       },
       'zaproxy' => {
         apt: %w[zaproxy], dnf: %w[], pacman: %w[zaproxy], brew: %w[zap], port: %w[],
-        plugins: %w[PWN::Plugins::Zaproxy]
+        plugins: %w[PWN::Scan::Zaproxy]
       },
       'sqlmap' => {
         apt: %w[sqlmap], dnf: %w[sqlmap], pacman: %w[sqlmap], brew: %w[sqlmap], port: %w[],
-        plugins: %w[PWN::Plugins::Sqlmap PWN::Plugins::Fuzz]
+        plugins: %w[PWN::Scan::Sqlmap PWN::Fuzz::Fuzz]
       },
       'tor' => {
         apt: %w[tor], dnf: %w[tor], pacman: %w[tor], brew: %w[tor], port: %w[tor],
-        plugins: %w[PWN::Plugins::Tor]
+        plugins: %w[PWN::Net::Tor]
       },
       'tshark' => {
         apt: %w[tshark], dnf: %w[wireshark-cli], pacman: %w[wireshark-cli],
         brew: %w[wireshark], port: %w[wireshark],
-        plugins: %w[PWN::Plugins::Packet extro_packet]
+        plugins: %w[PWN::Net::Packet extro_packet]
       },
       'tcpdump' => {
         apt: %w[tcpdump], dnf: %w[tcpdump], pacman: %w[tcpdump], brew: %w[tcpdump], port: %w[tcpdump],
-        plugins: %w[PWN::Plugins::Packet extro_packet]
+        plugins: %w[PWN::Net::Packet extro_packet]
       },
       'tesseract' => {
         apt: %w[tesseract-ocr], dnf: %w[tesseract], pacman: %w[tesseract],
         brew: %w[tesseract], port: %w[tesseract],
-        plugins: %w[PWN::Plugins::OCR extro_vision]
+        plugins: %w[PWN::Doc::OCR extro_vision]
       },
       'zbarimg' => {
         apt: %w[zbar-tools], dnf: %w[zbar], pacman: %w[zbar], brew: %w[zbar], port: %w[zbar],
-        plugins: %w[PWN::Plugins::ScannableCodes extro_vision]
+        plugins: %w[PWN::Doc::ScannableCodes extro_vision]
       },
       'espeak-ng' => {
         apt: %w[espeak-ng], dnf: %w[espeak-ng], pacman: %w[espeak-ng],
         brew: %w[espeak-ng], port: %w[espeak-ng],
-        plugins: %w[PWN::Plugins::Voice extro_voice]
+        plugins: %w[PWN::Comms::Voice extro_voice]
       },
       'sox' => {
         apt: %w[sox], dnf: %w[sox], pacman: %w[sox], brew: %w[sox], port: %w[sox],
-        plugins: %w[PWN::Plugins::Voice PWN::SDR]
+        plugins: %w[PWN::Comms::Voice PWN::Hardware::SDR]
       },
       'gqrx' => {
         apt: %w[gqrx-sdr], dnf: %w[gqrx], pacman: %w[gqrx], brew: %w[gqrx], port: %w[gqrx],
-        plugins: %w[PWN::SDR extro_rf_tune]
+        plugins: %w[PWN::Hardware::SDR extro_rf_tune]
       },
       'rtl_sdr' => {
         apt: %w[rtl-sdr], dnf: %w[rtl-sdr], pacman: %w[rtl-sdr], brew: %w[librtlsdr], port: %w[rtl-sdr],
-        plugins: %w[PWN::SDR PWN::FFI::RTLSdr]
+        plugins: %w[PWN::Hardware::SDR PWN::Hardware::SDR::RTLSdr]
       },
       'hackrf_info' => {
         apt: %w[hackrf], dnf: %w[hackrf], pacman: %w[hackrf], brew: %w[hackrf], port: %w[hackrf],
-        plugins: %w[PWN::SDR PWN::FFI::HackRF]
+        plugins: %w[PWN::Hardware::SDR PWN::Hardware::SDR::HackRF]
       },
       'SoapySDRUtil' => {
         apt: %w[soapysdr-tools], dnf: %w[SoapySDR], pacman: %w[soapysdr],
         brew: %w[soapysdr], port: %w[SoapySDR],
-        plugins: %w[PWN::SDR PWN::FFI::SoapySDR]
+        plugins: %w[PWN::Hardware::SDR PWN::Hardware::SDR::SoapySDR]
       },
       'multimon-ng' => {
         apt: %w[multimon-ng], dnf: %w[multimon-ng], pacman: %w[multimon-ng],
         brew: %w[multimon-ng], port: %w[],
-        plugins: %w[PWN::SDR::Decoder]
+        plugins: %w[PWN::Hardware::SDR::Decoder]
       },
       'dot' => {
         apt: %w[graphviz], dnf: %w[graphviz], pacman: %w[graphviz],
@@ -257,11 +257,11 @@ module PWN
       'adb' => {
         apt: %w[adb], dnf: %w[android-tools], pacman: %w[android-tools],
         brew: %w[android-platform-tools], port: %w[],
-        plugins: %w[PWN::Plugins::Android]
+        plugins: %w[PWN::Hardware::Android]
       },
       'baresip' => {
         apt: %w[baresip], dnf: %w[baresip], pacman: %w[baresip], brew: %w[baresip], port: %w[],
-        plugins: %w[PWN::Plugins::BareSIP extro_telecomm]
+        plugins: %w[PWN::Comms::BareSIP extro_telecomm]
       },
       'whois' => {
         apt: %w[whois], dnf: %w[whois], pacman: %w[whois], brew: %w[whois], port: %w[whois],
@@ -273,143 +273,143 @@ module PWN
       },
       'gdb' => {
         apt: %w[gdb], dnf: %w[gdb], pacman: %w[gdb], brew: %w[gdb], port: %w[gdb],
-        plugins: %w[PWN::Plugins::GDB]
+        plugins: %w[PWN::RE::GDB]
       },
       'r2' => {
         apt: %w[radare2], dnf: %w[radare2], pacman: %w[radare2], brew: %w[radare2], port: %w[radare2],
-        plugins: %w[PWN::Plugins::Radare2]
+        plugins: %w[PWN::RE::Radare2]
       },
       'objdump' => {
         apt: %w[binutils], dnf: %w[binutils], pacman: %w[binutils], brew: %w[binutils], port: %w[binutils],
-        plugins: %w[PWN::Plugins::ROP PWN::Plugins::BinaryAnalysis]
+        plugins: %w[PWN::RE::ROP PWN::RE::BinaryAnalysis]
       },
       'checksec' => {
         apt: %w[], dnf: %w[], pacman: %w[checksec], brew: %w[], port: %w[],
         pip: 'checksec.py',
-        plugins: %w[PWN::Plugins::GDB PWN::Plugins::ExploitDev]
+        plugins: %w[PWN::RE::GDB PWN::RE::ExploitDev]
       },
       'ROPgadget' => {
         apt: %w[], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
         pip: 'ROPGadget',
-        plugins: %w[PWN::Plugins::ExploitDev]
+        plugins: %w[PWN::RE::ExploitDev]
       },
       'one_gadget' => {
         apt: %w[], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
         gem: 'one_gadget',
-        plugins: %w[PWN::Plugins::ExploitDev]
+        plugins: %w[PWN::RE::ExploitDev]
       },
       'pwndbg' => {
         apt: %w[pwndbg], dnf: %w[], pacman: %w[pwndbg], brew: %w[], port: %w[],
         script: "curl --proto '=https' --tlsv1.2 -LsSf 'https://install.pwndbg.re' | sh -s -- -t pwndbg-gdb",
-        plugins: %w[PWN::Plugins::GDB]
+        plugins: %w[PWN::RE::GDB]
       },
       'analyzeHeadless' => {
         apt: %w[], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
         script: 'echo install Ghidra from https://ghidra-sre.org so analyzeHeadless is on PATH',
-        plugins: %w[PWN::Plugins::Ghidra]
+        plugins: %w[PWN::RE::Ghidra]
       },
       'ropper' => {
         apt: %w[], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
         pip: 'ropper',
-        plugins: %w[PWN::Plugins::ExploitDev]
+        plugins: %w[PWN::RE::ExploitDev]
       },
       'rizin' => {
         apt: %w[rizin], dnf: %w[], pacman: %w[rizin], brew: %w[], port: %w[],
-        plugins: %w[PWN::Plugins::Radare2]
+        plugins: %w[PWN::RE::Radare2]
       },
       'qemu-x86_64' => {
         apt: %w[qemu-user-static], dnf: %w[qemu-user-static], pacman: %w[qemu-user-static],
         brew: %w[], port: %w[],
-        plugins: %w[PWN::Plugins::GDB]
+        plugins: %w[PWN::RE::GDB]
       },
       'yara' => {
         apt: %w[yara], dnf: %w[yara], pacman: %w[yara], brew: %w[yara], port: %w[yara],
-        plugins: %w[PWN::Plugins::Volatility]
+        plugins: %w[PWN::RE::Volatility]
       },
       'frida' => {
         apt: %w[], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
         pip: 'frida-tools',
-        plugins: %w[PWN::Plugins::Frida]
+        plugins: %w[PWN::RE::Frida]
       },
       'apktool' => {
         apt: %w[apktool], dnf: %w[], pacman: %w[apktool], brew: %w[apktool], port: %w[],
-        plugins: %w[PWN::Plugins::Android]
+        plugins: %w[PWN::Hardware::Android]
       },
       'jadx' => {
         apt: %w[jadx], dnf: %w[], pacman: %w[jadx], brew: %w[], port: %w[],
-        plugins: %w[PWN::Plugins::Android]
+        plugins: %w[PWN::Hardware::Android]
       },
       'nuclei' => {
         apt: %w[nuclei], dnf: %w[], pacman: %w[nuclei], brew: %w[nuclei], port: %w[],
-        plugins: %w[PWN::Plugins::Nuclei]
+        plugins: %w[PWN::Scan::Nuclei]
       },
       'hydra' => {
         apt: %w[hydra], dnf: %w[hydra], pacman: %w[hydra], brew: %w[thc-hydra], port: %w[],
-        plugins: %w[PWN::Plugins::CredentialAttack]
+        plugins: %w[PWN::Exploit::CredentialAttack]
       },
       'afl-fuzz' => {
         apt: %w[afl++], dnf: %w[afl++], pacman: %w[afl++], brew: %w[afl++], port: %w[],
-        plugins: %w[PWN::Plugins::AFLplusplus]
+        plugins: %w[PWN::Fuzz::AFLplusplus]
       },
       'searchsploit' => {
         apt: %w[exploitdb], dnf: %w[], pacman: %w[exploitdb], brew: %w[], port: %w[],
-        plugins: %w[PWN::Plugins::ExploitDB]
+        plugins: %w[PWN::Exploit::ExploitDB]
       },
       'trivy' => {
         apt: %w[trivy], dnf: %w[trivy], pacman: %w[trivy], brew: %w[trivy], port: %w[],
-        plugins: %w[PWN::Plugins::K8s]
+        plugins: %w[PWN::SBOM::K8s]
       },
       'kube-hunter' => {
         apt: %w[], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
         pip: 'kube-hunter',
-        plugins: %w[PWN::Plugins::K8s]
+        plugins: %w[PWN::SBOM::K8s]
       },
       'semgrep' => {
         apt: %w[semgrep], dnf: %w[], pacman: %w[], brew: %w[semgrep], port: %w[],
         pip: 'semgrep',
-        plugins: %w[PWN::Plugins::Semgrep]
+        plugins: %w[PWN::SAST::Semgrep]
       },
       'vol' => {
         apt: %w[volatility3], dnf: %w[], pacman: %w[volatility3], brew: %w[], port: %w[],
         pip: 'volatility3',
-        plugins: %w[PWN::Plugins::Volatility]
+        plugins: %w[PWN::RE::Volatility]
       },
       'subfinder' => {
         apt: %w[subfinder], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
-        plugins: %w[PWN::Plugins::Recon]
+        plugins: %w[PWN::Recon::Recon]
       },
       'httpx' => {
         apt: %w[httpx-toolkit], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
-        plugins: %w[PWN::Plugins::Recon]
+        plugins: %w[PWN::Recon::Recon]
       },
       'masscan' => {
         apt: %w[masscan], dnf: %w[masscan], pacman: %w[masscan], brew: %w[masscan], port: %w[],
-        plugins: %w[PWN::Plugins::Recon]
+        plugins: %w[PWN::Recon::Recon]
       },
       'naabu' => {
         apt: %w[naabu], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
-        plugins: %w[PWN::Plugins::Recon]
+        plugins: %w[PWN::Recon::Recon]
       },
       'amass' => {
         apt: %w[amass], dnf: %w[], pacman: %w[], brew: %w[amass], port: %w[],
-        plugins: %w[PWN::Plugins::Recon]
+        plugins: %w[PWN::Recon::Recon]
       },
       'john' => {
         apt: %w[john], dnf: %w[john], pacman: %w[john], brew: %w[john], port: %w[john],
-        plugins: %w[PWN::Plugins::CredentialAttack]
+        plugins: %w[PWN::Exploit::CredentialAttack]
       },
       'hashcat' => {
         apt: %w[hashcat], dnf: %w[hashcat], pacman: %w[hashcat], brew: %w[hashcat], port: %w[],
-        plugins: %w[PWN::Plugins::CredentialAttack]
+        plugins: %w[PWN::Exploit::CredentialAttack]
       },
       'medusa' => {
         apt: %w[medusa], dnf: %w[medusa], pacman: %w[medusa], brew: %w[], port: %w[],
-        plugins: %w[PWN::Plugins::CredentialAttack]
+        plugins: %w[PWN::Exploit::CredentialAttack]
       },
       'hashid' => {
         apt: %w[hashid], dnf: %w[], pacman: %w[], brew: %w[], port: %w[],
         pip: 'hashid',
-        plugins: %w[PWN::Plugins::CredentialAttack]
+        plugins: %w[PWN::Exploit::CredentialAttack]
       }
     }.tap do |t|
       %w[burpsuite zaproxy msfconsole nuclei searchsploit httpx subfinder naabu amass apktool jadx rizin pwndbg trivy semgrep vol hashid].each do |bin|
@@ -455,12 +455,12 @@ module PWN
         bins: %w[nmap tshark tcpdump whois jq]
       },
       db: {
-        desc: 'DAOPostgres · DAOSqlite3 · DAOMongo',
+        desc: 'DAOPostgres · DAOSQLite3 · DAOMongo',
         gems: %w[pg sqlite3],
         bins: %w[]
       },
       sdr: {
-        desc: 'PWN::SDR · GQRX · FFI DSP backends · extro_rf_tune',
+        desc: 'PWN::Hardware::SDR · GQRX · FFI DSP backends · extro_rf_tune',
         gems: %w[ruby-audio libusb ffi],
         bins: %w[gqrx rtl_sdr hackrf_info SoapySDRUtil multimon-ng sox]
       },
@@ -470,7 +470,7 @@ module PWN
         bins: %w[tesseract zbarimg dot]
       },
       voice: {
-        desc: 'PWN::Plugins::Voice · extro_voice',
+        desc: 'PWN::Comms::Voice · extro_voice',
         gems: %w[ruby-audio],
         bins: %w[espeak-ng sox]
       },
@@ -512,8 +512,8 @@ module PWN
     public_class_method def self.packages_for(opts = {})
       bin = opts[:bin].to_s
       meta = TOOLCHAIN[bin] || {}
-      distro = (opts[:distro] || PWN::Plugins::DetectOS.distro).to_s.to_sym
-      version = (opts[:version] || PWN::Plugins::DetectOS.version).to_s
+      distro = (opts[:distro] || PWN::Runtime::DetectOS.distro).to_s.to_sym
+      version = (opts[:version] || PWN::Runtime::DetectOS.version).to_s
       pm_key = opts[:pm_key] || pkg_manager[:key]
       ver_key = :"#{distro}/#{version}"
       return Array(meta[ver_key]) if meta.key?(ver_key)
@@ -551,7 +551,7 @@ module PWN
         end
 
       distro = begin
-        PWN::Plugins::DetectOS.distro
+        PWN::Runtime::DetectOS.distro
       rescue StandardError
         nil
       end
@@ -609,7 +609,7 @@ module PWN
 
       # ~/.pwn -----------------------------------------------------------
       pwn_root = File.join(Dir.home, '.pwn')
-      driver = defined?(PWN::Env) && PWN::Env.is_a?(Hash) ? PWN::Env[:driver_opts] : nil
+      driver = defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash) ? PWN::Config::Env[:driver_opts] : nil
       driver = {} unless driver.is_a?(Hash)
       pwn_yaml  = driver[:pwn_env_path] || File.join(pwn_root, 'pwn.yaml')
       pwn_dec   = driver[:pwn_dec_path] || "#{pwn_yaml}.decryptor"
@@ -620,20 +620,20 @@ module PWN
       dec_state = File.file?(pwn_dec) ? 'present' : 'MISSING'
       yaml_note = if !yaml_ok
                     '(run `pwn` once, then `pwn-vault` to configure)'
-                  elsif PWN::Plugins::Vault.hardware_encrypted?(file: pwn_yaml)
+                  elsif PWN::Vault.hardware_encrypted?(file: pwn_yaml)
                     '(YubiKey encrypted; no software decryptor required)'
                   else
                     "(encrypted, decryptor #{dec_state})"
                   end
       io.puts "#{'~/.pwn/pwn.yaml'.ljust(26)} #{yaml_ok ? OK : MISS}   #{yaml_note}"
       engine = ai_active_engine
-      key_ok = ai_key_configured?(engine: engine)
-      engine_note = if engine
-                      "#{engine} #{key_ok ? '(key set)' : '(no key — set via `pwn-vault`)'}"
-                    else
-                      '(no ai.active in pwn.yaml)'
-                    end
-      io.puts "#{'AI engine'.ljust(26)} #{key_ok ? OK : MISS}   #{engine_note}"
+      auth = ai_auth_status(engine: engine)
+      note = { key: 'key set', oauth: 'OAuth credential configured; not validated', local: 'keyless Ollama server; not validated',
+               catalog_oauth: 'OAuth credential configured for the model catalog only; not validated',
+               enrollment: 'OAuth enrollment requested; no grant yet', expired: 'OAuth token expired', unsupported: 'unsupported OAuth configuration',
+               invalid: 'invalid provider configuration', missing: 'no credential — configure via pwn-vault' }.fetch(auth)
+      engine_note = engine ? "#{engine} (#{note})" : '(no ai.active in pwn.yaml)'
+      io.puts "#{'AI engine'.ljust(26)} #{%i[key oauth catalog_oauth local].include?(auth) ? OK : MISS}   #{engine_note}"
       io.puts
 
       # Native gems ------------------------------------------------------
@@ -674,8 +674,8 @@ module PWN
 
       # ~/.pwn state ----------------------------------------------------
       migrate = nil
-      if defined?(PWN::Migrate)
-        migrate = PWN::Migrate.check(io: io)
+      if defined?(PWN::Config::Migrate)
+        migrate = PWN::Config::Migrate.check(io: io)
         io.puts
       end
 
@@ -730,8 +730,8 @@ module PWN
       profile = (opts[:profile] || :full).to_sym
       yes     = opts[:yes] ? true : false
       dry_run = opts[:dry_run] ? true : false
-      distro  = opts[:distro] || PWN::Plugins::DetectOS.distro
-      version = opts[:version] || PWN::Plugins::DetectOS.version
+      distro  = opts[:distro] || PWN::Runtime::DetectOS.distro
+      version = opts[:version] || PWN::Runtime::DetectOS.version
       io      = opts[:io] || $stdout
 
       raise "Unknown profile '#{profile}'. Known: #{PROFILES.keys.join(', ')}" unless PROFILES.key?(profile)
@@ -935,8 +935,8 @@ module PWN
             else
               "[global_config]\n  enabled_plugins = PWNShiftEnter\n#{cfg}"
             end
-          PWN::Backups.transaction do
-            backup = PWN::Backups.capture(path: cfg_path, label: 'terminator')
+          PWN::Config::Backup.transaction do
+            backup = PWN::Config::Backup.capture(path: cfg_path, label: 'terminator')
             File.write(cfg_path, new_cfg)
             io.puts "  #{OK} enabled PWNShiftEnter in #{cfg_path} (backup: #{backup})"
           end
@@ -983,12 +983,13 @@ module PWN
     #   io:      'optional - IO to write to (default $stdout)'
     # )
     #
-    # Delegate to PWN::Migrate.run — verify every ~/.pwn state file is
+    # Delegate to PWN::Config::Migrate.run — verify every ~/.pwn state file is
     # compatible with THIS pwn release and (optionally) autofix it.  A
-    # timestamped backup of ~/.pwn is taken first.  See `PWN::Migrate.help`.
+    # timestamped backup of ~/.pwn is taken first.  See `PWN::Config::Migrate.help`.
 
     public_class_method def self.migrate(opts = {})
-      PWN::Migrate.run(
+      PWN::AI::ModuleSkills.sync_namespaces if !opts[:dry_run] && defined?(PWN::AI::ModuleSkills)
+      PWN::Config::Migrate.run(
         fix: opts[:fix] || opts[:yes],
         dry_run: opts[:dry_run],
         io: opts[:io] || $stdout
@@ -1000,25 +1001,25 @@ module PWN
     # ------------------------------------------------------------------
 
     private_class_method def self.detect_os_attr(opts = {})
-      PWN::Plugins::DetectOS.public_send(opts[:attr])
+      PWN::Runtime::DetectOS.public_send(opts[:attr])
     rescue StandardError
       opts[:fallback]
     end
 
     private_class_method def self.ai_active_engine
-      PWN::Env.dig(:ai, :active)
+      PWN::Config::Env.dig(:ai, :active)
     rescue StandardError
       nil
     end
 
-    private_class_method def self.ai_key_configured?(opts = {})
-      engine = opts[:engine]
-      return false unless engine
+    private_class_method def self.ai_auth_status(opts = {})
+      engine = opts[:engine]&.to_sym
+      return :missing unless engine
+      return :invalid unless PWN::AI::Router::ENGINE_MOD.key?(engine.to_s)
 
-      key = PWN::Env.dig(:ai, engine.to_sym, :key).to_s.strip
-      !key.empty? && !key.match?(/\A(?:required|optional)\b|REDACTED/i)
-    rescue StandardError
-      false
+      PWN::AI::ProviderAuth.status(engine: engine, config: PWN::Config::Env.dig(:ai, :providers, engine) || PWN::Config::Env.dig(:ai, engine) || {})
+    rescue ArgumentError, TypeError
+      :invalid
     end
 
     private_class_method def self.alt_install_cmds(opts = {})
@@ -1111,7 +1112,7 @@ module PWN
     # PWN::Setup.ensure_cron(
     #   restart: 'optional - replace a live worker (default false = reuse)',
     #   dry_run: 'optional - do not spawn (default false)',
-    #   interval: 'optional - worker poll seconds (default PWN::Cron::DEFAULT_INTERVAL)',
+    #   interval: 'optional - worker poll seconds (default PWN::AI::Cron::DEFAULT_INTERVAL)',
     #   io:      'optional - IO to write the status line to (default $stdout)'
     # )
     #
@@ -1126,40 +1127,40 @@ module PWN
       interval = opts[:interval]
       enabled = if opts.key?(:enabled)
                   opts[:enabled] ? true : false
-                elsif defined?(PWN::Cron)
-                  PWN::Cron.cron_enabled?
+                elsif defined?(PWN::AI::Cron)
+                  PWN::AI::Cron.cron_enabled?
                 else
                   true
                 end
 
-      unless defined?(PWN::Cron)
-        io.puts "#{'cron worker'.ljust(26)} #{MISS}   (PWN::Cron not loaded)"
+      unless defined?(PWN::AI::Cron)
+        io.puts "#{'cron worker'.ljust(26)} #{MISS}   (PWN::AI::Cron not loaded)"
         return { ok: false, reason: :no_cron }
       end
 
       if dry_run
-        st = { worker: PWN::Cron.worker_status, backend: :worker }
+        st = { worker: PWN::AI::Cron.worker_status, backend: :worker }
         io.puts "#{'cron worker'.ljust(26)} #{st.dig(:worker, :running) ? OK : MISS}   (dry-run, backend=#{st[:backend]}, enabled=#{enabled})"
         return { ok: true, dry_run: true, worker: st[:worker], backend: st[:backend], enabled: enabled }
       end
 
       unless enabled
-        PWN::Cron.persist_scheduler_config(enabled: false)
-        worker = PWN::Cron.stop_worker
+        PWN::AI::Cron.persist_scheduler_config(enabled: false)
+        worker = PWN::AI::Cron.stop_worker
         native = { backend: :worker, worker: worker }
         io.puts "#{'cron scheduler'.ljust(26)} #{OK}   disabled (#{native[:backend] || 'none'})"
         return { ok: true, enabled: false, native: native, seeded: [] }
       end
 
-      PWN::Cron.persist_scheduler_config(enabled: true) if opts.key?(:enabled)
+      PWN::AI::Cron.persist_scheduler_config(enabled: true) if opts.key?(:enabled)
       seeded = begin
-        PWN::Cron.install_defaults
+        PWN::AI::Cron.install_defaults
       rescue StandardError => e
         io.puts "#{'cron defaults'.ljust(26)} #{MISS}   #{e.class}: #{e.message}"
         []
       end
 
-      live = PWN::Cron.worker_status
+      live = PWN::AI::Cron.worker_status
       if live[:running] && !restart
         io.puts "#{'cron worker'.ljust(26)} #{OK}   already running pid=#{live[:pid]}"
         return {
@@ -1172,11 +1173,11 @@ module PWN
         }
       end
 
-      worker = PWN::Cron.ensure_worker(
+      worker = PWN::AI::Cron.ensure_worker(
         restart: restart,
         interval: interval
       )
-      st = PWN::Cron.worker_status
+      st = PWN::AI::Cron.worker_status
       label = if worker[:already_running]
                 'already running'
               elsif worker[:started] && st[:running]
@@ -1256,7 +1257,7 @@ module PWN
           io: 'optional - IO to write to (default $stdout)'
         )
 
-        # Delegate to PWN::Migrate.run — verify every ~/.pwn state file is
+        # Delegate to PWN::Config::Migrate.run — verify every ~/.pwn state file is
         #{self}.migrate(
           fix: 'optional - also autofix incompatible ~/.pwn files (default false)',
           dry_run: 'optional - print what WOULD happen (default false)',
@@ -1268,7 +1269,7 @@ module PWN
         #{self}.ensure_cron(
           restart: 'optional - replace a live worker (default false = reuse)',
           dry_run: 'optional - do not spawn (default false)',
-          interval: 'optional - worker poll seconds (default PWN::Cron::DEFAULT_INTERVAL)',
+          interval: 'optional - worker poll seconds (default PWN::AI::Cron::DEFAULT_INTERVAL)',
           io: 'optional - IO to write the status line to (default $stdout)',
           enabled: 'optional - enabled value consumed by #ensure_cron'
         )

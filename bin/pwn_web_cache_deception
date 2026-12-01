@@ -5,8 +5,8 @@ require 'pwn'
 require 'uri'
 require 'English'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-tURL', '--target-url=URL', '<Required - URL to Target>') do |t|
     opts[:target_url] = t
   end
@@ -15,23 +15,23 @@ PWN::Driver::Parser.new do |options|
     opts[:output_results] = r
   end
 
-  options.on('-l', '---list-pwn-www-mods', '<Optional - Provide a List of PWN::WWW Modules to Support Post-AuthN w/ -m Flag') do |l|
+  options.on('-l', '---list-pwn-www-mods', '<Optional - Provide a List of Browser Authentication Modules to Support Post-AuthN w/ -m Flag') do |l|
     opts[:list_pwn_mods] = l
   end
 
-  options.on('-mMOD', '--pwn-www-mod=MOD', '<Optional - PWN::WWW Module to Support Post-AuthN (-l to list Modules)') do |m|
+  options.on('-mMOD', '--pwn-www-mod=MOD', '<Optional - Browser Authentication Module Name to Support Post-AuthN, e.g. GitHub (-l to list Modules)') do |m|
     opts[:pwn_www_mod_str] = m
   end
 
-  options.on('-uUSER', '--username=USER', '<Optional - PWN::WWW Module username') do |u|
+  options.on('-uUSER', '--username=USER', '<Optional - Module username') do |u|
     opts[:username] = u
   end
 
-  options.on('-pPASS', '--password=PASS', '<Optional - PWN::WWW Module password (Will Prompt if nil)') do |p|
+  options.on('-pPASS', '--password=PASS', '<Optional - Module password (Will Prompt if nil)') do |p|
     opts[:password] = p
   end
 
-  options.on('-f', '--[no-]mfa', '<Optional - Enable MFA PWN::WWW Module') do |f|
+  options.on('-f', '--[no-]mfa', '<Optional - Enable MFA for the Module') do |f|
     opts[:mfa] = f
   end
 
@@ -58,10 +58,26 @@ end.parse!
 @yellow = "\e[33m"
 @end_of_color = "\e[0m"
 
-# if -l Flag is passed, list all PWN::WWW Modules and exit
+# Browser authentication adapters live beside the sites they serve.
+adapter_namespaces = [PWN::WWW, PWN::Bounty, PWN::Recon, PWN::SCM]
+adapter_methods = %i[open login logout close]
+resolve_adapter = lambda do |name|
+  adapter_namespaces.each do |owner|
+    match = owner.constants(false).find { |constant| constant.to_s.casecmp?(name) }
+    return owner.const_get(match, false) if match
+  end
+  nil
+end
+
+# if -l Flag is passed, list all browser authentication modules and exit
 if opts[:list_pwn_mods]
-  puts "#{@green}Available PWN::WWW modules to obtain a Post AuthN state:#{@end_of_color}:"
-  puts "#{@yellow}#{PWN::WWW.help.join(',').tr(',', "\n")}#{@end_of_color}"
+  puts "#{@green}Available modules to obtain a Post AuthN state (-m NAME):#{@end_of_color}:"
+  adapter_namespaces.each do |owner|
+    owner.constants(false).sort.each do |constant|
+      candidate = owner.const_get(constant, false)
+      puts "#{@yellow}#{constant} (#{owner}::#{constant})#{@end_of_color}" if candidate.is_a?(Module) && adapter_methods.all? { |method| candidate.respond_to?(method) }
+    end
+  end
   exit
 end
 
@@ -82,12 +98,9 @@ raise ArgumentError, 'Invalid output file or parent directory' unless File.direc
 # Optional Flag Variables
 pwn_www_mod_str = opts[:pwn_www_mod_str].to_s.scrub.strip.chomp
 unless pwn_www_mod_str.empty?
-  begin
-    pwn_www_mod = PWN::WWW.const_get(pwn_www_mod_str, false)
-    raise ArgumentError, "Module PWN::WWW::#{pwn_www_mod_str} requires open, login, logout and close" unless %i[open login logout close].all? { |method| pwn_www_mod.respond_to?(method) }
-  rescue NameError
-    raise ArgumentError, "Invalid module PWN::WWW::#{pwn_www_mod_str}"
-  end
+  pwn_www_mod = resolve_adapter.call(pwn_www_mod_str)
+  raise ArgumentError, "Invalid module #{pwn_www_mod_str}; -l lists the browser authentication modules" if pwn_www_mod.nil?
+  raise ArgumentError, "Module #{pwn_www_mod_str} requires open, login, logout and close" unless adapter_methods.all? { |method| pwn_www_mod.respond_to?(method) }
 end
 
 username = opts[:username].to_s.scrub.strip.chomp
@@ -107,11 +120,11 @@ unless opts[:yubikey_account].nil?
 
     yubikey[:serial] = serial
   end
-  PWN::Plugins::AuthenticationHelper.validate_mfa_options(yubikey: yubikey, mfa: opts[:mfa], mfa_token: opts[:mfa_token])
+  PWN::Auth::Prompt.validate_mfa_options(yubikey: yubikey, mfa: opts[:mfa], mfa_token: opts[:mfa_token])
 end
 
-password = opts[:password] # Don't cast to string to detect if PWN::Plugins::AuthenticationHelper is necessary
-password = PWN::Plugins::AuthenticationHelper.mask_password if password.nil? && !pwn_www_mod_str.empty?
+password = opts[:password] # Don't cast to string to detect if PWN::Auth::Prompt is necessary
+password = PWN::Auth::Prompt.mask_password if password.nil? && !pwn_www_mod_str.empty?
 
 mfa = opts[:mfa] || false
 
@@ -170,7 +183,7 @@ begin
 
   # Script starts crunching here...
   if pwn_www_mod_str != ''
-    puts "#{@green}Leveraging PWN::WWW::#{pwn_www_mod_str} to Obtain a Post AuhN State...#{@end_of_color}"
+    puts "#{@green}Leveraging #{pwn_www_mod_str} to Obtain a Post AuthN State...#{@end_of_color}"
     if proxy
       browser_obj = pwn_www_mod.open(
         browser_type: :chrome,
@@ -179,7 +192,7 @@ begin
     else
       browser_obj = pwn_www_mod.open(browser_type: :chrome)
     end
-    # Now AuthN via PWN::WWW::<MODULE>
+    # Now AuthN via the selected module
     owned_browser = browser_obj
     login_opts = {
       browser_obj: browser_obj,
@@ -191,12 +204,12 @@ begin
     browser_obj = pwn_www_mod.login(login_opts)
     puts "#{@green}complete.#{@end_of_color}\n\n\n"
   elsif pwn_www_mod_str == '' && proxy
-    browser_obj = PWN::Plugins::TransparentBrowser.open(
+    browser_obj = PWN::HTTP::TransparentBrowser.open(
       browser_type: :chrome,
       proxy: proxy
     )
   else
-    browser_obj = PWN::Plugins::TransparentBrowser.open(browser_type: :chrome)
+    browser_obj = PWN::HTTP::TransparentBrowser.open(browser_type: :chrome)
   end
 
   owned_browser ||= browser_obj
@@ -234,7 +247,7 @@ ensure
       cleanup_error = e
     ensure
       begin
-        (pwn_www_mod || PWN::Plugins::TransparentBrowser).close(browser_obj: owned_browser)
+        (pwn_www_mod || PWN::HTTP::TransparentBrowser).close(browser_obj: owned_browser)
       rescue StandardError => e
         cleanup_error ||= e
       end

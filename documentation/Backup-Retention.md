@@ -1,6 +1,6 @@
 # Shared recovery backup retention
 
-All PWN-owned recovery producers use `PWN::Backups` and the single
+All PWN-owned recovery producers use `PWN::Config::Backup` and the single
 `~/.pwn/backup` store. The limit is **seven total generation folders**, not seven
 per producer. Producer payloads and recovery receipts are grouped inside their
 transaction's generation. No new adjacent learning, preference, skill or
@@ -16,7 +16,7 @@ Terminator `.bak` / `.pwnbak` files are produced.
 | SkillReview / SkillConsolidation | Original skill bytes |
 | PolicyEvaluation | Pinned routing-policy rollback snapshot |
 | Setup | Original Terminator configuration |
-| SessionCleanup | Session/layout recovery, dependency removal, continuation retirement and disposable quarantine payloads with their recovery receipts |
+| `PWN::AI::Sessions::Cleanup` | Session/layout recovery, dependency removal, continuation retirement and disposable quarantine payloads with their recovery receipts |
 
 Immutable learning evidence, artifacts, evaluation inputs and user-requested
 exports are not disposable backup generations. Device read/write backup commands,
@@ -53,7 +53,7 @@ receipts leave prepared recovery. Copies are hash-verified and fsynced. Keep the
 transaction open through source mutation and receipt publication. Restoring one
 store does not undo all children of a maintenance operation.
 
-Use the owning store's recovery API (`SessionCleanup.recover`,
+Use the owning store's recovery API (`Sessions::Cleanup.recover`,
 `Learning.rollback_evidence`, skill review rollback or policy rollback) first.
 `Backups.reconcile` only acknowledges recovery: it requires the exact generation,
 its inspected manifest SHA-256 and explicit confirmation. It retains a pin by

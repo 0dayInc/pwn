@@ -2,26 +2,26 @@
 
 ## Native HTTP proxy (P16)
 
-`PWN::Plugins::MitmProxy` uses WEBrick's native proxy/CONNECT transport and
+`PWN::HTTP::MitmProxy` uses WEBrick's native proxy/CONNECT transport and
 Net::HTTP for interception. It does not require mitmproxy, Burp, or ZAP.
 Only backend `native` is accepted. HTTPS CONNECT tunnels work, but their
 contents are **not decrypted**: captured entries explicitly have
 `_capture: opaque_connect`. HTTP requests and responses are captured to HAR 1.2.
 
 ```ruby
-require 'pwn/plugins/mitm_proxy'
-proxy = PWN::Plugins::MitmProxy.start(har_path: '/tmp/engagement.har')
-browser = PWN::Plugins::TransparentBrowser.open(
+require 'pwn/http/mitm_proxy'
+proxy = PWN::HTTP::MitmProxy.start(har_path: '/tmp/engagement.har')
+browser = PWN::HTTP::TransparentBrowser.open(
   browser_type: :headless_chrome, capture_proxy: proxy
 )
 # Navigate the browser using its normal API. Chrome loopback bypass is disabled.
-entries = PWN::Plugins::MitmProxy.entries(proxy: proxy)
-entry = PWN::Plugins::MitmProxy.http_replay(
+entries = PWN::HTTP::MitmProxy.entries(proxy: proxy)
+entry = PWN::HTTP::MitmProxy.http_replay(
   proxy: proxy, request_id: entries.first[:_request_id],
   mutations: { method: 'POST', path: '/fixture', headers: { 'X-Test' => 'yes' }, body: 'sample' }
 )
 # Close the browser separately, then stop its caller-owned proxy:
-PWN::Plugins::MitmProxy.stop(proxy: proxy)
+PWN::HTTP::MitmProxy.stop(proxy: proxy)
 ```
 
 Agent toolset `http`: `http_proxy_start`, `http_proxy_entries`,
@@ -88,7 +88,7 @@ permissions. Legacy incompatible fixes are excluded from KNOWN FIXES.
 For promotion evidence, the successful verification hook should call:
 
 ```ruby
-PWN::AI::Agent::Mistakes.note_hint_outcome(
+PWN::AI::Agent::Learning::Mistakes.note_hint_outcome(
   signature: signature, helped: true, session_id: verified_session_id
 )
 ```

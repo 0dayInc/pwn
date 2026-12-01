@@ -3,79 +3,79 @@
 Each `PreflightChecker` health line links here. CI asserts every plugin in
 `PLUGIN_DEPS` has an anchor and that documented fallbacks still exist.
 
-## pwn-plugins-radare2
+## pwn-re-radare2
 
-Required: `r2`. Fallback: `objdump` / `PWN::Plugins::REDB` binutils path.
+Required: `r2`. Fallback: `objdump` / `PWN::RE::REDB` binutils path.
 
-## pwn-plugins-gdb
+## pwn-re-gdb
 
-Required: `gdb`. Fallback: `PWN::Plugins::Debugger` still exposes `cyclic` helpers.
+Required: `gdb`. Fallback: `PWN::RE::Debugger` still exposes `cyclic` helpers.
 
-## pwn-plugins-nuclei
+## pwn-scan-nuclei
 
 Required: `nuclei`. Fallback: `TransparentBrowser` + `pwn_eval`.
 
-## pwn-plugins-httpx
+## pwn-recon-httpx
 
 Required: `httpx`. Fallback: `TransparentBrowser` + `NmapIt.scan`.
 
-## pwn-plugins-sqlmap
+## pwn-scan-sqlmap
 
 Required: `sqlmap`. Fallback: `pwn_eval` HTTP clients.
 
-## pwn-plugins-frida
+## pwn-re-frida
 
 Required: `frida`. Fallback: `Debugger` + `REDB`.
 
-## pwn-plugins-aflplusplus
+## pwn-fuzz-aflplusplus
 
-Required: `afl-fuzz`. Fallback: `PWN::Plugins::Fuzz.triage` on an existing crash dir.
+Required: `afl-fuzz`. Fallback: `PWN::Fuzz::Fuzz.triage` on an existing crash dir.
 
-## pwn-plugins-volatility
+## pwn-re-volatility
 
 Required: `vol`. Fallback: `pwn_eval` + strings/REDB.
 
-## pwn-plugins-nmapit
+## pwn-scan-nmapit
 
 Required: `nmap`. Fallback: `Packet.tcp_connect_scan`.
 
-## pwn-plugins-metasploit
+## pwn-exploit-metasploit
 
-Required: `msfconsole`. Fallback: `exploitdev`, `pwn_eval`, `PWN::Plugins::Handler`.
+Required: `msfconsole`. Fallback: `exploitdev`, `pwn_eval`, `PWN::Exploit::Handler`.
 
-## pwn-plugins-burpsuite
+## pwn-scan-burpsuite
 
-Required: `burpsuite`. Fallback: `TransparentBrowser`, `nuclei`, `httpx`, `PWN::Plugins::MitmProxy`.
+Required: `burpsuite`. Fallback: `TransparentBrowser`, `nuclei`, `httpx`, `PWN::HTTP::MitmProxy`.
 
-## pwn-plugins-zaproxy
+## pwn-scan-zaproxy
 
-Required: `zaproxy`. Fallback: `nuclei`, `httpx`, `TransparentBrowser`, `PWN::Plugins::MitmProxy`.
+Required: `zaproxy`. Fallback: `nuclei`, `httpx`, `TransparentBrowser`, `PWN::HTTP::MitmProxy`.
 
-## pwn-plugins-packet
+## pwn-net-packet
 
 Required: `CAP_NET_RAW` **or** the capability broker helper. Install the helper
 from [Capability-Broker-Sandbox](Capability-Broker-Sandbox.md) using its dedicated
 service capability boundary. Do not setcap the Ruby interpreter or Ruby script
 (Linux ignores script file capabilities). Fallback: `Packet.tcp_connect_scan` /
-`PWN::Plugins::Sock`.
+`PWN::Net::Sock`.
 
-## pwn-plugins-k8s
+## pwn-sbom-k8s
 
 Required: `trivy` and docker.sock. Fallback: `sbom_scan` / `pwn_eval`.
 
-## pwn-plugins-semgrep
+## pwn-sast-semgrep
 
 Required: `semgrep`. Fallback: `sast` tools / `pwn_eval`.
 
-## pwn-plugins-exploitdb
+## pwn-exploit-exploitdb
 
 Required: `searchsploit`. Fallback: `intel_lookup`.
 
-## pwn-plugins-recon
+## pwn-recon-recon
 
 Required: `subfinder`, `httpx`. Fallback: `NmapIt.scan` + `Corpus.get`.
 
-## pwn-plugins-yubikey
+## pwn-auth-yubikey
 
 Required: none. `required_bins` is empty. Preflight probes HIDAPI and PC/SC
 through `available?` and reports `FIDO native transport` or
@@ -89,6 +89,6 @@ access before retrying. Dispatch blocks the handler when vault expansion fails;
 if output redaction fails after execution, it withholds the result and reports
 that the handler executed, so verify its effects before retrying.
 
-## pwn-plugins-credentialattack
+## pwn-exploit-credentialattack
 
 Required: `hydra`, `john`, `hashcat`. Fallback: `pwn_eval` + `Corpus`.

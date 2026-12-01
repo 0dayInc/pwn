@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-117 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::Packet, extro_packet, PWN::Plugins::Tor; PWN::SDR, extro_rf_tune
+PWN::Net::Packet, extro_packet, PWN::Net::Tor; PWN::Hardware::SDR, extro_rf_tune
 
 ## Procedure
 

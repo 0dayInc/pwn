@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-100 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::TransparentBrowser, PWN::Plugins::URIScheme; PWN::SAST BannedFunctionCallsC / UseAfterFree, PWN::Plugins::Assembly
+PWN::HTTP::TransparentBrowser, PWN::HTTP::URIScheme; PWN::SAST BannedFunctionCallsC / UseAfterFree, PWN::RE::Assembly
 
 ## Procedure
 

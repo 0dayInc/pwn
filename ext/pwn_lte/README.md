@@ -48,7 +48,7 @@ cmake -S /tmp/pwn-srsran-iq -B /tmp/pwn-srsran-iq/build \
   -DENABLE_WERROR=OFF
 cmake --build /tmp/pwn-srsran-iq/build --target srsran_phy -j4
 ruby ext/pwn_lte/build.rb /tmp/pwn-srsran-iq
-PWN_TEST_LTE_NATIVE=1 bundle exec rspec spec/lib/pwn/sdr/decoder/lte_spec.rb
+PWN_TEST_LTE_NATIVE=1 bundle exec rspec spec/lib/pwn/hardware/sdr/decoder/lte_spec.rb
 ```
 
 A cached missing SCTP path during configuration was resolved after installing

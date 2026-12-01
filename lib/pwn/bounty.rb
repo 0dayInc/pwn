@@ -5,7 +5,10 @@ module PWN
   # into memory only when they're needed. For more information, see:
   # http://www.rubyinside.com/ruby-techniques-revealed-autoload-1652.html
   module Bounty
-    autoload :LifecycleAuthzReplay, 'pwn/bounty/lifecycle_authz_replay'
+    autoload :AppCobaltIO, 'pwn/bounty/app_cobalt_io'
+    autoload :BugCrowd, 'pwn/bounty/bug_crowd'
+    autoload :Synack, 'pwn/bounty/synack'
+    autoload :HackerOne, 'pwn/bounty/hacker_one'
 
     # Display a List of Every PWN::Bounty Module
 

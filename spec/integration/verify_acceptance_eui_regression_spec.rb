@@ -9,8 +9,8 @@ RSpec.describe 'EUI-LOGIC-001 acceptance through CLI, DAG, Dispatch, Registry an
   before do
     allow(Dir).to receive(:home).and_return(@tmp)
     stub_const('PWN::AI::Agent::TaskDAG::ROOT', File.join(@tmp, 'runs'))
-    stub_const('PWN::Plugins::ArtifactRegistry::ROOT', File.join(@tmp, 'artifacts'))
-    allow(PWN::Config).to receive(:refresh_env).and_return(PWN::Env)
+    stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(@tmp, 'artifacts'))
+    allow(PWN::Config::Mgmt).to receive(:refresh_env).and_return(PWN::Config::Env)
     @saved_runtime = Thread.current[:pwn_request_runtime]
     Thread.current[:pwn_request_runtime] = nil
     @agent_cfg[:artifact_max_tokens] = 1024
@@ -123,8 +123,8 @@ RSpec.describe 'EUI-LOGIC-001 acceptance through CLI, DAG, Dispatch, Registry an
     preload = File.join(@tmp, 'offline-config.rb')
     File.write(preload, <<~RUBY)
       require 'pwn'
-      PWN::Config.define_singleton_method(:refresh_env) { |_opts = {}| PWN::Env }
-      PWN::Env[:ai] = { active: :ollama, module_reflection: false, agent: { artifact_max_tokens: 1024 } }
+      PWN::Config::Mgmt.define_singleton_method(:refresh_env) { |_opts = {}| PWN::Config::Env }
+      PWN::Config::Env[:ai] = { active: :ollama, module_reflection: false, agent: { artifact_max_tokens: 1024 } }
     RUBY
     command = [RbConfig.ruby, '-I', File.expand_path('../../lib', __dir__), '-r', preload, File.expand_path('../../bin/pwn-ai', __dir__)]
     stdout, stderr, status = Open3.capture3({ 'HOME' => @tmp }, *command, '--execute', approval, '--mission', 'acceptance', chdir: @tmp)

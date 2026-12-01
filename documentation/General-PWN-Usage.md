@@ -18,18 +18,18 @@ $ pwn setup --migrate --fix   # after `gem update pwn`: verify + autofix ~/.pwn 
 ```
 
 See [Installation](Installation.md) for every flag and the
-`PWN::Setup` / `PWN::Migrate` API. Unspecified `pwn-ai` writes use
+`PWN::Setup` / `PWN::Config::Migrate` API. Unspecified `pwn-ai` writes use
 `~/.pwn/workspaces/runtime`; see [Operability](Operability.md).
 
 ## Inside the REPL
 
 ```ruby
 PWN.help                            # top-level help
-PWN::Plugins.constants.sort         # list all 107 plugins
-PWN::Plugins::NmapIt.help           # per-plugin usage
+PWN::Scan.constants.sort            # list scan modules
+PWN::Scan::NmapIt.help           # per-plugin usage
 PWN::Setup.check                    # capability doctor from inside the REPL
-PWN::Migrate.status                 # ~/.pwn state-file compatibility rows
-ls PWN::Plugins::BurpSuite          # Pry: list methods
+PWN::Config::Migrate.status                 # ~/.pwn state-file compatibility rows
+ls PWN::Scan::BurpSuite          # Pry: list methods
 show-source PWN::SAST::SQL.scan     # Pry: read the code
 history                             # what you've typed → copy into a driver
 ```
@@ -55,7 +55,7 @@ history                             # what you've typed → copy into a driver
 ### Concurrent mesh reception and reply routing
 
 `pwn-mesh` keeps the selected primary transport for manual TX and RX. A
-nonempty `plugins.meshtastic.mqtt` configuration also opens an independent
+nonempty `runtime.repl.mesh.mqtt` configuration also opens an independent
 MQTT receiver when the primary is Serial, Bluetooth, or TCP. Missing/empty
 MQTT configuration makes no additional connection attempt; primary MQTT uses
 only one subscription. MQTT connection failures leave the primary usable and
@@ -116,7 +116,7 @@ Multiple configured names may share a PSK without changing the reply channel.
 Radio replies retain the received slot; an unnamed slot with an ambiguous PSK
 needs an explicit `radio_index` mapping rather than choosing the first key.
 
-AI conversations use durable `PWN::Sessions` transcripts scoped to the sender,
+AI conversations use durable `PWN::AI::Sessions` transcripts scoped to the sender,
 network/channel, private channel key and destination. Reconnecting or receiving
 the same scope on another transport keeps that history; ordinary non-`@ai` RX
 does not create an AI session. Session/runtime/provider errors are reported as
@@ -129,21 +129,21 @@ they close the failed receiver without a Ruby thread crash dump. Use
 
 ```ruby
 # 1. discover
-nmap = PWN::Plugins::NmapIt.port_scan(target: 'scanme.nmap.org')
+nmap = PWN::Scan::NmapIt.port_scan(target: 'scanme.nmap.org')
 
 # 2. drive traffic through Burp
-burp = PWN::Plugins::BurpSuite.start(headless: true)
-b    = PWN::Plugins::TransparentBrowser.open(
+burp = PWN::Scan::BurpSuite.start(headless: true)
+b    = PWN::HTTP::TransparentBrowser.open(
          browser_type: :headless, proxy: 'http://127.0.0.1:8080')
 b[:browser].goto 'http://scanme.nmap.org'
 
 # 3. active scan
-scan = PWN::Plugins::BurpSuite.active_scan(burp_obj: burp,
+scan = PWN::Scan::BurpSuite.active_scan(burp_obj: burp,
          target_url: 'http://scanme.nmap.org')
 
 # 4. report
 # Burp output is not SAST input; use its own report generator.
-PWN::Plugins::BurpSuite.generate_scan_report(
+PWN::Scan::BurpSuite.generate_scan_report(
   burp_obj: burp, target_url: 'http://scanme.nmap.org',
   output_dir: '/tmp/out', report_type: 'HTML')
 ```

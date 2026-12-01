@@ -8,7 +8,7 @@ commands.
 
 ## Why Pry (not IRB)?
 
-- `ls PWN::Plugins::BurpSuite` - instant method listing
+- `ls PWN::Scan::BurpSuite` - instant method listing
 - `show-source` / `show-doc` - read any plugin without leaving the shell
 - `edit -m` - patch a method live and retry
 - `wtf?` - full backtrace of the last exception
@@ -86,37 +86,37 @@ the LLM to manufacture provenance.
 
 | Command | Implemented in | Purpose |
 |---|---|---|
-| `pwn-ai` | `Agent::Loop` | Enter the AI agent TUI |
-| `pwn-vault` | `PWN::Plugins::Vault` | Decrypt, edit `~/.pwn/pwn.yaml`, re-encrypt. Stays in the editor until `PWN::Config` accepts the file. |
-| `pwn-asm` | `Plugins::Assembly` | Multiline asm ↔ opcodes workbench |
-| `pwn-mesh` | `Meshtastic` gem | Meshtastic serial / bluetooth / TCP / MQTT client (Ruby ≥ 4.0; `plugins.meshtastic.transport`). Inside the mesh TUI, leading-slash menus (`/channel`, `/transport`, `/device`, `/status`, `/help`, `/back`) configure the session locally and are not sent as mesh text. TAB completes those commands. |
-| `pwn-ai-memory` | `PWN::Memory` | View/edit persistent memory |
-| `pwn-ai-sessions` | `PWN::Sessions` | List/view/delete transcripts |
-| `pwn-ai-cron` | `PWN::Cron` | List/run/toggle scheduled jobs |
+| `pwn-ai` | `PWN::Runtime::REPL::AIConsole` → `PWN::AI::Agent::Loop` | Enter the AI agent curses console (`runtime.repl.aiconsole.theme`) |
+| `pwn-vault` | `PWN::Vault` | Decrypt, edit `~/.pwn/pwn.yaml`, re-encrypt. Stays in the editor until `PWN::Config::Mgmt` accepts the file. |
+| `pwn-asm` | `PWN::Runtime::REPL::ASM` → `PWN::RE::Assembly` | Multiline asm ↔ opcodes workbench (`runtime.repl.asm.{arch,endian,theme}`) |
+| `pwn-mesh` | `Meshtastic` gem | Meshtastic serial / bluetooth / TCP / MQTT client (Ruby ≥ 4.0; `runtime.repl.mesh.transport`). Inside the mesh TUI, leading-slash menus (`/channel`, `/transport`, `/device`, `/status`, `/help`, `/back`) configure the session locally and are not sent as mesh text. TAB completes those commands. |
+| `pwn-ai-memory` | `PWN::AI::Memory` | View/edit persistent memory |
+| `pwn-ai-sessions` | `PWN::AI::Sessions` | List/view/delete transcripts |
+| `pwn-ai-cron` | `PWN::AI::Cron` | List/run/toggle scheduled jobs |
 | `pwn-ai-delegate` | `Agent::Swarm` | Send one request to a persona |
-| `toggle-debug` | `Agent::Loop` / `Plugins::Log` | Stage log per operator request to `~/.pwn/logs/pwn-ai-DEBUG-<SESSION_ID>-R<N>.log` |
-| `toggle-trace` | `Agent::Loop` / `Plugins::Log` | Turns `toggle-debug` on with TracePoint; ENTER after each engine/tool step. Pry.config, not Env. Off turns both off. |
-| `toggle-pwn-ai-speaks` | `Plugins::Voice` | TTS every final answer on/off |
+| `toggle-debug` | `Agent::Loop` / `PWN::Log::Log` | Stage log per operator request to `~/.pwn/logs/pwn-ai-DEBUG-<SESSION_ID>-R<N>.log` |
+| `toggle-trace` | `Agent::Loop` / `PWN::Log::Log` | Turns `toggle-debug` on with TracePoint; ENTER after each engine/tool step. Pry.config, not Env. Off turns both off. |
+| `toggle-pwn-ai-speaks` | `PWN::Comms::Voice` | TTS every final answer on/off |
 | `welcome-banner` | `PWN::Banner` | Redraw a random banner |
 | `toggle-pager` | Pry | Page long output on/off |
 | `back` | - | Leave `pwn-ai` / `pwn-asm` / `pwn-mesh` sub-REPL |
 
 ## pwn-mesh slash commands
 
-Typed at the mesh TX prompt (leading `/`). `/` or `/menu` opens a boxed curses menu (arrows/j/k, Enter, Esc). `/channel`, `/transport`, and `/device` without an argument open the same kind of list. Explicit `/channel LongFast` still jumps without a menu. Commands are local — they are not published as Meshtastic text. Changes update `PWN::Env[:plugins][:meshtastic]` and persist to `~/.pwn/pwn.yaml` when the vault decryptor is available; a live session reconnects so RX follows the new channel or radio.
+Typed at the mesh TX prompt (leading `/`). `/` or `/menu` opens a boxed curses menu (arrows/j/k, Enter, Esc). `/channel`, `/transport`, and `/device` without an argument open the same kind of list. Explicit `/channel LongFast` still jumps without a menu. Commands are local — they are not published as Meshtastic text. Changes update `PWN::Config::Env.dig(:runtime, :repl, :mesh)` and persist to `~/.pwn/pwn.yaml` when the vault decryptor is available; a live session reconnects so RX follows the new channel or radio.
 
 | Command | Purpose |
 |---|---|
 | `/help` | List mesh slash commands |
 | `/status` | Show active transport, device, and channel |
-| `/channel list` | List named `plugins.meshtastic.channel` blocks (`*` = active) |
+| `/channel list` | List named `runtime.repl.mesh.channel` blocks (`*` = active) |
 | `/channel <name>` | Switch the active channel (e.g. `LongFast`) |
 | `/transport list` | List `auto` / `serial` / `bluetooth` / `tcp` / `mqtt` |
 | `/transport <kind>` | Pin a connection type (`auto` re-enables serial → bluetooth → tcp → mqtt probe) |
 | `/device list` | List serial ports, BLE Meshtastic addresses, or the configured TCP/MQTT host |
 | `/device <id>` | Switch radio for the active transport (`/dev/ttyACM0`, BLE MAC, `host:port`) |
 | `/msg [!nodeid|channel] <text>` | Send a DM to `!nodeid`, or a broadcast on a named channel. Omit the target to reuse the last incoming DM sender or channel. A compose line without `/msg` goes to the active channel. Also `@!aabbccdd text` on a normal send. |
-| `/toggle-dispatch-to-pwn-ai` | Off by default. When on, pwn-ai answers only if the source channel is encrypted, listed in `plugins.meshtastic.ai_whitelist`, and the text begins with `@ai`. DMs are allowed when they reside on a whitelisted channel. Uses `PWN::Env[:ai][:active]`. |
+| `/toggle-dispatch-to-pwn-ai` | Off by default. When on, pwn-ai answers only if the source channel is encrypted, listed in `runtime.repl.mesh.ai_whitelist`, and the text begins with `@ai`. DMs are allowed when they reside on a whitelisted channel. Uses `PWN::Config::Env[:ai][:active]`. |
 | `/back` | Leave pwn-mesh (same as `back` / CTRL+D) |
 
 Typing `/` shows matching commands in the TX pane (ncurses hides Reline's dropdown). TAB still completes `/…` commands, channel names, transports, and device ids.

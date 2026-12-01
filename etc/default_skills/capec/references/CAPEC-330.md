@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-330 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::TransparentBrowser, PWN::Plugins::URIScheme
+PWN::HTTP::TransparentBrowser, PWN::HTTP::URIScheme
 
 ## Procedure
 

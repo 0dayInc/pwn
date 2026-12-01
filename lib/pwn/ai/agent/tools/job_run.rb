@@ -32,10 +32,10 @@ PWN::AI::Agent::Registry.register(
     command = args[:command] || args[:cmd]
     if args[:jobs]
       payload = JSON.generate(jobs: args[:jobs], artifact_dir: args[:artifact_dir])
-      script = 'r=PWN::Plugins::Jobs.graph(JSON.parse(ARGV.fetch(0), symbolize_names:true)); puts JSON.generate(r); exit(r[:ok] ? 0 : 1)'
+      script = 'r=PWN::Runtime::Jobs.graph(JSON.parse(ARGV.fetch(0), symbolize_names:true)); puts JSON.generate(r); exit(r[:ok] ? 0 : 1)'
       command = Shellwords.join([RbConfig.ruby, '-I', File.expand_path('../../../..', __dir__), '-rpwn', '-rjson', '-e', script, payload])
     end
-    row = PWN::Plugins::Jobs.start(command: command, session_id: args[:session_id] || args[:tag] || Thread.current[:pwn_session_id], max_runtime: args[:max_runtime], cwd: args[:cwd], env: args[:env]&.transform_keys(&:to_s), idempotency_key: args[:idempotency_key])
+    row = PWN::Runtime::Jobs.start(command: command, session_id: args[:session_id] || args[:tag] || Thread.current[:pwn_session_id], max_runtime: args[:max_runtime], cwd: args[:cwd], env: args[:env]&.transform_keys(&:to_s), idempotency_key: args[:idempotency_key])
     if defined?(PWN::AI::Agent::Mission) && (mid = PWN::AI::Agent::Mission.active_id)
       PWN::AI::Agent::Mission.note_job!(id: mid, job_id: row[:id], idempotent: !args[:idempotency_key].to_s.empty?, log_offset: 0, command: command, idempotency_key: args[:idempotency_key])
     end
@@ -55,7 +55,7 @@ PWN::AI::Agent::Registry.register(
   },
   handler: lambda { |args|
     id = args[:id] || args['id']
-    id ? PWN::Plugins::Jobs.status(id: id) : PWN::Plugins::Jobs.list(limit: 20)
+    id ? PWN::Runtime::Jobs.status(id: id) : PWN::Runtime::Jobs.list(limit: 20)
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -71,7 +71,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::Jobs.result(id: args[:id] || args['id'], lines: args[:lines] || args['lines'])
+    PWN::Runtime::Jobs.result(id: args[:id] || args['id'], lines: args[:lines] || args['lines'])
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -89,7 +89,7 @@ PWN::AI::Agent::Registry.register(
   handler: lambda { |args|
     args = args.transform_keys(&:to_sym)
     length = (args[:length] || PWN::AI::Agent::Result.page_length).to_i.clamp(1, PWN::AI::Agent::Result.page_length)
-    PWN::Plugins::Jobs.tail(id: args[:id] || args[:handle], offset: args[:offset] || 0, length: length)
+    PWN::Runtime::Jobs.tail(id: args[:id] || args[:handle], offset: args[:offset] || 0, length: length)
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -105,6 +105,6 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::Jobs.job_kill(id: args[:id] || args[:handle] || args['id'] || args['handle'])
+    PWN::Runtime::Jobs.job_kill(id: args[:id] || args[:handle] || args['id'] || args['handle'])
   }
 )

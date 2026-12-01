@@ -14,12 +14,12 @@ of general improvement. See [Operability](Operability.md).
 
 | Store | File | Write tool | Read tool | Injected as |
 |---|---|---|---|---|
-| **Memory** | `memory.json` (+ `memory.idx`) | `memory_remember` | `memory_recall` · `PWN::MemoryIndex.recall_semantic` | `MEMORY` block - durable facts / prefs / lessons / env. **Relevance-ranked** for the current request via a local embedding index when `ai.ollama.embed_model` is available; falls back to newest-first otherwise. |
+| **Memory** | `memory.json` (+ `memory.idx`) | `memory_remember` | `memory_recall` · `PWN::AI::Memory::Index.recall_semantic` | `MEMORY` block - durable facts / prefs / lessons / env. **Relevance-ranked** for the current request via a local embedding index when `ai.providers.ollama.embed_model` is available; falls back to newest-first otherwise. |
 | **Skills** | `skills/<name>/SKILL.md` | `skill_create` · `skill_migrate_legacy` · `learning_distill_skill` | `skill_list` · `skill_view` · `skills_recall` | Catalog counts and bundled groups; local skill bodies and references are read on demand, not inserted as system instructions. |
 | **Policy** | `policy.json` + `policy_traj.jsonl` | Loop `begin_episode` / `observe_step` / `finish` | `policy_stats` · `policy_evaluate` · `policy_recommend` | `POLICY` block - live tabular Q / REINFORCE. Advisory rank only. Disable with `ai.agent.policy: false`. |
 | **Learning** | `learning.jsonl` | `learning_note_outcome` · `learning_reflect` | `learning_outcomes` · `learning_stats` · `Learning.exemplars_for` | `LEARNING` block - recent outcomes + success_rate. Prior *successful* traces are also spliced in as **few-shot exemplars** for local models. |
 | **Mistakes** | `mistakes.json` | `mistakes_record` · `mistakes_resolve` · *auto on failure* | `mistakes_list` | `KNOWN MISTAKES` + `KNOWN FIXES` blocks - do-NOT-repeat + do-THIS-instead |
-| **Metrics** | `metrics.json` | *automatic* (every Dispatch) plus `Metrics.record_attempt` | `metrics_summary` | `TOOL EFFECTIVENESS` block, plus ESR and ASR on the health line. |
+| **Metrics** | `metrics.json` + `logs/mission_metrics.jsonl` | *automatic* (every Dispatch) plus `Metrics.record_attempt`; one mission row per top-level request via `Metrics.record_mission` | `metrics_summary` · `Metrics.mission_trend` · `Metrics.mission_priors` | `TOOL EFFECTIVENESS` block, ESR and ASR on the health line, and the `MISSION PRIORS` block (act/recon only, after 3 host-verified completions of the request class). |
 
 ## Exploit and attack rates
 
@@ -29,11 +29,40 @@ ESR is `verified_exploit_tools / vulnerable_tools`. The numerator uses distinct 
 
 ASR is `successful_attacks / total_attack_attempts`. Every attack attempt increments the denominator. A reproduced impact, a still-open retest, or an accepted `chain_impact` increments the numerator. This one is an attempt ratio, not a set of tool names.
 
-`Learning.rsi_tick` compares the current ESR with the previous snapshot. A drop writes a lesson tagged `rsi`. `Loop` already calls `Learning.auto_introspect`, and that path calls `rsi_tick`. A green rake is not an ESR sample. The default suite does not hit a live target.
+`Learning::Learning.rsi_tick` compares the current ESR with the previous snapshot. A drop writes a lesson tagged `rsi`. `Loop` already calls `Learning::Learning.auto_introspect`, and that path calls `rsi_tick`. A green rake is not an ESR sample. The default suite does not hit a live target.
+
+## Mission efficiency ledger
+
+The second signal `rsi_tick` reads is per request class rather than per attack.
+`Loop.run` wraps every top-level MISSION CONTROL request in `Metrics.mission_begin!`
+/ `mission_close!`; the close appends one row to `~/.pwn/logs/mission_metrics.jsonl`
+with elapsed seconds, provider hops, tool calls, tokens, the tools used, the
+outcome status and `success` (true only for a host-verified `complete`, nil when
+cancelled). Nested critic and Swarm loops add to the parent's counters instead of
+writing their own row. The request class is the intent plus the two toolsets
+`Registry.rank` puts first for the request text.
+
+- `Metrics.mission_trend(request_class:, window: 6)` compares the newest six
+  missions with the six before them (medians of elapsed, hops, tool calls,
+  tokens, plus completion rate). More than 25% worse with at least four rows on
+  each side, or a completion rate down by 0.15 or more, is a regression.
+- `Metrics.mission_priors(request_class:)` returns the `MISSION PRIORS` block
+  (typical cost of host-verified completions, the tools the cheapest ones used
+  most, the weakest tool of the class). `PromptBuilder` injects it, uncached, into
+  act/recon prompts once three completions exist. It is evidence, not a plan.
+- `rsi_tick` writes the outcome `RSI mission efficiency regressed` (`success: false`,
+  tags `rsi efficiency` plus the regressed dimensions) on a regression; nightly
+  `Curriculum.practice` then sees it with the other failed outcomes.
+- `Metrics.scoreboard[:missions]` summarizes the newest twenty non-cancelled
+  missions for the METRICS block and the `HEALTH` line.
+
+Flags: `ai.agent.mission_ledger` and `ai.agent.mission_priors` (both default
+true, read through `Loop.agent_flag`). See
+[MISSION CONTROL autonomy](Mission-Control-Autonomy.md).
 
 ## Memory write guard
 
-`PWN::Memory.save` will not replace a non-empty `memory.json` with an empty
+`PWN::AI::Memory.save` will not replace a non-empty `memory.json` with an empty
 hash unless `force: true` is set. That keeps a bad load/consolidate path from
 wiping durable facts, preferences, and lessons. Clearing is still available via
 `memory_clear` (uses force) or `save(mem: {}, force: true)`.
@@ -47,7 +76,7 @@ wiping durable facts, preferences, and lessons. Clearing is still available via
      successful trace between system and user - 1 concrete example beats 25
      abstract lessons for a small model.
 3. (local model) Loop.plan_first forces a numbered tool plan BEFORE dispatch.
-4. Dispatch runs a tool              → Metrics.record(tool, ok?, ms, engine:)
+4. Dispatch runs a tool              → Metrics.record(tool, ok?, ms, engine:) + Metrics.mission_count!(:tool_calls)
    ↳ Policy.observe_step              → hygiene reward (semantic_ok) into the live MDP episode
    ↳ tool FAILED?                    → Mistakes.record(tool, error)  (count++, cross-session)
    ↳ same sig ≥3×?                   → guard_repeated_failure + inline correction_hint
@@ -55,8 +84,10 @@ wiping durable facts, preferences, and lessons. Clearing is still available via
 5. Agent senses the world (opt)      → extro_verify / watch / rf_tune / osint / serial / telecomm / packet / vision / voice / intel / observe
    ↳ extro_verify → :refuted         → Mistakes.record(tool:'assumption', ...)  # proactive
    ↳ extro_verify → :confirmed       → observe(:intel, ttl:30d)
-6. Final answer produced             -> Learning.auto_introspect(session_id)  (deferred after reply by default)
+6. Final answer produced             -> Learning::Learning.auto_introspect(session_id)  (deferred after reply by default)
    ↳ Reward.judge (cheap LLM ORM)    → Policy.finish (terminal reward; Q + REINFORCE update)
+   ↳ rsi_tick                        → ESR snapshot + Metrics.mission_trend(request class) → outcome 'RSI mission efficiency regressed' on regression
+   ↳ Loop.run ensure                 → Metrics.mission_close! → ~/.pwn/logs/mission_metrics.jsonl (one row per top-level mission)
    ↳ (local) fact_check_local_final  → auto extro_verify every CVE/version claim in the answer
    ↳ if auto_extrospect enabled      → Extrospection.auto_extrospect  # AUTO_SECTIONS only
 7. Reflect.on(engine: reflect_engine)→ Memory.remember(lesson_xxxx, ...)   # teacher-student: a
@@ -114,7 +145,7 @@ metadata:
 - T1190
 ```
 
-`PWN::Config.parse_skill_references` reads both the YAML `metadata.references`
+`PWN::Config::Mgmt.parse_skill_references` reads both the YAML `metadata.references`
 **and** the `## References` section, deduplicates, and exposes them via
 `skill_view(name)[:references]`.
 
@@ -133,7 +164,7 @@ bundled skills into `~/.pwn/skills/` when the name is missing:
 | `deep-exploitation` | Crash / primitive to reliable PoC |
 | `bug-bounty-hunting` | Program scope, Burp, authz replay, report |
 | `sast-code-scans` | `PWN::SAST::Factory` / `pwn_sast` + reports |
-| `reverse-engineering-binaries` | checksec, disasm, `PWN::Plugins::Assembly` |
+| `reverse-engineering-binaries` | checksec, disasm, `PWN::RE::Assembly` |
 | `penetration-testing` | PTES / NIST / OSSTMM / ISSAF engagement loop |
 | `web-application-penetration-testing` | OWASP WSTG / ASVS / API Top 10 |
 | `red-teaming` | MITRE ATT&CK, TIBER-EU, Kill Chain |
@@ -162,8 +193,8 @@ are updated on migrate when `lib/pwn` changes.
 | `metrics_reset(confirm: true)` | fixed a broken tool; stale 0 % is misleading |
 | `skill_delete(name)` | auto-distilled skill turned out low-quality |
 | `learning_auto_introspect_toggle(enabled: false)` | during noisy fuzz loops |
-| `PWN::MemoryIndex.reset` | new engagement - drop the local embedding index (`memory.idx`) so it rebuilds against the fresh `memory.json` |
-| `PWN::AI::Agent::Learning.export_finetune(format: :sharegpt)` | you have enough **high-score** sessions for SFT (drops low scores / HER soft rows and compresses traces by process reward) |
+| `PWN::AI::Memory::Index.reset` | new engagement - drop the local embedding index (`memory.idx`) so it rebuilds against the fresh `memory.json` |
+| `PWN::AI::Agent::Learning::Learning.export_finetune(format: :sharegpt)` | you have enough **high-score** sessions for SFT (drops low scores / HER soft rows and compresses traces by process reward) |
 | `memory_lean` / `sessions_lean` / `mistakes_lean` | trim ephemeral or oversized state; never drop protected prefs or open mistakes |
 | `learning_gc_stores` | one coordinated lean pass across the RL stores (supports `dry_run: true`) |
 
@@ -269,7 +300,7 @@ episode:
 
 1. `begin_episode` opens before the first tool rank.
 2. `observe_step` writes a hygiene reward after each tool (`semantic_ok`).
-3. `finish` (from `Learning.auto_introspect`, or Loop if introspect is skipped)
+3. `finish` (from `Learning::Learning.auto_introspect`, or Loop if introspect is skipped)
    records the resolved outcome. Unknown outcomes do not train; positive terminal
    credit requires independently attributed action IDs, not judge prose alone.
 

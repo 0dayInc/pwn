@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'pwn/ai/agent/registry'
-require 'pwn/ai/agent/reward'
+require 'pwn/ai/agent/learning/reward'
 
 # Expose the Outcome/Process Reward Model + preference-pair ledger to the
 # model so it can (a) score itself, (b) inspect whether its own success
@@ -28,9 +28,9 @@ PWN::AI::Agent::Registry.register(
       required: %w[request final]
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Reward) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Reward) },
   handler: lambda { |args|
-    PWN::AI::Agent::Reward.judge(request: args[:request], final: args[:final], session_id: args[:session_id], commit: false)
+    PWN::AI::Agent::Learning::Reward.judge(request: args[:request], final: args[:final], session_id: args[:session_id], commit: false)
   }
 )
 
@@ -53,8 +53,8 @@ PWN::AI::Agent::Registry.register(
       required: %w[request session_id]
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Reward) },
-  handler: ->(args) { PWN::AI::Agent::Reward.prm(request: args[:request], session_id: args[:session_id]) }
+  check: -> { defined?(PWN::AI::Agent::Learning::Reward) },
+  handler: ->(args) { PWN::AI::Agent::Learning::Reward.prm(request: args[:request], session_id: args[:session_id]) }
 )
 
 PWN::AI::Agent::Registry.register(
@@ -69,8 +69,8 @@ PWN::AI::Agent::Registry.register(
                  'a lie".',
     parameters: { type: 'object', properties: {}, required: [] }
   },
-  check: -> { defined?(PWN::AI::Agent::Reward) },
-  handler: ->(_args) { PWN::AI::Agent::Reward.sentinel }
+  check: -> { defined?(PWN::AI::Agent::Learning::Reward) },
+  handler: ->(_args) { PWN::AI::Agent::Learning::Reward.sentinel }
 )
 
 PWN::AI::Agent::Registry.register(
@@ -91,8 +91,8 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Reward) },
-  handler: ->(args) { PWN::AI::Agent::Reward.preferences(limit: args[:limit] || 50, source: args[:source]) }
+  check: -> { defined?(PWN::AI::Agent::Learning::Reward) },
+  handler: ->(args) { PWN::AI::Agent::Learning::Reward.preferences(limit: args[:limit] || 50, source: args[:source]) }
 )
 
 PWN::AI::Agent::Registry.register(
@@ -116,9 +116,9 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Reward) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Reward) },
   handler: lambda { |args|
-    PWN::AI::Agent::Reward.export_dpo(
+    PWN::AI::Agent::Learning::Reward.export_dpo(
       format: args[:format],
       out: args[:out],
       balance: args.key?(:balance) ? args[:balance] : true,
@@ -144,8 +144,8 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Reward) && PWN::AI::Agent::Reward.respond_to?(:warm_sentinel) },
-  handler: ->(args) { PWN::AI::Agent::Reward.warm_sentinel(limit: args[:limit] || 120) }
+  check: -> { defined?(PWN::AI::Agent::Learning::Reward) && PWN::AI::Agent::Learning::Reward.respond_to?(:warm_sentinel) },
+  handler: ->(args) { PWN::AI::Agent::Learning::Reward.warm_sentinel(limit: args[:limit] || 120) }
 )
 
 PWN::AI::Agent::Registry.register(
@@ -162,10 +162,10 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Reward) && PWN::AI::Agent::Reward.respond_to?(:scrub_preferences) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Reward) && PWN::AI::Agent::Learning::Reward.respond_to?(:scrub_preferences) },
   handler: lambda { |args|
     dry = args.key?(:dry_run) ? args[:dry_run] : true
-    PWN::AI::Agent::Reward.scrub_preferences(dry_run: dry)
+    PWN::AI::Agent::Learning::Reward.scrub_preferences(dry_run: dry)
   }
 )
 
@@ -184,9 +184,9 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Reward) && PWN::AI::Agent::Reward.respond_to?(:preference_balance) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Reward) && PWN::AI::Agent::Learning::Reward.respond_to?(:preference_balance) },
   handler: lambda { |args|
-    PWN::AI::Agent::Reward.preference_balance(
+    PWN::AI::Agent::Learning::Reward.preference_balance(
       limit: args[:limit] || 10_000,
       scrub: args.key?(:scrub) ? args[:scrub] : true
     )
@@ -207,8 +207,8 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Reward) && PWN::AI::Agent::Reward.respond_to?(:generator_mix) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Reward) && PWN::AI::Agent::Learning::Reward.respond_to?(:generator_mix) },
   handler: lambda { |args|
-    PWN::AI::Agent::Reward.generator_mix(limit: args[:limit])
+    PWN::AI::Agent::Learning::Reward.generator_mix(limit: args[:limit])
   }
 )

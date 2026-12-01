@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'pwn/ai/agent/registry'
-require 'pwn/sessions'
+require 'pwn/ai/sessions'
 
 PWN::AI::Agent::Registry.register(
   name: 'session_recall',
@@ -22,27 +22,27 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::Sessions) },
+  check: -> { defined?(PWN::AI::Sessions) },
   handler: lambda { |args|
     exclude = ''
-    exclude = PWN::Memory.current_session_id if defined?(PWN::Memory) && PWN::Memory.respond_to?(:current_session_id)
-    PWN::Sessions.recall(
+    exclude = PWN::AI::Memory.current_session_id if defined?(PWN::AI::Memory) && PWN::AI::Memory.respond_to?(:current_session_id)
+    PWN::AI::Sessions.recall(
       query: args[:query],
       limit: args[:limit] || 12,
       exclude_session_id: exclude,
       include_current: args[:include_current] == true
     ).tap do |hits|
       sid = exclude.to_s
-      next if sid.empty? || !defined?(PWN::Plugins::ArtifactRegistry)
+      next if sid.empty? || !defined?(PWN::Runtime::ArtifactRegistry)
 
-      artifacts = PWN::Plugins::ArtifactRegistry.list(session_id: sid)
+      artifacts = PWN::Runtime::ArtifactRegistry.list(session_id: sid)
       hits[:artifacts] = artifacts if hits.is_a?(Hash)
       hits << { artifacts: artifacts } if hits.is_a?(Array) && artifacts.any?
     end
   }
 )
 
-# Thin wrappers around PWN::Sessions so the model can DISCOVER and INSPECT
+# Thin wrappers around PWN::AI::Sessions so the model can DISCOVER and INSPECT
 # the JSONL transcripts that learning_reflect / learning_distill_skill
 # consume. Without these the model has to blindly `shell("ls ~/.pwn/sessions")`
 # and guess a session_id — this closes that gap in the learning loop.
@@ -66,9 +66,9 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::Sessions) },
+  check: -> { defined?(PWN::AI::Sessions) },
   handler: lambda { |args|
-    PWN::Sessions.catalog(limit: args[:limit] || 25, offset: args[:offset], current_session_id: Thread.current[:pwn_session_id])
+    PWN::AI::Sessions.catalog(limit: args[:limit] || 25, offset: args[:offset], current_session_id: Thread.current[:pwn_session_id])
   }
 )
 
@@ -83,19 +83,19 @@ PWN::AI::Agent::Registry.register(
     parameters: {
       type: 'object',
       properties: {
-        session_id: { type: 'string', description: 'PWN::Sessions id (basename without .jsonl).' },
+        session_id: { type: 'string', description: 'PWN::AI::Sessions id (basename without .jsonl).' },
         max_entries: { type: 'integer', default: 200, description: 'Cap on transcript entries returned.' },
         truncate: { type: 'integer', default: 400, description: 'Chars to keep per entry content.' }
       },
       required: %w[session_id]
     }
   },
-  check: -> { defined?(PWN::Sessions) },
+  check: -> { defined?(PWN::AI::Sessions) },
   handler: lambda { |args|
     sid   = args[:session_id].to_s
     cap   = (args[:max_entries] || 200).to_i
     trunc = (args[:truncate] || 400).to_i
-    rows  = PWN::Sessions.load(session_id: sid)
+    rows  = PWN::AI::Sessions.load(session_id: sid)
     raise ArgumentError, "no such session: #{sid}" if rows.empty?
 
     entries = rows.first(cap).map do |e|
@@ -129,14 +129,14 @@ PWN::AI::Agent::Registry.register(
       required: %w[session_id]
     }
   },
-  check: -> { defined?(PWN::Sessions) },
+  check: -> { defined?(PWN::AI::Sessions) },
   handler: lambda { |args|
     sid = args[:session_id].to_s
     raise ArgumentError, 'session_id is required' if sid.empty?
 
     {
       session_id: sid,
-      deleted: PWN::Sessions.delete(session_id: sid, force: args[:force] == true)
+      deleted: PWN::AI::Sessions.delete(session_id: sid, force: args[:force] == true)
     }
   }
 )
@@ -150,12 +150,12 @@ PWN::AI::Agent::Registry.register(
                  'total_lines, oldest, newest, disk_bytes.',
     parameters: { type: 'object', properties: {}, required: [] }
   },
-  check: -> { defined?(PWN::Sessions) },
+  check: -> { defined?(PWN::AI::Sessions) },
   handler: lambda { |_args|
-    listing = PWN::Sessions.list(include_hidden: true)
-    PWN::Sessions.stats.merge(
+    listing = PWN::AI::Sessions.list(include_hidden: true)
+    PWN::AI::Sessions.stats.merge(
       disk_bytes: listing.sum { |s| s[:size].to_i },
-      dir: PWN::Sessions.sessions_dir
+      dir: PWN::AI::Sessions.sessions_dir
     )
   }
 )
@@ -171,12 +171,12 @@ PWN::AI::Agent::Registry.register(
                  'without copy-pasting from the system-prompt banner.',
     parameters: { type: 'object', properties: {}, required: [] }
   },
-  check: -> { defined?(PWN::Sessions) },
+  check: -> { defined?(PWN::AI::Sessions) },
   handler: lambda { |_args|
     sid = nil
-    sid = PWN::Env.dig(:ai, :session_id) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+    sid = PWN::Config::Env.dig(:ai, :session_id) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
     sid ||= (Pry.config.pwn_ai_session_id if defined?(Pry) && Pry.respond_to?(:config) && Pry.config.respond_to?(:pwn_ai_session_id))
-    path = sid ? File.join(PWN::Sessions.sessions_dir, "#{sid}.jsonl") : nil
+    path = sid ? File.join(PWN::AI::Sessions.sessions_dir, "#{sid}.jsonl") : nil
     {
       session_id: sid,
       path: path,
@@ -203,9 +203,9 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::Sessions) && PWN::Sessions.respond_to?(:lean!) },
+  check: -> { defined?(PWN::AI::Sessions) && PWN::AI::Sessions.respond_to?(:lean!) },
   handler: lambda { |args|
-    PWN::Sessions.lean!(
+    PWN::AI::Sessions.lean!(
       dry_run: args[:dry_run] ? true : false,
       retain_days: args[:retain_days],
       max_files: args[:max_files]

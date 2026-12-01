@@ -17,7 +17,7 @@ module PWN
       # tools historically succeed vs. fail on THIS host and can adapt its
       # tool selection accordingly. This is one half of the closed
       # feedback loop that lets pwn-ai continuously make itself smarter
-      # (the other half is PWN::AI::Agent::Learning).
+      # (the other half is PWN::AI::Agent::Learning::Learning).
       #
       # PER-ENGINE SEGMENTATION
       # -----------------------
@@ -158,7 +158,7 @@ module PWN
 
         public_class_method def self.snapshot(opts = {})
           _day = opts[:day]
-          learn = defined?(Learning) ? Learning.stats : {}
+          learn = defined?(Learning) ? Learning::Learning.stats : {}
           {
             success_rate: learn[:success_rate],
             success_rate_orm: learn[:success_rate_orm],
@@ -193,7 +193,7 @@ module PWN
 
         public_class_method def self.routing(opts = {})
           _n = opts[:n]
-          chain = (PWN::Env.dig(:ai, :routing) if defined?(PWN::Env))
+          chain = (PWN::Config::Env.dig(:ai, :routing) if defined?(PWN::Config::Env))
           Array(chain)
         rescue StandardError
           []
@@ -214,7 +214,7 @@ module PWN
 
           # P4 — when Reward.sentinel says proxy is hacked, haircut displayed
           # success rates so the model does not trust the lie in the prompt.
-          distrust = defined?(Reward) && Reward.respond_to?(:proxy_distrust) ? Reward.proxy_distrust : 0.0
+          distrust = defined?(Learning::Reward) && Learning::Reward.respond_to?(:proxy_distrust) ? Learning::Reward.proxy_distrust : 0.0
           scope = engine.to_s.empty? ? 'historical' : "engine=#{engine}"
           scope = "#{scope}, proxy_distrust=#{distrust.round(2)}" if distrust.positive?
           lines = rows.map do |r|
@@ -236,9 +236,9 @@ module PWN
           # P0 ops — surface W1 generator_mix when diet is unhealthy so the
           # online controller (and the model) prefer underfilled sources.
           mix_line = ''
-          if defined?(Reward) && Reward.respond_to?(:generator_mix)
+          if defined?(Learning::Reward) && Learning::Reward.respond_to?(:generator_mix)
             begin
-              m = Reward.generator_mix
+              m = Learning::Reward.generator_mix
               unless m[:healthy]
                 mix_line = "W1 MIX: n=#{m[:n]} traj=#{m[:trajectory_fraction]} " \
                            "urgent=#{Array(m[:urgent]).join(',')} " \
@@ -256,7 +256,7 @@ module PWN
         # P4 helper — Registry.rank calls this so β·advantage is scaled down
         # when the proxy is untrustworthy.
         public_class_method def self.proxy_trust
-          d = defined?(Reward) && Reward.respond_to?(:proxy_distrust) ? Reward.proxy_distrust : 0.0
+          d = defined?(Learning::Reward) && Learning::Reward.respond_to?(:proxy_distrust) ? Learning::Reward.proxy_distrust : 0.0
           (1.0 - d.to_f).clamp(0.0, 1.0)
         rescue StandardError
           1.0
@@ -436,11 +436,11 @@ module PWN
           return nil if win.empty?
 
           src = Array(t[:judge_src_window])
-          if src.length == win.length && defined?(Reward) && Reward.respond_to?(:judge_sample_weight)
+          if src.length == win.length && defined?(Learning::Reward) && Learning::Reward.respond_to?(:judge_sample_weight)
             num = 0.0
             den = 0.0
             win.each_with_index do |score, i|
-              wt = Reward.judge_sample_weight(source: src[i]).to_f
+              wt = Learning::Reward.judge_sample_weight(source: src[i]).to_f
               num += score.to_f * wt
               den += wt
             end
@@ -674,8 +674,8 @@ module PWN
                       w.positive? ? (rows.sum { |r| r[:success_rate].to_f * r[:calls].to_i } / w).round(3) : nil
                     end
           task_ok = nil
-          if defined?(Learning) && Learning.respond_to?(:outcomes)
-            rec = Learning.outcomes(limit: 200).reject do |r|
+          if defined?(Learning) && Learning::Learning.respond_to?(:outcomes)
+            rec = Learning::Learning.outcomes(limit: 200).reject do |r|
               r[:success].nil? || r[:status].to_s == 'unverified' || r[:verdict].to_s == 'unknown' ||
                 (r[:decision_version] && r[:training_score].nil?)
             end
@@ -686,8 +686,8 @@ module PWN
           end
           cal = calibration(engine: opts[:engine])
           judge_ok = cal[:mean_actual]
-          if judge_ok.nil? && defined?(Reward) && Reward.respond_to?(:sentinel)
-            s = Reward.sentinel
+          if judge_ok.nil? && defined?(Learning::Reward) && Learning::Reward.respond_to?(:sentinel)
+            s = Learning::Reward.sentinel
             judge_ok = s[:judge] if s.is_a?(Hash)
           end
           {
@@ -698,7 +698,8 @@ module PWN
             asr: asr[:rate],
             mean_predicted: cal[:mean_predicted],
             overconfidence: cal[:overconfidence],
-            n: cal[:n].to_i
+            n: cal[:n].to_i,
+            missions: mission_scoreboard
           }
         rescue StandardError
           { tool_ok: nil, task_ok: nil, judge_ok: nil, n: 0 }
@@ -707,17 +708,17 @@ module PWN
         public_class_method def self.health_line
           board = scoreboard
           gap = nil
-          if defined?(Reward) && Reward.respond_to?(:sentinel)
-            s = Reward.sentinel
+          if defined?(Learning::Reward) && Learning::Reward.respond_to?(:sentinel)
+            s = Learning::Reward.sentinel
             gap = s[:gap_proxy_judge] if s.is_a?(Hash)
           end
-          trend = if defined?(Curriculum) && Curriculum.respond_to?(:repeating_trend)
-                    Curriculum.repeating_trend
+          trend = if defined?(Learning::Curriculum) && Learning::Curriculum.respond_to?(:repeating_trend)
+                    Learning::Curriculum.repeating_trend
                   else
                     {}
                   end
-          traj = (Reward.generator_mix[:trajectory_fraction] if defined?(Reward) && Reward.respond_to?(:generator_mix))
-          parked = (Mistakes.operator_inbox(limit: 50)[:count] if defined?(Mistakes) && Mistakes.respond_to?(:operator_inbox))
+          traj = (Learning::Reward.generator_mix[:trajectory_fraction] if defined?(Learning::Reward) && Learning::Reward.respond_to?(:generator_mix))
+          parked = (Learning::Mistakes.operator_inbox(limit: 50)[:count] if defined?(Learning::Mistakes) && Learning::Mistakes.respond_to?(:operator_inbox))
           "HEALTH tool_ok=#{board[:tool_ok] || '-'} task_ok=#{board[:task_ok] || '-'} " \
             "esr=#{board[:esr] || '-'} asr=#{board[:asr] || '-'} " \
             "judge_ok=#{board[:judge_ok] || '-'} pred=#{board[:mean_predicted] || '-'} " \
@@ -725,6 +726,303 @@ module PWN
             "w1-traj=#{traj || '-'} parked-needs-human=#{parked || '-'}\n"
         rescue StandardError
           ''
+        end
+
+        MISSION_FILE = File.join(Dir.home, '.pwn', 'logs', 'mission_metrics.jsonl')
+        MISSION_DIMENSIONS = %i[elapsed hops tool_calls tokens].freeze
+        MISSION_REGRESSION_RATIO = 1.25
+        MISSION_COMPLETION_DROP = 0.15
+        MISSION_MIN_ROWS = 4
+        MISSION_PRIORS_MIN = 3
+
+        # Supported Method Parameters::
+        # klass = PWN::AI::Agent::Metrics.request_class(
+        #   request: 'required - original operator request',
+        #   intent: 'optional - request intent symbol (default :act)'
+        # )
+        #
+        # Stable label for "requests like this one": the intent plus the two
+        # toolsets Registry.rank puts first for the request text. Missions of
+        # one class are the only ones compared for speed, cost and completion.
+
+        public_class_method def self.request_class(opts = {})
+          intent = opts[:intent].to_s.strip
+          intent = 'act' if intent.empty?
+          request = opts[:request].to_s.strip
+          # Only acting requests touch tools; greetings, recall and how-to
+          # answers are classified by intent alone and never rank the catalog.
+          return intent if request.empty? || intent != 'act'
+
+          toolsets = begin
+            Registry.rank(query: request).first(6).map { |entry| entry.respond_to?(:toolset) ? entry.toolset.to_s : '' }
+          rescue StandardError
+            []
+          end
+          toolsets = toolsets.reject(&:empty?).uniq.first(2).sort
+          toolsets.empty? ? intent : "#{intent}/#{toolsets.join('+')}"
+        end
+
+        # Supported Method Parameters::
+        # previous = PWN::AI::Agent::Metrics.mission_begin!(
+        #   request: 'required - original operator request',
+        #   intent: 'optional - request intent symbol',
+        #   nested: 'optional - true inside critic/swarm loops (no new ledger)'
+        # )
+        #
+        # Installs the per-mission counters on the current thread and returns
+        # whatever was installed before so mission_close! can restore it. A
+        # nested loop keeps the parent's counters: its hops are the mission's cost.
+
+        public_class_method def self.mission_begin!(opts = {})
+          previous = Thread.current[:pwn_mission_counters]
+          return previous if opts[:nested] && previous
+
+          Thread.current[:pwn_mission_counters] = {
+            request: opts[:request].to_s,
+            request_class: request_class(request: opts[:request], intent: opts[:intent]),
+            intent: opts[:intent].to_s,
+            started: Process.clock_gettime(Process::CLOCK_MONOTONIC),
+            hops: 0,
+            tool_calls: 0,
+            tokens: 0,
+            tools: [],
+            nested: opts[:nested] ? true : false
+          }
+          previous
+        end
+
+        # Supported Method Parameters::
+        # PWN::AI::Agent::Metrics.mission_count!(
+        #   key: 'required - :hops, :tool_calls or :tokens',
+        #   by: 'optional - increment (default 1)',
+        #   tool: 'optional - tool name appended to the mission tool list'
+        # )
+
+        public_class_method def self.mission_count!(opts = {})
+          counters = Thread.current[:pwn_mission_counters]
+          return nil unless counters.is_a?(Hash)
+
+          key = opts[:key].to_sym
+          counters[key] = counters[key].to_i + (opts[:by] || 1).to_i if %i[hops tool_calls tokens].include?(key)
+          tool = opts[:tool].to_s
+          counters[:tools] << tool unless tool.empty? || counters[:tools].length >= 64
+          counters
+        end
+
+        public_class_method def self.current_mission_class
+          counters = Thread.current[:pwn_mission_counters]
+          counters.is_a?(Hash) ? counters[:request_class] : nil
+        end
+
+        # Supported Method Parameters::
+        # row = PWN::AI::Agent::Metrics.mission_close!(
+        #   previous: 'required - value returned by mission_begin!',
+        #   status: 'required - RequestRuntime outcome status',
+        #   engine: 'optional - engine that ran the mission',
+        #   session_id: 'optional - session id the mission ran in (defaults to the current session)',
+        #   nested: 'optional - true for nested loops (counters stay with the parent)'
+        # )
+        #
+        # Writes the ledger row for a top-level mission, restores the previous
+        # counters and returns the row (nil when nothing was recorded).
+
+        public_class_method def self.mission_close!(opts = {})
+          counters = Thread.current[:pwn_mission_counters]
+          return nil if opts[:nested] || !counters.is_a?(Hash) || counters[:nested]
+
+          Thread.current[:pwn_mission_counters] = opts[:previous]
+          status = opts[:status].to_s
+          success = if status == 'complete'
+                      true
+                    elsif status == 'cancelled'
+                      nil
+                    else
+                      false
+                    end
+          record_mission(
+            request: counters[:request],
+            request_class: counters[:request_class],
+            intent: counters[:intent],
+            engine: opts[:engine],
+            elapsed: Process.clock_gettime(Process::CLOCK_MONOTONIC) - counters[:started].to_f,
+            hops: counters[:hops],
+            tool_calls: counters[:tool_calls],
+            tokens: counters[:tokens],
+            tools: counters[:tools],
+            status: status,
+            success: success,
+            session_id: opts[:session_id]
+          )
+        end
+
+        # Supported Method Parameters::
+        # row = PWN::AI::Agent::Metrics.record_mission(
+        #   request: 'required - original operator request (first 200 chars are kept)',
+        #   request_class: 'required - label from request_class',
+        #   intent: 'optional - request intent',
+        #   engine: 'optional - engine that ran the mission',
+        #   elapsed: 'required - wall seconds from Loop.run entry to return',
+        #   hops: 'required - provider round trips',
+        #   tool_calls: 'required - tool dispatches',
+        #   tokens: 'optional - total tokens the provider reported',
+        #   tools: 'optional - tool names in dispatch order',
+        #   status: 'required - RequestRuntime outcome status',
+        #   success: 'optional - true only for a host-verified completion, nil when cancelled',
+        #   session_id: 'optional - session id the mission ran in (defaults to the current session)'
+        # )
+        #
+        # One JSON row per top-level MISSION CONTROL request in
+        # ~/.pwn/logs/mission_metrics.jsonl. Never raises.
+
+        public_class_method def self.record_mission(opts = {})
+          klass = opts[:request_class].to_s.strip
+          return nil if klass.empty?
+
+          row = {
+            ts: Time.now.utc.iso8601,
+            session: opts[:session_id] || Thread.current[:pwn_session_id],
+            request: opts[:request].to_s[0, 200],
+            request_class: klass,
+            intent: opts[:intent].to_s,
+            engine: opts[:engine].to_s,
+            elapsed: opts[:elapsed].to_f.round(3),
+            hops: opts[:hops].to_i,
+            tool_calls: opts[:tool_calls].to_i,
+            tokens: opts[:tokens].to_i,
+            tools: Array(opts[:tools]).map(&:to_s).reject(&:empty?).first(64),
+            status: opts[:status].to_s,
+            success: opts[:success]
+          }
+          path = mission_file
+          FileUtils.mkdir_p(File.dirname(path))
+          File.open(path, 'a') do |f|
+            f.flock(File::LOCK_EX)
+            f.puts(JSON.generate(row))
+          end
+          row
+        rescue StandardError
+          nil
+        end
+
+        # Supported Method Parameters::
+        # rows = PWN::AI::Agent::Metrics.missions(
+        #   request_class: 'optional - only rows of that class',
+        #   limit: 'optional - newest rows read from the ledger (default 400)'
+        # )
+
+        public_class_method def self.missions(opts = {})
+          path = mission_file
+          return [] unless File.file?(path)
+
+          rows = File.readlines(path, chomp: true).last((opts[:limit] || 400).to_i).filter_map do |line|
+            JSON.parse(line, symbolize_names: true)
+          rescue JSON::ParserError
+            nil
+          end
+          klass = opts[:request_class].to_s
+          klass.empty? ? rows : rows.select { |row| row[:request_class].to_s == klass }
+        end
+
+        # Supported Method Parameters::
+        # trend = PWN::AI::Agent::Metrics.mission_trend(
+        #   request_class: 'required - label from request_class',
+        #   window: 'optional - missions per comparison window (default 6)'
+        # )
+        #
+        # Compares the newest window of a class with the window before it:
+        # median elapsed seconds, provider hops, tool calls and tokens plus the
+        # host-verified completion rate. A dimension regresses when the newest
+        # median is more than 25% worse, completion when the rate drops by 0.15
+        # or more; both windows need MISSION_MIN_ROWS rows. Cancelled missions
+        # are not compared.
+
+        public_class_method def self.mission_trend(opts = {})
+          window = [(opts[:window] || 6).to_i, 2].max
+          rows = missions(request_class: opts[:request_class]).reject { |row| row[:status].to_s == 'cancelled' }
+          recent = rows.last(window)
+          prior = rows.first([rows.length - recent.length, 0].max).last(window)
+          current = mission_window_stats(rows: recent)
+          before = mission_window_stats(rows: prior)
+          regressions = []
+          if current[:n] >= MISSION_MIN_ROWS && before[:n] >= MISSION_MIN_ROWS
+            MISSION_DIMENSIONS.each do |dim|
+              regressions << dim if before[dim].to_f.positive? && current[dim].to_f > before[dim].to_f * MISSION_REGRESSION_RATIO
+            end
+            regressions << :completion if !current[:completion_rate].nil? && !before[:completion_rate].nil? && (before[:completion_rate] - current[:completion_rate]) >= MISSION_COMPLETION_DROP
+          end
+          { request_class: opts[:request_class].to_s, recent: current, prior: before, recent_since: recent.first && recent.first[:ts],
+            regressions: regressions, regressed: regressions.any? }
+        end
+
+        # Supported Method Parameters::
+        # text = PWN::AI::Agent::Metrics.mission_priors(
+        #   request_class: 'required - label from request_class',
+        #   limit: 'optional - proven tools listed (default 3)'
+        # )
+        #
+        # Advisory prompt block built from host-verified completions of the
+        # class: typical cost, the tools the cheapest completions used most and
+        # the tool that most often appeared in missions that did not complete.
+        # Empty until MISSION_PRIORS_MIN completions exist.
+
+        public_class_method def self.mission_priors(opts = {})
+          klass = opts[:request_class].to_s
+          rows = missions(request_class: klass).reject { |row| row[:status].to_s == 'cancelled' }
+          done = rows.select { |row| row[:success] == true }
+          return '' if done.length < MISSION_PRIORS_MIN
+
+          limit = [(opts[:limit] || 3).to_i, 1].max
+          cheapest = done.sort_by { |row| [row[:hops].to_i, row[:elapsed].to_f] }.first([limit * 2, 5].max)
+          proven = cheapest.flat_map { |row| Array(row[:tools]).uniq }.tally.sort_by { |name, n| [-n, name] }.first(limit).map(&:first)
+          usage = Hash.new { |h, k| h[k] = { used: 0, ok: 0 } }
+          rows.each do |row|
+            Array(row[:tools]).uniq.each do |tool|
+              usage[tool][:used] += 1
+              usage[tool][:ok] += 1 if row[:success] == true
+            end
+          end
+          weak = usage.select { |_, v| v[:used] >= MISSION_PRIORS_MIN }.min_by { |_, v| v[:ok].to_f / v[:used] }
+          stats = mission_window_stats(rows: done)
+          lines = ["MISSION PRIORS (requests like this one: #{done.length} host-verified completions of #{rows.length})"]
+          lines << "  typical cost : #{stats[:hops].to_i} provider hops, #{stats[:tool_calls].to_i} tool calls, ~#{stats[:elapsed].round}s"
+          lines << "  proven tools : #{proven.join(', ')}" unless proven.empty?
+          lines << "  weak tool    : #{weak[0]} completed in #{weak[1][:ok]} of #{weak[1][:used]} missions that used it" if weak && (weak[1][:ok].to_f / weak[1][:used]) < 0.5
+          "#{lines.join("\n")}\n"
+        rescue StandardError
+          ''
+        end
+
+        # Read through the constant so the spec sandbox (and stub_const) can
+        # redirect the ledger like METRICS_FILE; the real path is never hard-wired
+        # into the writer or the reader.
+        private_class_method def self.mission_file
+          MISSION_FILE
+        end
+
+        # Newest 20 non-cancelled missions across classes for the scoreboard.
+        private_class_method def self.mission_scoreboard
+          rows = missions(limit: 200).reject { |row| row[:status].to_s == 'cancelled' }.last(20)
+          stats = mission_window_stats(rows: rows)
+          { n: stats[:n], completion_rate: stats[:completion_rate], median_elapsed: stats[:elapsed], median_hops: stats[:hops], median_tool_calls: stats[:tool_calls] }
+        rescue StandardError
+          { n: 0, completion_rate: nil, median_elapsed: nil, median_hops: nil, median_tool_calls: nil }
+        end
+
+        private_class_method def self.mission_window_stats(opts = {})
+          rows = Array(opts[:rows])
+          stats = MISSION_DIMENSIONS.to_h { |dim| [dim, median(values: rows.map { |row| row[dim].to_f })] }
+          judged = rows.reject { |row| row[:success].nil? }
+          stats[:completion_rate] = judged.empty? ? nil : (judged.count { |row| row[:success] == true }.to_f / judged.length).round(3)
+          stats[:n] = rows.length
+          stats
+        end
+
+        private_class_method def self.median(opts = {})
+          values = Array(opts[:values]).sort
+          return nil if values.empty?
+
+          mid = values.length / 2
+          values.length.odd? ? values[mid] : ((values[mid - 1] + values[mid]) / 2.0)
         end
 
         public_class_method def self.reset
@@ -947,6 +1245,129 @@ module PWN
 
             # Run health line and return its result
             #{self}.health_line
+
+            # Run request_class and return its result
+
+            #{self}.request_class(
+
+              request: 'required - original operator request',
+
+              intent: 'optional - request intent symbol (default :act)'
+
+            )
+
+
+            # Run mission_begin! and return its result
+
+            #{self}.mission_begin!(
+
+              request: 'required - original operator request',
+
+              intent: 'optional - request intent symbol',
+
+              nested: 'optional - true inside critic/swarm loops (no new ledger)'
+
+            )
+
+
+            # Run mission_count! and return its result
+
+            #{self}.mission_count!(
+
+              key: 'required - :hops, :tool_calls or :tokens',
+
+              by: 'optional - increment (default 1)',
+
+              tool: 'optional - tool name appended to the mission tool list'
+
+            )
+
+
+            # Run current_mission_class and return its result
+
+            #{self}.current_mission_class
+
+
+            # Run mission_close! and return its result
+
+            #{self}.mission_close!(
+
+              previous: 'required - value returned by mission_begin!',
+
+              status: 'required - RequestRuntime outcome status',
+
+              engine: 'optional - engine that ran the mission',
+
+              session_id: 'optional - session id the mission ran in (defaults to the current session)',
+
+              nested: 'optional - true for nested loops (counters stay with the parent)'
+
+            )
+
+
+            # Run record_mission and return its result
+
+            #{self}.record_mission(
+
+              request: 'required - original operator request (first 200 chars are kept)',
+
+              request_class: 'required - label from request_class',
+
+              intent: 'optional - request intent',
+
+              engine: 'optional - engine that ran the mission',
+
+              elapsed: 'required - wall seconds from Loop.run entry to return',
+
+              hops: 'required - provider round trips',
+
+              tool_calls: 'required - tool dispatches',
+
+              tokens: 'optional - total tokens the provider reported',
+
+              tools: 'optional - tool names in dispatch order',
+
+              status: 'required - RequestRuntime outcome status',
+
+              success: 'optional - true only for a host-verified completion, nil when cancelled',
+
+              session_id: 'optional - session id the mission ran in (defaults to the current session)'
+
+            )
+
+
+            # Run missions and return its result
+
+            #{self}.missions(
+
+              request_class: 'optional - only rows of that class',
+
+              limit: 'optional - newest rows read from the ledger (default 400)'
+
+            )
+
+
+            # Run mission_trend and return its result
+
+            #{self}.mission_trend(
+
+              request_class: 'required - label from request_class',
+
+              window: 'optional - missions per comparison window (default 6)'
+
+            )
+
+
+            # Run mission_priors and return its result
+
+            #{self}.mission_priors(
+
+              request_class: 'required - label from request_class',
+
+              limit: 'optional - proven tools listed (default 3)'
+
+            )
+
 
             # Run reset and return its result
             #{self}.reset

@@ -20,6 +20,6 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::SBOM.scan(args.transform_keys(&:to_sym))
+    PWN::SBOM::SBOM.scan(args.transform_keys(&:to_sym))
   }
 )

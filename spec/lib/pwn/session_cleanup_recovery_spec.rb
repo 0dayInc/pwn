@@ -1,21 +1,21 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
-require File.expand_path('../../../etc/default_cron/session_cleanup', __dir__)
+require File.expand_path('../../../lib/pwn/ai/sessions/cleanup', __dir__)
 
-RSpec.describe PWN::SessionCleanup do
+RSpec.describe PWN::AI::Sessions::Cleanup do
   include_context 'pwn tmp sandbox'
 
   let(:id) { '20200101_010203_abcdef12' }
   let(:title) { "pwn-ai session #{id}" }
-  let(:path) { File.join(PWN::Sessions.sessions_dir, "#{id}.jsonl") }
+  let(:path) { File.join(PWN::AI::Sessions.sessions_dir, "#{id}.jsonl") }
   let(:meta_path) { path.sub('.jsonl', '.meta.json') }
 
   before do
     allow(Dir).to receive(:home).and_return(File.join(@tmp, 'home'))
     FileUtils.mkdir_p(File.join(Dir.home, '.pwn'))
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
-    PWN::Sessions.create(id: id)
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
+    PWN::AI::Sessions.create(id: id)
   end
 
   def metadata(value)
@@ -68,7 +68,7 @@ RSpec.describe PWN::SessionCleanup do
       described_class.install
       config = described_class.policy.merge('work_bytes' => 1)
       File.write(File.join(Dir.home, '.pwn', 'maintenance', 'policy.json'), JSON.generate(config))
-      File.write(PWN::AI::Agent::Learning::LEARNING_FILE, JSON.generate(session_id: id, outcome: 'fixture'))
+      File.write(PWN::AI::Agent::Learning::Learning::LEARNING_FILE, JSON.generate(session_id: id, outcome: 'fixture'))
       report = described_class.maintain(dry_run: false, proc_root: File.join(@tmp, 'no-proc'))
       expect(report).to include(state: 'interrupted', incomplete: true)
       expect(report[:dependency_errors]).to include('incomplete_dependency_index')
@@ -99,10 +99,10 @@ RSpec.describe PWN::SessionCleanup do
         described_class.sweep(dry_run: false, proc_root: File.join(@tmp, 'no-proc'))
       end
       backups = results.map { |row| File.join(row[:archive_dir], "#{id}.jsonl") }
-      PWN::Sessions.create(id: id)
-      PWN::Sessions.append(session_id: id, role: 'user', content: 'evidence')
-      File.write(PWN::AI::Agent::Learning::LEARNING_FILE, JSON.generate(session_id: id, outcome: 'fixture'))
-      migration = PWN::AI::Agent::Learning.migrate_evidence(dry_run: false)
+      PWN::AI::Sessions.create(id: id)
+      PWN::AI::Sessions.append(session_id: id, role: 'user', content: 'evidence')
+      File.write(PWN::AI::Agent::Learning::Learning::LEARNING_FILE, JSON.generate(session_id: id, outcome: 'fixture'))
+      migration = PWN::AI::Agent::Learning::Learning.migrate_evidence(dry_run: false)
       learning_backup = JSON.parse(File.read(migration[:ledger])).fetch('backup')
       inventory = described_class.legacy_backups.map { |row| row[:path] }
       expect(inventory & (backups + [learning_backup])).to be_empty
@@ -139,7 +139,7 @@ RSpec.describe PWN::SessionCleanup do
       config = described_class.policy.merge('work_items' => 1, 'work_seconds' => 60)
       File.write(File.join(Dir.home, '.pwn', 'maintenance', 'policy.json'), JSON.generate(config))
       bytes = File.binread(path)
-      lease = PWN::Sessions.activate(session_id: id)
+      lease = PWN::AI::Sessions.activate(session_id: id)
       report = described_class.maintain(dry_run: false, proc_root: File.join(@tmp, 'no-proc'))
       expect(report[:state]).to eq('interrupted')
       expect(report[:incomplete]).to be(true)
@@ -178,9 +178,9 @@ RSpec.describe PWN::SessionCleanup do
 
     it 'owns actual festival input through use and removes it without a global tmp sweep' do
       observed = nil
-      allow(PWN::Plugins::Voice).to receive(:text_to_speech) do |opts|
+      allow(PWN::Comms::Voice).to receive(:text_to_speech) do |opts|
         observed = opts[:text_path]
-        expect(observed).to start_with("#{described_class.disposable_directory('tmp')}/")
+        expect(observed).to start_with("#{described_class.disposable_directory(category: 'tmp')}/")
         expect(File.read(observed)).to eq('fixture speech')
         expect(described_class.clean_disposables(dry_run: false)[:deleted]).to be_empty
       end
@@ -221,7 +221,7 @@ RSpec.describe PWN::SessionCleanup do
       config['retention_days']['maintenance'] = 0
       File.write(File.join(Dir.home, '.pwn', 'maintenance', 'policy.json'), JSON.generate(config))
       2.times do |index|
-        file = File.join(described_class.disposable_directory('tmp'), "expiry-#{index}")
+        file = File.join(described_class.disposable_directory(category: 'tmp'), "expiry-#{index}")
         File.write(file, "bytes-#{index}")
         described_class.register_disposable(path: file, category: 'tmp', expires_at: 0)
       end
@@ -247,11 +247,11 @@ RSpec.describe PWN::SessionCleanup do
     end
 
     it 'explicitly delegates learning recovery to validated store rollback without pretending broad rollback' do
-      PWN::Sessions.append(session_id: id, role: 'user', content: '証拠')
-      file = PWN::AI::Agent::Learning::LEARNING_FILE
+      PWN::AI::Sessions.append(session_id: id, role: 'user', content: '証拠')
+      file = PWN::AI::Agent::Learning::Learning::LEARNING_FILE
       original = JSON.generate(session_id: id, outcome: 'fixture')
       File.write(file, original)
-      migration = PWN::AI::Agent::Learning.migrate_evidence(dry_run: false)
+      migration = PWN::AI::Agent::Learning::Learning.migrate_evidence(dry_run: false)
       expect(described_class.recovery_status(ledger: migration[:ledger])[:actions]).to include('rollback')
       expect(described_class.recover(ledger: migration[:ledger], action: 'rollback', dry_run: true)[:dry_run]).to be(true)
       expect(File.read(file)).not_to eq(original)
@@ -261,13 +261,13 @@ RSpec.describe PWN::SessionCleanup do
   end
 end
 
-RSpec.describe PWN::SessionCleanup, 'disposable admission and scan progress' do
+RSpec.describe PWN::AI::Sessions::Cleanup, 'disposable admission and scan progress' do
   include_context 'pwn tmp sandbox'
 
   before do
     allow(Dir).to receive(:home).and_return(File.join(@tmp, 'home'))
     FileUtils.mkdir_p(File.join(Dir.home, '.pwn'))
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(Dir.home, '.pwn', 'learning.jsonl'))
   end
 
   it 'admits disposable payload IO before hashing or backing up through maintain' do
@@ -367,9 +367,9 @@ RSpec.describe PWN::SessionCleanup, 'disposable admission and scan progress' do
     cache = File.join(Dir.home, '.pwn', 'cache', 'admitted')
     described_class.cache(path: cache, bytes: 'exact recoverable payload')
     described_class.register_disposable(path: cache, category: 'cache', expires_at: 0)
-    allow(described_class).to receive(:publish).and_wrap_original do |method, target, bytes|
-      result = method.call(target, bytes)
-      Thread.current[:pwn_maintenance_budget][:deadline] = 0 if target.end_with?('.bin')
+    allow(described_class).to receive(:publish).and_wrap_original do |method, options|
+      result = method.call(options)
+      Thread.current[:pwn_maintenance_budget][:deadline] = 0 if options[:path].end_with?('.bin')
       result
     end
     report = described_class.maintain(dry_run: false, proc_root: File.join(@tmp, 'no-proc'))
@@ -388,8 +388,8 @@ RSpec.describe PWN::SessionCleanup, 'disposable admission and scan progress' do
     described_class.cache(path: cache, bytes: 'same payload')
     described_class.register_disposable(path: cache, category: 'cache', expires_at: 0)
     renewed = false
-    allow(described_class).to receive(:disposable_reason).and_wrap_original do |method, row, **options|
-      reason = method.call(row, **options)
+    allow(described_class).to receive(:disposable_reason).and_wrap_original do |method, options|
+      reason = method.call(options)
       if !options[:verify] && !renewed
         renewed = true
         described_class.register_disposable(path: cache, category: 'cache', expires_at: Time.now.to_i + 3600)

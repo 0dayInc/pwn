@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-aTYPE', '--agent-type=TYPE', '<Required - Mail Agent Type office365|gmail|hotmail_n_live|yahoo|manual>') do |a|
     opts[:agent_type] = a
   end
@@ -24,12 +24,12 @@ private_methods def initiate_action
     puts "The following is an example YAML file for #{@agent_type}:\n#{@example_msg_body_yaml}"
     exit
   else
-    PWN::Plugins::MailAgent.public_send(@agent_type_sym, @msg_body_yaml)
+    PWN::Comms::MailAgent.public_send(@agent_type_sym, @msg_body_yaml)
   end
 end
 
 begin
-  logger = PWN::Plugins::PWNLogger.create
+  logger = PWN::Log::PWNLogger.create
 
   @agent_type = opts[:agent_type].to_s.scrub.strip.chomp
   @agent_type_sym = @agent_type.to_sym

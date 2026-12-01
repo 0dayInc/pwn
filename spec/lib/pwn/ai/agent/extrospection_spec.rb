@@ -8,7 +8,7 @@ describe PWN::AI::Agent::Extrospection do
 
   before do
     allow(RestClient::Request).to receive(:execute).and_raise(IOError, 'offline fixture')
-    allow(PWN::Plugins::VIN).to receive(:decode_vin).and_raise(IOError, 'offline fixture')
+    allow(PWN::PII::VIN).to receive(:decode_vin).and_raise(IOError, 'offline fixture')
     allow(described_class).to receive(:sh).and_return('')
   end
 
@@ -194,8 +194,8 @@ describe PWN::AI::Agent::Extrospection do
       allow(described_class).to receive(:observations).with(hash_including(category: 'web')).and_return(
         [{ target: 'https://example.com/app', data: 'plain string observation', timestamp: '2026-08-12T00:00:00Z' }]
       )
-      if defined?(PWN::AI::Agent::Learning)
-        allow(PWN::AI::Agent::Learning).to receive(:outcomes).and_return(
+      if defined?(PWN::AI::Agent::Learning::Learning)
+        allow(PWN::AI::Agent::Learning::Learning).to receive(:outcomes).and_return(
           [{ task: 'scan example.com', details: 'failed against example.com', timestamp: '2026-08-12T00:00:00Z' }]
         )
       end
@@ -211,8 +211,8 @@ describe PWN::AI::Agent::Extrospection do
       allow(described_class).to receive(:observations).with(hash_including(category: 'web')).and_return(
         [{ target: 'https://target.example/', data: { dom_sha: 'abc123' }, timestamp: '2026-08-12T00:00:00Z' }]
       )
-      if defined?(PWN::AI::Agent::Learning)
-        allow(PWN::AI::Agent::Learning).to receive(:outcomes).and_return(
+      if defined?(PWN::AI::Agent::Learning::Learning)
+        allow(PWN::AI::Agent::Learning::Learning).to receive(:outcomes).and_return(
           [{ task: 'hit target.example', details: 'boom target.example', timestamp: '2026-08-12T00:00:00Z' }]
         )
       end

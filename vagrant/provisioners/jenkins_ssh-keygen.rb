@@ -42,7 +42,7 @@ puts `
 `sudo -H -u jenkins /bin/bash --login -c 'chmod 777 #{File.dirname(private_key_path)} && chmod 644 #{private_key_path}'`
 
 # TODO: Create Jenkins SSH Credentials for all hosts referenced in vagrant.yaml (User-Land Config)
-jenkins_obj = PWN::Plugins::Jenkins.connect(
+jenkins_obj = PWN::CICD::Jenkins.connect(
   ip: '127.0.0.1',
   port: 8888,
   username: userland_user,
@@ -58,7 +58,7 @@ if jenkins_userland_config.include?('jenkins_job_credentials') &&
     credential_id = j_creds_hash['credential_id'].to_s
 
     if credential_id == ''
-      PWN::Plugins::Jenkins.create_ssh_credential(
+      PWN::CICD::Jenkins.create_ssh_credential(
         jenkins_obj: jenkins_obj,
         username: ssh_username,
         private_key_path: private_key_path,
@@ -66,7 +66,7 @@ if jenkins_userland_config.include?('jenkins_job_credentials') &&
         description: description
       )
     else
-      PWN::Plugins::Jenkins.create_ssh_credential(
+      PWN::CICD::Jenkins.create_ssh_credential(
         jenkins_obj: jenkins_obj,
         username: ssh_username,
         private_key_path: private_key_path,

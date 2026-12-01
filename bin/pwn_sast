@@ -4,8 +4,8 @@
 require 'htmlentities'
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-uGITURI', '--uri-source-root=GITURI', '<Required - HTTP URI of Git Repo Scanned e.g. https://github.com/0dayInc/pwn/tree/master>') do |u|
     opts[:uri_source_root] = u
   end
@@ -138,7 +138,7 @@ begin
 
   mutex = Mutex.new
 
-  PWN::Plugins::ThreadPool.fill(
+  PWN::Runtime::ThreadPool.fill(
     enumerable_array: test_cases,
     max_threads: max_threads
   ) do |test_case|
@@ -165,7 +165,7 @@ begin
   if start_reporting_server
     listen_ip = '127.0.0.1'
     listen_ip = '0.0.0.0' if pwn_provider == 'docker'
-    listen_port = PWN::Plugins::Sock.get_random_unused_port.to_s
+    listen_port = PWN::Net::Sock.get_random_unused_port.to_s
     puts "For Scan Results Navigate to: http://127.0.0.1:#{listen_port}/#{report_name}.html"
 
     system(

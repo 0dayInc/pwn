@@ -32,12 +32,12 @@ module PWN
         MIN_PLAN_TASKS = 2
 
         ENGINE_MODS = {
-          openai: 'PWN::AI::OpenAI',
-          grok: 'PWN::AI::Grok',
-          ollama: 'PWN::AI::Ollama',
-          openwebui: 'PWN::AI::OpenWebUI',
-          anthropic: 'PWN::AI::Anthropic',
-          gemini: 'PWN::AI::Gemini'
+          openai: 'PWN::AI::Providers::OpenAI',
+          grok: 'PWN::AI::Providers::Grok',
+          ollama: 'PWN::AI::Providers::Ollama',
+          openwebui: 'PWN::AI::Providers::OpenWebUI',
+          anthropic: 'PWN::AI::Providers::Anthropic',
+          gemini: 'PWN::AI::Providers::Gemini'
         }.freeze
 
         PLAN_SYSTEM = <<~SYS
@@ -61,30 +61,30 @@ module PWN
         SYS
 
         public_class_method def self.enabled?
-          v = PWN::Env.dig(:ai, :agent, :task_summary)
+          v = PWN::Config::Env.dig(:ai, :agent, :task_summary)
           v.nil? || !!v
         rescue StandardError
           true
         end
 
         public_class_method def self.verbose?
-          !!PWN::Env.dig(:ai, :agent, :task_summary_verbose)
+          !!PWN::Config::Env.dig(:ai, :agent, :task_summary_verbose)
         rescue StandardError
           false
         end
 
         # LLM plan generation is on by default. Set
-        # PWN::Env[:ai][:agent][:task_summary_llm] = false to force the
+        # PWN::Config::Env[:ai][:agent][:task_summary_llm] = false to force the
         # offline generic fallback (tests / air-gapped).
         public_class_method def self.llm_plan_enabled?
-          v = PWN::Env.dig(:ai, :agent, :task_summary_llm)
+          v = PWN::Config::Env.dig(:ai, :agent, :task_summary_llm)
           v.nil? || !!v
         rescue StandardError
           true
         end
 
         public_class_method def self.every_n
-          n = PWN::Env.dig(:ai, :agent, :task_summary_every)
+          n = PWN::Config::Env.dig(:ai, :agent, :task_summary_every)
           n = DEFAULT_EVERY if n.nil?
           [n.to_i, 1].max
         rescue StandardError
@@ -92,7 +92,7 @@ module PWN
         end
 
         public_class_method def self.interval_s
-          t = PWN::Env.dig(:ai, :agent, :task_summary_interval_s)
+          t = PWN::Config::Env.dig(:ai, :agent, :task_summary_interval_s)
           t = DEFAULT_INTERVAL_S if t.nil?
           [t.to_f, 1.0].max
         rescue StandardError
@@ -536,7 +536,7 @@ module PWN
           system = PLAN_SYSTEM
           user = "USER REQUEST:\n#{goal}\n\nReturn ONLY a JSON array of tangible task strings."
           if reflect_available?
-            resp = Reflect.on(
+            resp = Learning::Reflect.on(
               request: user,
               system_role_content: system,
               suppress_pii_warning: true,
@@ -557,10 +557,10 @@ module PWN
         end
 
         private_class_method def self.reflect_available?
-          return false unless defined?(Reflect)
-          return false unless defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+          return false unless defined?(Learning::Reflect)
+          return false unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
 
-          !!PWN::Env.dig(:ai, :module_reflection)
+          !!PWN::Config::Env.dig(:ai, :module_reflection)
         rescue StandardError
           false
         end
@@ -603,7 +603,7 @@ module PWN
         end
 
         private_class_method def self.active_engine
-          eng = PWN::Env.dig(:ai, :active).to_s.downcase.to_sym
+          eng = PWN::Config::Env.dig(:ai, :active).to_s.downcase.to_sym
           ENGINE_MODS.key?(eng) ? eng : :ollama
         rescue StandardError
           :ollama
@@ -612,7 +612,7 @@ module PWN
         # Kind / plan classification is a sidecar hop. Bound it so a hung
         # model cannot stall the user's real answer, and stay quiet on timeout.
         private_class_method def self.sidecar_timeout
-          n = (PWN::Env.dig(:ai, :agent, :sidecar_llm_timeout) if defined?(PWN::Env)).to_i
+          n = (PWN::Config::Env.dig(:ai, :agent, :sidecar_llm_timeout) if defined?(PWN::Config::Env)).to_i
           n = 180 if n < 30
           n = 180 if n > 180
           n
@@ -1720,7 +1720,7 @@ module PWN
           rs = result.to_s
           ok = !rs.match?(/\A\s*\{?\s*"?(success|ok)"?\s*=>\s*false/i) &&
                !rs.match?(/ERROR:|Traceback|NoMethodError|StandardError/i)
-          ok = Reward.semantic_ok(name: name, raw: rs, args: args)[:semantic_ok] if rs.lstrip.start_with?('{')
+          ok = Learning::Reward.semantic_ok(name: name, raw: rs, args: args)[:semantic_ok] if rs.lstrip.start_with?('{')
           state[:events] << { name: name.to_s, preview: preview, ok: ok, result: rs[0, 800], t: Time.now }
           state[:events].shift while state[:events].size > MAX_BUFFER
           state[:counts][name.to_s] += 1

@@ -39,7 +39,7 @@ DefectDojo / Jira. Reading the rule list is not a scan.
   SSL, PrivateKey, Token, Password, HTTPAuthorizationHeader), memory
   (`BannedFunctionCallsC`, `UseAfterFree`), infra (AWS, AMQP guest, POM).
 - Report: `PWN::Reports::SAST.generate(dir_path:, results_hash:, output_dir:)`.
-- Tickets: `PWN::Plugins::DefectDojo.importscan`, `PWN::Plugins::JiraDataCenter`.
+- Tickets: `PWN::Triage::DefectDojo.importscan`, `PWN::Triage::JiraDataCenter`.
 
 ## Procedure
 

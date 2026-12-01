@@ -47,10 +47,10 @@ module PWN
         raise 'ERROR: path is required' if path.empty?
 
         fn = opts[:function].to_s
-        text = if defined?(PWN::Plugins::Radare2) && File.file?(path)
-                 sid = PWN::Plugins::Radare2.open(path: path)
+        text = if defined?(PWN::RE::Radare2) && File.file?(path)
+                 sid = PWN::RE::Radare2.open(path: path)
                  addr = fn.empty? ? 'main' : fn
-                 result = PWN::Plugins::Radare2.disasm(session: sid, addr: addr, n: 64)
+                 result = PWN::RE::Radare2.disasm(session: sid, addr: addr, n: 64)
                  result.is_a?(String) ? result : JSON.pretty_generate(result)
                else
                  File.binread(path).to_s[0, CHUNK]
@@ -74,51 +74,6 @@ module PWN
         "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
       end
 
-      public_class_method def self.help
-        puts "USAGE:
-          # Ingest evidence into the local embedding database; XML nesting is limited to 100 elements.
-          #{self}.ingest(path: '/path/to/evidence', session_id: 'default')
-
-          # Retrieve auditable source citations for a prompt.
-          #{self}.retrieve(query: 'service of interest', session_id: 'default')
-
-          # Attach a file (optionally a byte range) and chunk it for the model.
-          #{self}.attach_file(
-            path: 'required - filesystem path to attach',
-            range: 'optional - Range of bytes to attach instead of the whole file',
-            session_id: 'optional - pwn-ai session id for the artifact store'
-          )
-
-          # Attach a hexdump slice of a binary.
-          #{self}.attach_hexdump(
-            path: 'required - filesystem path of the binary',
-            offset: 'optional - byte offset (defaults to 0)',
-            length: 'optional - byte count (defaults to 512)',
-            session_id: 'optional - pwn-ai session id for the artifact store'
-          )
-
-          # Attach disassembly of a function (r2 when present).
-          #{self}.attach_disasm(
-            path: 'required - filesystem path of the binary',
-            function: 'optional - function or address (defaults to main)',
-            session_id: 'optional - pwn-ai session id for the artifact store'
-          )
-
-          # Attach a HAR or raw HTTP transcript.
-          #{self}.attach_http_transcript(
-            har_or_raw: 'required - HAR/raw string or filesystem path',
-            har: 'optional - alias for har_or_raw',
-            raw: 'optional - alias for har_or_raw',
-            path: 'optional - filesystem path of a HAR file',
-            session_id: 'optional - pwn-ai session id for the artifact store'
-          )
-
-          # Print the AUTHOR(S) string for this module.
-          #{self}.authors
-        "
-        constants.sort
-      end
-
       private_class_method def self.persist_and_chunk(opts = {})
         bytes = opts[:bytes].to_s
         mime = opts[:mime].to_s
@@ -127,8 +82,8 @@ module PWN
                   else
                     bytes[0, WINDOW]
                   end
-        stored = if defined?(PWN::Plugins::ArtifactRegistry)
-                   PWN::Plugins::ArtifactRegistry.put(bytes: bytes, path: opts[:path], kind: opts[:kind], session_id: opts[:session_id])
+        stored = if defined?(PWN::Runtime::ArtifactRegistry)
+                   PWN::Runtime::ArtifactRegistry.put(bytes: bytes, path: opts[:path], kind: opts[:kind], session_id: opts[:session_id])
                  else
                    sid = (opts[:session_id] || 'default').to_s
                    sha = Digest::SHA256.hexdigest(bytes)
@@ -197,6 +152,51 @@ module PWN
           p = c / n
           p.positive? ? -p * Math.log2(p) : 0
         end
+      end
+
+      public_class_method def self.help
+        puts "USAGE:
+          # Ingest evidence into the local embedding database; XML nesting is limited to 100 elements.
+          #{self}.ingest(path: '/path/to/evidence', session_id: 'default')
+
+          # Retrieve auditable source citations for a prompt.
+          #{self}.retrieve(query: 'service of interest', session_id: 'default')
+
+          # Attach a file (optionally a byte range) and chunk it for the model.
+          #{self}.attach_file(
+            path: 'required - filesystem path to attach',
+            range: 'optional - Range of bytes to attach instead of the whole file',
+            session_id: 'optional - pwn-ai session id for the artifact store'
+          )
+
+          # Attach a hexdump slice of a binary.
+          #{self}.attach_hexdump(
+            path: 'required - filesystem path of the binary',
+            offset: 'optional - byte offset (defaults to 0)',
+            length: 'optional - byte count (defaults to 512)',
+            session_id: 'optional - pwn-ai session id for the artifact store'
+          )
+
+          # Attach disassembly of a function (r2 when present).
+          #{self}.attach_disasm(
+            path: 'required - filesystem path of the binary',
+            function: 'optional - function or address (defaults to main)',
+            session_id: 'optional - pwn-ai session id for the artifact store'
+          )
+
+          # Attach a HAR or raw HTTP transcript.
+          #{self}.attach_http_transcript(
+            har_or_raw: 'required - HAR/raw string or filesystem path',
+            har: 'optional - alias for har_or_raw',
+            raw: 'optional - alias for har_or_raw',
+            path: 'optional - filesystem path of a HAR file',
+            session_id: 'optional - pwn-ai session id for the artifact store'
+          )
+
+          # Print the AUTHOR(S) string for this module.
+          #{self}.authors
+        "
+        constants.sort
       end
     end
   end

@@ -1,0 +1,1 @@
+fetch internal-auth from https://index.example/internal-auth

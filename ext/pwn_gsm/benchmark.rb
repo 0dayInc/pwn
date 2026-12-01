@@ -8,7 +8,7 @@ require 'stringio'
 require 'tempfile'
 
 root = File.expand_path('../..', __dir__)
-gsm = PWN::SDR::Decoder::GSM
+gsm = PWN::Hardware::SDR::Decoder::GSM
 fixture = File.binread(File.join(root, 'spec/fixtures/sdr/gsm/sch.cs16'))
 rate = 1_083_333
 repeats = Integer(ENV.fetch('GSM_BENCH_REPEATS', '20'))
@@ -37,7 +37,7 @@ Tempfile.create(['pwn-gsm-benchmark', '.cs16']) do |file|
     results << { backend: backend, samples: samples, seconds: elapsed,
                  samples_per_second: samples / elapsed, realtime: samples / elapsed >= rate,
                  verified_frames: frames.length, chunk_bytes: 16_384,
-                 dsp_native: PWN::SDR::Decoder::DSP.native && PWN::FFI.available?(mod: :DSPNative),
+                 dsp_native: PWN::Hardware::SDR::Decoder::DSP.native && PWN::FFI.available?(mod: :DSPNative),
                  ruby_version: RUBY_VERSION }
   end
 end

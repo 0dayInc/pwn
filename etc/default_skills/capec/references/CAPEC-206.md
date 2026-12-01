@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-206 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::Fuzz, PWN::Plugins::AuthenticationHelper, hydra/ncrack via shell
+PWN::Fuzz::Fuzz, PWN::Auth::Prompt, hydra/ncrack via shell
 
 ## Procedure
 

@@ -35,7 +35,7 @@ RSpec.describe PWN::AI::Agent::Extrospection, 'canonical verification review' do
     serve_html('<title>Unavailable</title><p>Offline fixture</p>', 503)
     result = described_class.verify(claim: 'CVE-2026-12345', commit: true)
     expect(result).to include(verdict: :unknown, action_taken: :learning_note)
-    learning = PWN::AI::Agent::Learning
+    learning = PWN::AI::Agent::Learning::Learning
     expect(learning.outcomes(success: false)).to be_empty
     expect(learning.outcomes(success: true)).to be_empty
     row = learning.outcomes.first
@@ -47,9 +47,9 @@ RSpec.describe PWN::AI::Agent::Extrospection, 'canonical verification review' do
     allow(described_class).to receive(:with_headless_browser).and_raise(IOError, 'offline browser unavailable')
     result = described_class.verify(claim: 'CVE-2026-12345', commit: true)
     expect(result).to include(verdict: :unknown, action_taken: :learning_note)
-    row = PWN::AI::Agent::Learning.outcomes.first
+    row = PWN::AI::Agent::Learning::Learning.outcomes.first
     expect(row).to include(training_score: nil, status: 'unverified', verdict: 'unknown')
-    expect(PWN::AI::Agent::Learning.outcomes(success: false)).to be_empty
+    expect(PWN::AI::Agent::Learning::Learning.outcomes(success: false)).to be_empty
   end
 
   it 'confirms record identity only when canonical description content exists' do

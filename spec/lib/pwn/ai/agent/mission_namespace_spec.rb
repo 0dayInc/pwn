@@ -244,6 +244,23 @@ RSpec.describe 'PWN::AI::Agent::MissionNamespace compiler-free process ownership
     expect(restored[:time].utc_offset).to eq(value[:time].utc_offset)
   end
 
+  it 'transfers the live Env settings hash instead of the Env module' do
+    prior = PWN::Config::Env.to_h
+    store = { ai: { active: :ollama, providers: { ollama: { model: 'fixture' } } } }
+    PWN::Config::Env.install(store: store)
+    namespace = PWN::AI::Agent::MissionNamespace
+    snapshot = nil
+    allow(namespace).to receive(:bootstrap_requires).and_return([])
+    expect_any_instance_of(namespace).to receive(:start_supervisor) do |_mission, payload, _opts, _mode|
+      snapshot = namespace.decode(JSON.parse(payload))
+    end
+    expect { namespace.new(descriptor: { operation: :legacy }) }.not_to raise_error
+    expect(snapshot.fetch(:env)).to eq(store)
+    expect(snapshot.fetch(:env)).to be_a(Hash)
+  ensure
+    PWN::Config::Env.install(store: prior) if prior
+  end
+
   it 'transfers old Ruby skill records as data without adding them to bootstrap requires' do
     Dir.mktmpdir('mission-catalog-') do |root|
       trusted = File.join(root, 'application.rb')
@@ -256,8 +273,8 @@ RSpec.describe 'PWN::AI::Agent::MissionNamespace compiler-free process ownership
         notes: { type: :ruby, loaded: true, format: :legacy, path: legacy },
         guide: { type: :ruby, loaded: true, format: :agentskills, dir: package }
       }
-      stub_const('PWN::Skills', catalog)
-      stub_const('PWN::Env', {})
+      stub_const('PWN::AI::Skills', catalog)
+      stub_const('PWN::Config::Env', {})
       namespace = PWN::AI::Agent::MissionNamespace
       allow(namespace).to receive(:bootstrap_requires).and_return([trusted])
       snapshot = nil
@@ -276,16 +293,16 @@ RSpec.describe 'PWN::AI::Agent::MissionNamespace compiler-free process ownership
       trusted = File.join(root, 'application.rb')
       File.write(trusted, <<~RUBY)
         PWN::AI::Agent::MissionNamespace.define_singleton_method(:execute) do |descriptor|
-          File.write(descriptor.fetch(:report), JSON.generate([PWN::Config.active_skill_root, PWN::Skills]))
+          File.write(descriptor.fetch(:report), JSON.generate([PWN::Config::Mgmt.active_skill_root, PWN::AI::Skills]))
         end
       RUBY
-      stub_const('PWN::Env', {})
-      stub_const('PWN::Skills', {})
+      stub_const('PWN::Config::Env', {})
+      stub_const('PWN::AI::Skills', {})
       namespace = PWN::AI::Agent::MissionNamespace
       allow(namespace).to receive(:bootstrap_requires).and_return([trusted])
 
       %w[first second].each do |name|
-        catalog = PWN::Config.load_skills(pwn_skills_path: library)
+        catalog = PWN::Config::Mgmt.load_skills(pwn_skills_path: library)
         # This file is data for the next load, not part of this snapshot.
         File.write(File.join(library, "#{name}.rb"), "raise 'catalog data was executed'\n")
         report = File.join(root, "#{name}.json")
@@ -392,7 +409,7 @@ RSpec.describe 'PWN::AI::Agent::MissionNamespace compiler-free process ownership
   it 'executes a console slash descriptor after a fresh exec' do
     reader, writer = IO.pipe
     input, sender = IO.pipe
-    mission = PWN::AI::Agent::MissionNamespace.new(descriptor: { operation: :slash, request: '/help', generation: 'test', config: {}, baseline_ai: JSON.generate(PWN::Env[:ai]) }, fds: { 4 => writer, 5 => input })
+    mission = PWN::AI::Agent::MissionNamespace.new(descriptor: { operation: :slash, request: '/help', generation: 'test', config: {}, baseline_env: { ai: JSON.generate(PWN::Config::Env[:ai]), runtime: JSON.generate(PWN::Config::Env[:runtime]) } }, fds: { 4 => writer, 5 => input })
     writer.close
     rows = Timeout.timeout(10) { reader.readlines.map { |line| JSON.parse(line) } }
     mission.wait

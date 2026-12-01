@@ -9,7 +9,7 @@ say when I need it for a better answer?"*
 
 ## Evidence boundaries and living off the land
 
-`PWN::Plugins::DetectOS.living_off_the_land` inventories executable names on PATH
+`PWN::Runtime::DetectOS.living_off_the_land` inventories executable names on PATH
 plus present optional `bins:` in `native`, and reports OS/architecture,
 raw-socket capability and Docker observations. `PromptBuilder` adds its summary
 to the HOST block as `LIVING OFF THE LAND`. This is local capability evidence,
@@ -85,8 +85,8 @@ AUTO_SECTIONS      = %i[host repo env]   # what auto_extrospect actually runs
 **That was the bug.** Presence-only bins + `AUTO_SECTIONS` remove it.
 
 `DEFAULT_WEB_ANCHORS` = NVD CVE 2.0 API, Exploit-DB, upstream `pwn/version.rb`.
-Override / extend via `PWN::Env[:ai][:agent][:extrospection][:web][:anchors]`; set
-`allow_targets: true` to also fingerprint `PWN::Env[:targets]`.
+Override / extend via `PWN::Config::Env[:ai][:agent][:extrospection][:web][:anchors]`; set
+`allow_targets: true` to also fingerprint `PWN::Config::Env[:targets]`.
 
 ## Verbs
 
@@ -109,7 +109,7 @@ Override / extend via `PWN::Env[:ai][:agent][:extrospection][:web][:anchors]`; s
 | `extro_correlate` | **Join** introspection ↔ extrospection | - actionable findings |
 | `extro_stats` | snapshot age · observation count · drift counts · **rf_devices** · **web_anchors** | - |
 | `extro_reset` | Wipe snapshot + observations (new engagement) | - |
-| `extro_auto_toggle` | Enable/disable ambient baseline (`AUTO_SECTIONS` only) after every final answer | `PWN::Env[:ai][:agent][:auto_extrospect]` |
+| `extro_auto_toggle` | Enable/disable ambient baseline (`AUTO_SECTIONS` only) after every final answer | `PWN::Config::Env[:ai][:agent][:auto_extrospect]` |
 
 ## `extro_correlate` - the point of the whole thing
 
@@ -119,7 +119,7 @@ Override / extend via `PWN::Env[:ai][:agent][:extrospection][:web][:anchors]`; s
 (c) recorded :intel observations       ×  installed component versions
 (d) recorded :rf observations          ×  missing SDR hardware / RF_BINS
 (e) recorded :web DOM drift on target  ×  Learning failures citing that host
-(f) extro_verify :refuted claims       ×  stale PWN::Memory :fact entries
+(f) extro_verify :refuted claims       ×  stale PWN::AI::Memory :fact entries
 (g) :intel obs whose feed anchor is    ×  probe_web-unreachable → downgrade weight
 ```
 
@@ -171,7 +171,7 @@ extro_rf_tune(freq: "101.1")
   → observe(category: :rf, ttl: 300)   # ephemeral - songs change
 ```
 
-RDS sampling is **`PWN::SDR::Decoder::RDS.sample`** (non-interactive Hash:
+RDS sampling is **`PWN::Hardware::SDR::Decoder::RDS.sample`** (non-interactive Hash:
 `pi` / `ps_name` / `radiotext` / `station`). The TTY spinner
 (`Decoder::RDS.decode`) stays the human path used by
 `GQRX.init_freq(decoder: :rds)` (default `interactive: true`). Agents and
@@ -180,14 +180,14 @@ cron pass `interactive: false` (or just call `.sample` / `extro_rf_tune`).
 
 Frequency parsing is free-form: `"101.1"`, `"101.1 FM"`, `"101.1 MHz"`,
 `"101.100.000"`, `101100000`, `"433.92"` all work. Band plan is matched via
-`PWN::SDR::FrequencyAllocation` (`fm_radio` → `WFM_ST` + RDS decoder; AM → AM;
+`PWN::Hardware::SDR::FrequencyAllocation` (`fm_radio` → `WFM_ST` + RDS decoder; AM → AM;
 etc.). Override with `demodulator_mode:` / `bandwidth:` / `rds:`.
 
 Requires GQRX remote control listening and an SDR attached; returns
 `{ok:false, advice:...}` with a concrete recovery hint otherwise. Configure:
 
 ```ruby
-PWN::Env[:ai][:agent][:extrospection][:rf] = {
+PWN::Config::Env[:ai][:agent][:extrospection][:rf] = {
   host: '127.0.0.1', port: 7356, settle_secs: 8, ttl: 300
 }
 ```
@@ -196,7 +196,7 @@ PWN::Env[:ai][:agent][:extrospection][:rf] = {
 
 Aggregates as many **public / free** OSINT APIs as practical into one verb.
 Optional keyed feeds (Shodan / Hunter) unlock when `SHODAN_API_KEY` /
-`HUNTER_API_KEY` or `PWN::Env` keys are present. Every feed is best-effort -
+`HUNTER_API_KEY` or `PWN::Config::Env` keys are present. Every feed is best-effort -
 unreachable endpoints return `{error:...}` instead of raising.
 
 ### Auto-detected kinds
@@ -219,7 +219,7 @@ unreachable endpoints return `{error:...}` instead of raising.
 | `:vital_records` | birth/death/marriage keywords | vital_records · person |
 | `:threat` | forced | otx · urlhaus · threatfox · abuseipdb · greynoise · virustotal · epss · cisa_kev |
 | `:openfda` | forced | openfda |
-| `:vin` | 17-char ISO 3779 VIN | nhtsa (NHTSA vPIC / `PWN::Plugins::VIN`) |
+| `:vin` | 17-char ISO 3779 VIN | nhtsa (NHTSA vPIC / `PWN::PII::VIN`) |
 | `:mac` | `00:11:22:33:44:55` / bare hex / Cisco form | mac_vendor |
 | `:callsign` | amateur radio e.g. `W1AW` | callook |
 | `:npi` | `NPI 1679576722` (prefixed) | nppes |
@@ -229,14 +229,14 @@ unreachable endpoints return `{error:...}` instead of raising.
 
 | Feed | Sources | Notes |
 |---|---|---|
-| `:ip` / `:geo` | ip-api.com + `PWN::Plugins::IPInfo` · ipwho.is | ISP/ASN/geo/proxy flags |
+| `:ip` / `:geo` | ip-api.com + `PWN::Recon::IPInfo` · ipwho.is | ISP/ASN/geo/proxy flags |
 | `:dns` | dig + dns.google DoH | A/AAAA/MX/NS/TXT |
 | `:whois` | system `whois` | first 4 kB |
 | `:rdap` | rdap.org domain/IP bootstrap | JSON |
 | `:crtsh` | crt.sh Certificate Transparency | name + issuer + validity |
 | `:bgpview` | api.bgpview.io | IP/ASN/search |
-| `:shodan` | `PWN::Plugins::Shodan` | **needs** `SHODAN_API_KEY` |
-| `:hunter` | `PWN::Plugins::Hunter` | **needs** `HUNTER_API_KEY` |
+| `:shodan` | `PWN::Recon::Shodan` | **needs** `SHODAN_API_KEY` |
+| `:hunter` | `PWN::Recon::Hunter` | **needs** `HUNTER_API_KEY` |
 | `:phone` | NANP/E.164 heuristic + reverse-lookup search targets | country, area-code structure, people-search URLs |
 | `:fcc_id` | fccid.io · device.report · fcc.gov OET | grantee/product, MHz excerpts |
 | `:patent` | Google Patents HTML + PatentsView API | title, number, assignee, date |
@@ -263,7 +263,7 @@ unreachable endpoints return `{error:...}` instead of raising.
 | `:certspotter` | api.certspotter.com | Certificate Transparency issuances |
 | `:epss` | api.first.org/data/v1/epss | Exploit Prediction Scoring System for a CVE |
 | `:cisa_kev` | CISA Known Exploited Vulnerabilities catalog | KEV membership / ransomware flag |
-| `:nhtsa` | vpic.nhtsa.dot.gov + `PWN::Plugins::VIN` | VIN decode / make-model |
+| `:nhtsa` | vpic.nhtsa.dot.gov + `PWN::PII::VIN` | VIN decode / make-model |
 | `:nppes` | npiregistry.cms.hhs.gov | US healthcare NPI provider lookup |
 | `:federal_register` | federalregister.gov API | US Federal Register document search |
 | `:uk_police` | data.police.uk | UK street-level crime / force catalog |
@@ -352,7 +352,7 @@ extro_osint(query: "target.tld", feeds: ["theharvester", "amass"])
 Configure:
 
 ```ruby
-PWN::Env[:ai][:agent][:extrospection][:osint] = {
+PWN::Config::Env[:ai][:agent][:extrospection][:osint] = {
   ttl: 86_400,
   api_keys: {
     shodan: '...',
@@ -388,7 +388,7 @@ PWN::Env[:ai][:agent][:extrospection][:osint] = {
 
 Passive inventory via `snapshot(sections: [:serial])` (`/dev/ttyUSB*`,
 `/dev/ttyACM*`, `/dev/serial/by-id/*`). The active verb opens a device through
-`PWN::Plugins::Serial`, optionally writes a payload (AT command or bytes),
+`PWN::Hardware::Serial`, optionally writes a payload (AT command or bytes),
 drains the response for `settle_secs`, and **always disconnects** so other
 tools can reclaim the bus:
 
@@ -410,7 +410,7 @@ control socket (never launches it). Actions:
 | `:hangup` | hang up active call |
 
 ```ruby
-PWN::Env[:ai][:agent][:extrospection][:telecomm] = {
+PWN::Config::Env[:ai][:agent][:extrospection][:telecomm] = {
   host: '127.0.0.1', port: 8000, ttl: 600
 }
 ```
@@ -418,7 +418,7 @@ PWN::Env[:ai][:agent][:extrospection][:telecomm] = {
 ## `extro_packet` - Packet sense organ
 
 Bounded L2/L3 sensing via `tshark` / `tcpdump` + pcap summarization through
-`PWN::Plugins::Packet` / tshark hierarchy & conversations:
+`PWN::Net::Packet` / tshark hierarchy & conversations:
 
 | action | Effect |
 |---|---|
@@ -435,7 +435,7 @@ Eyes on the host:
 
 | action | Backend |
 |---|---|
-| `:ocr` | `PWN::Plugins::OCR` (RTesseract) → `tesseract` CLI fallback |
+| `:ocr` | `PWN::Doc::OCR` (RTesseract) → `tesseract` CLI fallback |
 | `:barcode` | `zbarimg` for barcodes / QR |
 | `:inventory` | tesseract langs + vision bins |
 
@@ -448,18 +448,18 @@ extro_vision(file: "/tmp/shot.png", action: :ocr)
 
 | action | Backend |
 |---|---|
-| `:tts` | espeak-ng → spd-say → festival (`PWN::Plugins::Voice`) |
-| `:stt` | OpenAI whisper binary / `PWN::Plugins::Voice.speech_to_text` |
+| `:tts` | espeak-ng → spd-say → festival (`PWN::Comms::Voice`) |
+| `:stt` | OpenAI whisper binary / `PWN::Comms::Voice.speech_to_text` |
 | `:inventory` | VOICE_BINS presence |
 
 Artifacts land under `~/.pwn/extrospection/voice/`.
 
-## `revalidate_memory` - the browser as GC for `PWN::Memory`
+## `revalidate_memory` - the browser as GC for `PWN::AI::Memory`
 
 
 `learning_consolidate` only dedupes/truncates; it never asks *"is this still
 true?"*. `PWN::AI::Agent::Extrospection.revalidate_memory` walks every
-`PWN::Memory` `:fact` containing a CVE / version string / URL, runs `verify()`
+`PWN::AI::Memory` `:fact` containing a CVE / version string / URL, runs `verify()`
 on it, and prefixes stale ones with `[UNVERIFIED yyyy-mm-dd]` so the injected
 MEMORY block stops calcifying into confidently-wrong priors. Schedule it:
 
@@ -471,13 +471,13 @@ cron_create(name: 'memory_revalidate', schedule: '0 4 * * 0',
 ## Configuration
 
 ```ruby
-PWN::Env[:ai][:agent][:extrospection][:web] = {
+PWN::Config::Env[:ai][:agent][:extrospection][:web] = {
   anchors:          ['https://target.example.com/api/version'],  # else DEFAULT_WEB_ANCHORS
   proxy:            'tor',      # or 'http://127.0.0.1:8080' (Burp) - honored by verify/watch/probe_web
   max_anchors:      8,
   per_page_timeout: 15,
   screenshot:       false,      # → ~/.pwn/extrospection/web/<host>.png
-  allow_targets:    false       # OPSEC: also fingerprint PWN::Env[:targets] (active recon!)
+  allow_targets:    false       # OPSEC: also fingerprint PWN::Config::Env[:targets] (active recon!)
 }
 ```
 
@@ -626,7 +626,7 @@ use **Chicago** so the catalog stays portable.
 
 - "My exploit stopped landing - did the target's DOM/TLS drift or did I break the payload?"
 - "Cross recorded CVE intel against the versions we actually bannered on scope hosts."
-- "Are any of my `PWN::Memory` facts about this target now refuted by fresh `extro_verify` runs?"
+- "Are any of my `PWN::AI::Memory` facts about this target now refuted by fresh `extro_verify` runs?"
 - "Do the `nmap`/`msf` failures line up with a toolchain upgrade rather than operator error?"
 - "Which watched anchors went unreachable - down-weight intel sourced from them."
 

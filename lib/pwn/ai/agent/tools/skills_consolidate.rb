@@ -14,13 +14,13 @@ PWN::AI::Agent::Registry.register(
   },
   handler: lambda { |args|
     key = args.fetch(:name).to_s
-    meta = PWN::Skills[key.to_sym] || PWN::Skills[key] if defined?(PWN::Skills)
+    meta = PWN::AI::Skills[key.to_sym] || PWN::AI::Skills[key] if defined?(PWN::AI::Skills)
     raise ArgumentError, 'unknown installed skill' unless meta && meta[:path]
 
     # Successful sessions must be recorded explicitly by verification, not by
     # mistakes_record (which records failed sessions). No model-supplied proof.
-    evidence = if defined?(PWN::AI::Agent::Mistakes)
-                 PWN::AI::Agent::Mistakes.load.values.to_h do |row|
+    evidence = if defined?(PWN::AI::Agent::Learning::Mistakes)
+                 PWN::AI::Agent::Learning::Mistakes.load.values.to_h do |row|
                    [row[:signature].to_s, { resolved: row[:resolved], regressed: row[:regressed],
                                             verified_sessions: row[:verified_sessions], last_verified: row[:last_verified] }]
                  end
@@ -28,7 +28,7 @@ PWN::AI::Agent::Registry.register(
                  {}
                end
     result = PWN::AI::Agent::SkillConsolidation.consolidate_file(args.merge(path: meta[:path], evidence: evidence))
-    PWN::Config.load_skills(pwn_skills_path: PWN::Config.pwn_skills_path) if result[:written] && defined?(PWN::Config)
+    PWN::Config::Mgmt.load_skills(pwn_skills_path: PWN::Config::Mgmt.pwn_skills_path) if result[:written] && defined?(PWN::Config::Mgmt)
     result.merge(name: key)
   }
 )

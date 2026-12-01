@@ -4,8 +4,8 @@ module PWN
   module AI
     module Agent
       # Assembles the system prompt for every Loop.run invocation from
-      # durable on-disk state: PWN::Env persona, host environment probe,
-      # PWN::Memory facts, and PWN::Skills index.
+      # durable on-disk state: PWN::Config::Env persona, host environment probe,
+      # PWN::AI::Memory facts, and PWN::AI::Skills index.
       #
       # Re-injection IS the persistence mechanism: this is rebuilt fresh on
       # every user turn, so a memory_remember / skill_create from the prior
@@ -16,19 +16,19 @@ module PWN
       # Local models (Ollama) drown when handed the same 6-8 KB of MEMORY /
       # METRICS / MISTAKES / EXTROSPECTION context that a frontier model
       # shrugs off. .budget shrinks each block for :ollama (or whatever
-      # PWN::Env[:ai][<engine>][:prompt_budget] says) so the small model
+      # PWN::Config::Env[:ai][<engine>][:prompt_budget] says) so the small model
       # spends its attention on the request, not the harness.
       #
       # RELEVANCE-RANKED MEMORY
       # -----------------------
       # When Loop.run passes request: through, the MEMORY block is populated
-      # by PWN::MemoryIndex.recall_semantic (embedding cosine over
+      # by PWN::AI::Memory::Index.recall_semantic (embedding cosine over
       # ~/.pwn/memory.idx) instead of a recency dump — the 6 memories a
       # small model can afford are the 6 that actually matter for THIS turn.
       module PromptBuilder
         # Supported Method Parameters::
         # system_prompt = PWN::AI::Agent::PromptBuilder.build(
-        #   session_id: 'optional - PWN::Sessions id to embed in the ENV block',
+        #   session_id: 'optional - PWN::AI::Sessions id to embed in the ENV block',
         #   request: 'optional - user request; enables relevance-ranked MEMORY when provided'
         # )
 
@@ -41,7 +41,8 @@ module PWN
           mode = opts[:mode].to_s
           thin = opts[:thin] == true || %w[thin conversation].include?(mode)
           b = budget
-          base = (PWN::Env.dig(:ai, engine, :system_role_content) if defined?(PWN::Env)) || 'You are a world-class introspective offensive cyber security and research engineer.  You specialize in discovering zero day vulnerabilities focused on responsible disclosure prior to threat actors discovering and exploiting.  You are self-aware of your harness, pwn which begins with the ruby namespace `PWN` operating inside the pwn REPL.  For every request you first begin by determining if PWN has a module capable of satisfying the request.'
+          base = engine_value(key: :system_role_content)
+          base = 'You are a world-class introspective offensive cyber security and research engineer.  You specialize in discovering zero day vulnerabilities focused on responsible disclosure prior to threat actors discovering and exploiting.  You are self-aware of your harness, pwn which begins with the ruby namespace `PWN` operating inside the pwn REPL.  For every request you first begin by determining if PWN has a module capable of satisfying the request.' unless base.is_a?(String) && !base.strip.empty? && !base.match?(/\A(?:optional|required)\s*-/i)
 
           if thin
             recent = recent_turns_block(session_id: session_id, request: request, limit: [b[:recent_turns].to_i, 2].min)
@@ -76,9 +77,9 @@ module PWN
           # Expand METRICS/POLICY/EXTRO when stuck or expand_harness.
           expand = opts[:expand_harness] == true || opts[:stuck] == true
           harness = if expand
-                      "#{skills_block}#{recent_turns_block(session_id: session_id, request: request, limit: b[:recent_turns])}#{memory_block(limit: b[:memory], request: request)}#{learning_block(limit: b[:learning])}#{mistakes_block(limit: b[:mistakes], request: request)}#{metrics_block(limit: b[:metrics], engine: engine)}#{policy_block if b[:policy].to_i.positive?}#{extrospection_block if b[:extro]}"
+                      "#{skills_block}#{recent_turns_block(session_id: session_id, request: request, limit: b[:recent_turns])}#{memory_block(limit: b[:memory], request: request)}#{learning_block(limit: b[:learning])}#{mistakes_block(limit: b[:mistakes], request: request)}#{mission_priors_block(request: request, intent: opts[:intent])}#{metrics_block(limit: b[:metrics], engine: engine)}#{policy_block if b[:policy].to_i.positive?}#{extrospection_block if b[:extro]}"
                     else
-                      "#{recent_turns_block(session_id: session_id, request: request, limit: b[:recent_turns])}#{memory_block(limit: b[:memory], request: request)}#{skills_block}#{learning_block(limit: b[:learning])}#{mistakes_block(limit: b[:mistakes], request: request)}"
+                      "#{recent_turns_block(session_id: session_id, request: request, limit: b[:recent_turns])}#{memory_block(limit: b[:memory], request: request)}#{skills_block}#{learning_block(limit: b[:learning])}#{mistakes_block(limit: b[:mistakes], request: request)}#{mission_priors_block(request: request, intent: opts[:intent])}"
                     end
           <<~PROMPT
             #{base}
@@ -154,6 +155,9 @@ module PWN
               World-knowledge questions (what color is X) may be answered as a
               text final with no tools. Tools stay available; do not invent a
               host-work plan for them.
+              Current weather, news, prices, and scores are lookups. Call
+              shell or a browser tool and answer from that output. Do not ask
+              the operator to paste a forecast or source.
               Which skills are installed: call `skills_recall` with no query
               (bundled catalog). Do not recite a mixed on-disk dump as the
               catalog. Extra files under ~/.pwn/skills are not the catalog.
@@ -166,13 +170,14 @@ module PWN
         # b = PWN::AI::Agent::PromptBuilder.budget
         #
         # Per-engine caps for each injected block. Override any key via
-        # PWN::Env[:ai][<engine>][:prompt_budget][:memory|:metrics|:mistakes|
+        # PWN::Config::Env[:ai][<engine>][:prompt_budget][:memory|:metrics|:mistakes|
         # :learning|:extro]. :extro is a Boolean gate — Extrospection is the
         # heaviest block and rarely useful to a local model.
 
         public_class_method def self.budget
           eng = active_engine
-          b   = (PWN::Env.dig(:ai, eng, :prompt_budget) if defined?(PWN::Env)) || {}
+          b = engine_value(key: :prompt_budget)
+          b = {} unless b.is_a?(Hash)
           local = %i[ollama openwebui].include?(eng)
           {
             memory: (b[:memory] || (local ? 6 : 25)).to_i,
@@ -188,10 +193,20 @@ module PWN
           { memory: 25, metrics: 8, mistakes: 6, learning: 5, recent_turns: 6, policy: 1, extro: true }
         end
 
-        private_class_method def self.active_engine
-          return :openai unless defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+        private_class_method def self.engine_value(opts = {})
+          return nil unless defined?(PWN::Config::Env) && PWN::Config::Env.respond_to?(:dig)
 
-          PWN::Env.dig(:ai, :active).to_s.downcase.to_sym
+          engine = active_engine
+          slot = PWN::Config::Env.dig(:ai, :providers, engine) || PWN::Config::Env.dig(:ai, engine)
+          return nil unless slot.is_a?(Hash)
+
+          slot[opts[:key]]
+        end
+
+        private_class_method def self.active_engine
+          return :openai unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
+
+          PWN::Config::Env.dig(:ai, :active).to_s.downcase.to_sym
         rescue StandardError
           :openai
         end
@@ -228,18 +243,18 @@ module PWN
           eval_s = ToolGuard.deadline_s(kind: :eval) if defined?(ToolGuard)
           shell_s = ToolGuard.deadline_s(kind: :shell) if defined?(ToolGuard)
           load_line = "load1=#{snap[:load1]} ncpu=#{snap[:ncpu]} mem_avail_mb=#{snap[:mem_avail_mb]}"
-          doc = (PWN::Plugins::PreflightChecker.host_summary if defined?(PWN::Plugins::PreflightChecker))
-          land = (PWN::Plugins::DetectOS.living_off_the_land[:summary] if defined?(PWN::Plugins::DetectOS))
-          jobs = if defined?(PWN::Plugins::Jobs)
-                   run = Array(PWN::Plugins::Jobs.list).select { |j| j[:alive] }
+          doc = (PWN::Runtime::PreflightChecker.host_summary if defined?(PWN::Runtime::PreflightChecker))
+          land = (PWN::Runtime::DetectOS.living_off_the_land[:summary] if defined?(PWN::Runtime::DetectOS))
+          jobs = if defined?(PWN::Runtime::Jobs)
+                   run = Array(PWN::Runtime::Jobs.list).select { |j| j[:alive] }
                    run.empty? ? '' : " JOBS running=#{run.map { |j| j[:id] }.join(',')}"
                  else
                    ''
                  end
           facts = (PWN::AI::Agent::Swarm.facts_prompt if defined?(PWN::AI::Agent::Swarm))
           rev = [
-            (File.mtime(PWN::AI::Agent::Mistakes::MISTAKES_FILE).to_i if defined?(PWN::AI::Agent::Mistakes::MISTAKES_FILE) && File.file?(PWN::AI::Agent::Mistakes::MISTAKES_FILE)),
-            (File.mtime(PWN::AI::Agent::Learning::LESSONS_FILE).to_i if defined?(PWN::AI::Agent::Learning::LESSONS_FILE) && File.file?(PWN::AI::Agent::Learning::LESSONS_FILE))
+            (File.mtime(PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE).to_i if defined?(PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE) && File.file?(PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE)),
+            (File.mtime(PWN::AI::Agent::Learning::Learning::LESSONS_FILE).to_i if defined?(PWN::AI::Agent::Learning::Learning::LESSONS_FILE) && File.file?(PWN::AI::Agent::Learning::Learning::LESSONS_FILE))
           ].compact.max
           canary = (Thread.current[:pwn_canary] || ToolGuard.mint_canary if defined?(ToolGuard) && ToolGuard.respond_to?(:mint_canary))
           "#{load_line} pwn_eval/shell timeout = conservative seconds for this host " \
@@ -262,12 +277,12 @@ module PWN
         # "what did I just say?" never depends on the model calling tools first.
         # Always-on and cheap; pairs capped via budget[:recent_turns].
         private_class_method def self.recent_turns_block(opts = {})
-          return '' unless defined?(PWN::Memory) && PWN::Memory.respond_to?(:recent_dialog)
+          return '' unless defined?(PWN::AI::Memory) && PWN::AI::Memory.respond_to?(:recent_dialog)
 
           sid = opts[:session_id]
           pairs = (opts[:limit] || 2).to_i
           pairs = 1 if pairs <= 0
-          dialog = PWN::Memory.recent_dialog(session_id: sid, pairs: pairs, max_chars: 8_000)
+          dialog = PWN::AI::Memory.recent_dialog(session_id: sid, pairs: pairs, max_chars: 8_000)
           return '' if dialog.nil? || dialog.empty?
 
           lines = dialog.map do |t|
@@ -297,16 +312,16 @@ module PWN
 
         private_class_method def self.memory_block(opts = {})
           return '' unless memory_asked?(request: opts[:request])
-          return '' unless defined?(PWN::Memory) && PWN::Memory.respond_to?(:to_context)
+          return '' unless defined?(PWN::AI::Memory) && PWN::AI::Memory.respond_to?(:to_context)
 
           limit = opts[:limit] || 25
           req   = opts[:request]
           # How-to / non-code asks: do not let code-hygiene SOPs dominate local context.
           drop_hygiene = !req.to_s.match?(%r{\b(rubocop|rake|rspec|/opt/pwn|refactor|documentation|commit)\b}i)
-          ctx = if req && defined?(PWN::MemoryIndex) && PWN::MemoryIndex.available?
-                  PWN::MemoryIndex.to_context(query: req, limit: limit, drop_hygiene_sops: drop_hygiene)
+          ctx = if req && defined?(PWN::AI::Memory::Index) && PWN::AI::Memory::Index.available?
+                  PWN::AI::Memory::Index.to_context(query: req, limit: limit, drop_hygiene_sops: drop_hygiene)
                 else
-                  PWN::Memory.to_context(limit: limit)
+                  PWN::AI::Memory.to_context(limit: limit)
                 end
           if drop_hygiene && ctx.to_s.match?(/process_sop_.*rubocop|operator_pref_docs_after_rubocop|docs_after_rubocop_rake/i)
             # Fallback filter when MemoryIndex unavailable or still returns SOPs
@@ -318,14 +333,14 @@ module PWN
         end
 
         private_class_method def self.skills_block
-          return '' unless defined?(PWN::Skills) && PWN::Skills.is_a?(Hash) && !PWN::Skills.empty?
+          return '' unless defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash) && !PWN::AI::Skills.empty?
 
-          catalog_names = if defined?(PWN::Config) && PWN::Config.respond_to?(:default_skill_names)
-                            Array(PWN::Config.default_skill_names)
+          catalog_names = if defined?(PWN::Config::Mgmt) && PWN::Config::Mgmt.respond_to?(:default_skill_names)
+                            Array(PWN::Config::Mgmt.default_skill_names)
                           else
                             []
                           end
-          extra = PWN::Skills.keys.map(&:to_s).count { |key| !catalog_names.include?(key) }
+          extra = PWN::AI::Skills.keys.map(&:to_s).count { |key| !catalog_names.include?(key) }
           by_ns = Hash.new(0)
           catalog_names.each do |name|
             top = name.to_s.split(%r{[/_-]}, 2).first.to_s
@@ -342,20 +357,20 @@ module PWN
         end
 
         private_class_method def self.learning_block(opts = {})
-          return '' unless defined?(PWN::AI::Agent::Learning)
+          return '' unless defined?(PWN::AI::Agent::Learning::Learning)
 
-          ctx = PWN::AI::Agent::Learning.to_context(limit: opts[:limit] || 5).to_s
+          ctx = PWN::AI::Agent::Learning::Learning.to_context(limit: opts[:limit] || 5).to_s
           ctx.strip.empty? ? '' : "LEARNING\n#{ctx}"
         rescue StandardError
           ''
         end
 
         private_class_method def self.mistakes_block(opts = {})
-          return '' unless defined?(PWN::AI::Agent::Mistakes)
+          return '' unless defined?(PWN::AI::Agent::Learning::Mistakes)
 
-          ctx = PWN::AI::Agent::Mistakes.to_context(limit: opts[:limit] || 6, request: opts[:request]).to_s
-          inbox = if Mistakes.respond_to?(:operator_inbox)
-                    q = Mistakes.operator_inbox(limit: 6)
+          ctx = PWN::AI::Agent::Learning::Mistakes.to_context(limit: opts[:limit] || 6, request: opts[:request]).to_s
+          inbox = if Learning::Mistakes.respond_to?(:operator_inbox)
+                    q = Learning::Mistakes.operator_inbox(limit: 6)
                     if q[:count].to_i.positive?
                       items = Array(q[:items]).map { |m| "  - #{m[:signature]} #{m[:tool]} ×#{m[:count]} #{m[:reason]}" }.join("\n")
                       "OPERATOR INBOX (parked / needs_code_change — do not nightly-practice these)\n#{items}\n\n"
@@ -367,6 +382,21 @@ module PWN
                   end
           body = "#{inbox}#{ctx}"
           body.strip.empty? ? '' : body
+        rescue StandardError
+          ''
+        end
+
+        # MISSION PRIORS: what host-verified completions of requests like this
+        # one cost and used. Advisory evidence, never a plan or a goal; the
+        # original operator request stays the only goal. Dynamic (uncached).
+        private_class_method def self.mission_priors_block(opts = {})
+          return '' unless defined?(PWN::AI::Agent::Metrics) && PWN::AI::Agent::Metrics.respond_to?(:mission_priors)
+          return '' if PWN::Config::Env.dig(:ai, :agent, :mission_priors) == false
+
+          klass = PWN::AI::Agent::Metrics.current_mission_class ||
+                  PWN::AI::Agent::Metrics.request_class(request: opts[:request], intent: opts[:intent] || Thread.current[:pwn_request_intent] || :act)
+          text = PWN::AI::Agent::Metrics.mission_priors(request_class: klass).to_s
+          text.empty? ? '' : "#{text}\n"
         rescue StandardError
           ''
         end
@@ -428,12 +458,13 @@ module PWN
           puts "USAGE:
             # Run build and return its result
             #{self}.build(
-              session_id: 'optional - PWN::Sessions id to embed in the ENV block',
+              session_id: 'optional - PWN::AI::Sessions id to embed in the ENV block',
               request: 'optional - user request; enables relevance-ranked MEMORY when provided',
               thin: 'optional - thin value consumed by #build',
               mode: 'optional - thin for short replies, or conversation when the provider supplies the lookup instructions',
               expand_harness: 'optional - expand harness value consumed by #build',
-              stuck: 'optional - stuck value consumed by #build'
+              stuck: 'optional - stuck value consumed by #build',
+              intent: 'optional - request intent symbol that labels the MISSION PRIORS class (default :act)'
             )
 
             # Run budget and return its result

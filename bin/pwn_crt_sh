@@ -4,8 +4,8 @@
 require 'nokogiri'
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-tDOMAIN', '--target-domain=DOMAIN', '<Required - Target Domain>') do |t|
     opts[:target_domain] = t
   end
@@ -28,7 +28,7 @@ begin
 
   proxy = opts[:proxy]
   if proxy
-    browser_obj = PWN::Plugins::TransparentBrowser.open(
+    browser_obj = PWN::HTTP::TransparentBrowser.open(
       browser_type: :rest,
       proxy: proxy
     )
@@ -40,7 +40,7 @@ begin
       verify_ssl: false
     )
   else
-    browser_obj = PWN::Plugins::TransparentBrowser.open(
+    browser_obj = PWN::HTTP::TransparentBrowser.open(
       browser_type: :rest
     )
 
@@ -69,5 +69,5 @@ rescue StandardError => e
   puts 'ERROR: Something Happened'
   raise e
 ensure
-  browser_obj = PWN::Plugins::TransparentBrowser.close(browser_obj: browser_obj) if browser_obj
+  browser_obj = PWN::HTTP::TransparentBrowser.close(browser_obj: browser_obj) if browser_obj
 end

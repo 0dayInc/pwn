@@ -6,7 +6,7 @@ describe 'PWN::AI::Agent::Tools learning' do
   it 'routes evidence maintenance explicitly without invoking store GC' do
     PWN::AI::Agent::Registry.discover(force: true)
     tool = PWN::AI::Agent::Registry.lookup(name: 'learning_gc_stores')
-    learning = PWN::AI::Agent::Learning
+    learning = PWN::AI::Agent::Learning::Learning
     expect(learning).not_to receive(:gc_stores!)
     expect(learning).to receive(:migrate_evidence).with(dry_run: true).and_return(dry_run: true)
     expect(tool[:handler].call(operation: 'evidence_plan')).to eq(dry_run: true)
@@ -25,11 +25,11 @@ describe 'PWN::AI::Agent::Tools learning' do
   [true, false].each do |reported_success|
     it "stores a model claim of success=#{reported_success} as an unverified note" do
       Dir.mktmpdir do |dir|
-        stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(dir, 'learning.jsonl'))
+        stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(dir, 'learning.jsonl'))
         PWN::AI::Agent::Registry.discover(force: true)
         tool = PWN::AI::Agent::Registry.lookup(name: 'learning_note_outcome')
-        expect(PWN::AI::Agent::Learning).not_to receive(:promote_process_lesson)
-        expect(PWN::AI::Agent::Curriculum).not_to receive(:calibrate)
+        expect(PWN::AI::Agent::Learning::Learning).not_to receive(:promote_process_lesson)
+        expect(PWN::AI::Agent::Learning::Curriculum).not_to receive(:calibrate)
 
         entry = tool[:handler].call(task: 'Run the regression suite', success: reported_success,
                                     details: 'Claimed test result without an independent verifier.', tags: ['tests'])
@@ -38,11 +38,11 @@ describe 'PWN::AI::Agent::Tools learning' do
                                  score: nil, training_score: nil, judge_source: 'self_report')
         expect(entry[:details]).to include("reported_success=#{reported_success}", 'Claimed test result without an independent verifier.')
         expect(entry[:tags]).to include('tests', 'unknown')
-        saved = PWN::AI::Agent::Learning.outcomes
+        saved = PWN::AI::Agent::Learning::Learning.outcomes
         expect(saved.length).to eq(1)
         expect(saved.first[:details]).to eq(entry[:details])
-        expect(PWN::AI::Agent::Learning.outcomes(success: true)).to be_empty
-        expect(PWN::AI::Agent::Learning.outcomes(success: false)).to be_empty
+        expect(PWN::AI::Agent::Learning::Learning.outcomes(success: true)).to be_empty
+        expect(PWN::AI::Agent::Learning::Learning.outcomes(success: false)).to be_empty
       end
     end
   end

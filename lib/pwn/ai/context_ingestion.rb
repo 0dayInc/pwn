@@ -80,27 +80,6 @@ module PWN
         db&.close
       end
 
-      public_class_method def self.help
-        puts "USAGE:
-          # Display module authors.
-          #{self}.authors
-
-          # Ingest local evidence into the session sqlite database with real local embeddings or explicit lexical degradation.
-          #{self}.ingest(
-            model: 'optional - installed Ollama embedding model name; defaults to nomic-embed-text',
-            path: 'required - filesystem path to the local artifact or binary'
-          )
-
-          # Retrieve top-k chunks with source citations from the session evidence database.
-          #{self}.retrieve(
-            model: 'optional - installed Ollama embedding model name; defaults to nomic-embed-text',
-            query: 'required - prompt text used to retrieve matching evidence chunks',
-            top_k: 'optional - maximum retrieved chunks; clamped to 1 through 50'
-          )
-        "
-        constants.sort
-      end
-
       private_class_method def self.ingestion_db_path(opts = {})
         session = opts.fetch(:session_id, 'default').to_s
         raise ArgumentError, 'invalid session_id' unless session.match?(/\A[\w.-]+\z/) && !%w[. ..].include?(session)
@@ -139,14 +118,14 @@ module PWN
         uri = URI("#{opts.fetch(:endpoint, 'http://127.0.0.1:11434').to_s.sub(%r{/$}, '')}/api/embed")
         raise ArgumentError, 'embeddings endpoint must be local HTTP' unless %w[127.0.0.1 localhost ::1].include?(uri.host) && %w[http https].include?(uri.scheme)
 
-        http = Net::HTTP.new(uri.host, uri.port, nil)
+        http = ::Net::HTTP.new(uri.host, uri.port, nil)
         http.use_ssl = uri.scheme == 'https'
         http.open_timeout = opts.fetch(:timeout, 5)
         http.read_timeout = opts.fetch(:timeout, 30)
-        request = Net::HTTP::Post.new(uri, 'Content-Type' => 'application/json')
+        request = ::Net::HTTP::Post.new(uri, 'Content-Type' => 'application/json')
         request.body = JSON.generate(model: opts.fetch(:model, 'nomic-embed-text'), input: text)
         response = http.request(request)
-        raise "Ollama HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
+        raise "Ollama HTTP #{response.code}" unless response.is_a?(::Net::HTTPSuccess)
 
         vector = JSON.parse(response.body).fetch('embeddings').first
         raise 'invalid embedding vector' unless vector.is_a?(Array) && !vector.empty? && vector.all? { |n| n.is_a?(Numeric) && n.finite? } && vector.any? { |n| !n.zero? }
@@ -214,14 +193,35 @@ module PWN
                   end
                 else
                   if data.include?("\x00") || %w[binary elf].include?(kind)
-                    require 'pwn/plugins/radare2'
-                    result = PWN::Plugins::Radare2.analyze_all(path: source)
+                    require 'pwn/re/radare2'
+                    result = PWN::RE::Radare2.analyze_all(path: source)
                     [['binary-analysis', JSON.generate(result.slice(:backend, :status, :sha256, :functions, :strings, :imports, :symbols, :warnings))]]
                   else
                     data.force_encoding('UTF-8').lines.each_slice(40).with_index.map { |lines, i| ["lines-#{(i * 40) + 1}-#{(i * 40) + lines.length}", lines.join] }
                   end
                 end
         texts.map { |locator, text| { source: source, sha256: sha, locator: locator, text: text } }
+      end
+
+      public_class_method def self.help
+        puts "USAGE:
+          # Display module authors.
+          #{self}.authors
+
+          # Ingest local evidence into the session sqlite database with real local embeddings or explicit lexical degradation.
+          #{self}.ingest(
+            model: 'optional - installed Ollama embedding model name; defaults to nomic-embed-text',
+            path: 'required - filesystem path to the local artifact or binary'
+          )
+
+          # Retrieve top-k chunks with source citations from the session evidence database.
+          #{self}.retrieve(
+            model: 'optional - installed Ollama embedding model name; defaults to nomic-embed-text',
+            query: 'required - prompt text used to retrieve matching evidence chunks',
+            top_k: 'optional - maximum retrieved chunks; clamped to 1 through 50'
+          )
+        "
+        constants.sort
       end
     end
   end
