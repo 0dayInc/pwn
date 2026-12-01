@@ -2,19 +2,19 @@
 
 require 'spec_helper'
 
-RSpec.describe 'PWN::Cron core review regressions' do
+RSpec.describe 'PWN::AI::Cron core review regressions' do
   describe 'C2 executes literal script paths' do
     include_context 'pwn tmp sandbox'
 
     before do
-      allow(PWN::Cron).to receive(:sync_one_job)
-      allow(PWN::Cron).to receive(:native_execution?).and_return(false)
+      allow(PWN::AI::Cron).to receive(:sync_one_job)
+      allow(PWN::AI::Cron).to receive(:native_execution?).and_return(false)
     end
 
     it 'preserves the no-script result for an empty path rather than executing cwd' do
-      job = PWN::Cron.create(script: '', sync_native: false)
+      job = PWN::AI::Cron.create(script: '', sync_native: false)
       expect(Open3).not_to receive(:capture2e)
-      expect(PWN::Cron.run(id: job[:id])).to include(status: 'success', result: 'No prompt/ruby/script defined')
+      expect(PWN::AI::Cron.run(id: job[:id])).to include(status: 'success', result: 'No prompt/ruby/script defined')
     end
 
     it 'executes the checked cwd script instead of a PATH namesake' do
@@ -30,11 +30,11 @@ RSpec.describe 'PWN::Cron core review regressions' do
       begin
         ENV['PATH'] = bin
         Dir.chdir(cwd) do
-          job = PWN::Cron.create(script: 'relative-fixture', sync_native: false)
-          expect(PWN::Cron.run(id: job[:id])).to include(status: 'success', result: "literal cwd script\n")
-          expect(PWN::Cron.list[job[:id]][:last_status]).to eq('success')
+          job = PWN::AI::Cron.create(script: 'relative-fixture', sync_native: false)
+          expect(PWN::AI::Cron.run(id: job[:id])).to include(status: 'success', result: "literal cwd script\n")
+          expect(PWN::AI::Cron.list[job[:id]][:last_status]).to eq('success')
           File.unlink('relative-fixture')
-          expect(PWN::Cron.run(id: job[:id])[:result]).to eq('No prompt/ruby/script defined')
+          expect(PWN::AI::Cron.run(id: job[:id])[:result]).to eq('No prompt/ruby/script defined')
         end
       ensure
         ENV['PATH'] = previous
@@ -47,7 +47,7 @@ RSpec.describe 'PWN::Cron core review regressions' do
 
     it 'rejects invalid day fields even when the other restricted day matches', :aggregate_failures do
       ['0 5 99 * 1', '0 5 1 * 99', '0 5 nope * 1', '0 5 1 * 1-0', '0 5 */0 * 1'].each do |schedule|
-        expect(PWN::Cron.due?(schedule: schedule, last_run: now - 60, now: now)).to be(false), schedule
+        expect(PWN::AI::Cron.due?(schedule: schedule, last_run: now - 60, now: now)).to be(false), schedule
       end
     end
 
@@ -61,35 +61,35 @@ RSpec.describe 'PWN::Cron core review regressions' do
         bad_fields += ["#{fields[index]},", ",#{fields[index]}", "#{fields[index]},,#{fields[index]}", ',']
         bad_fields.each do |field|
           schedule = fields.dup.tap { |parts| parts[index] = field }.join(' ')
-          expect(PWN::Cron.due?(schedule: schedule, last_run: now - 60, now: now)).to be(false), schedule
+          expect(PWN::AI::Cron.due?(schedule: schedule, last_run: now - 60, now: now)).to be(false), schedule
         end
       end
     end
 
     it 'retains valid wildcards, lists, steps and restricted day OR matching', :aggregate_failures do
       ['* * * * *', '*/15 1-9/2 * * *', '0,15 5 1 6 2', '0 5 2 6 1', '0 5 */2 6 1', '0 5 * 6 1', '0 5 1 6 *', '0 5 1-31/2 6 2', '*/100 5 * * *'].each do |schedule|
-        expect(PWN::Cron.due?(schedule: schedule, last_run: now - 60, now: now)).to be(true), schedule
+        expect(PWN::AI::Cron.due?(schedule: schedule, last_run: now - 60, now: now)).to be(true), schedule
       end
       ['0 5 * 6 2', '0 5 2 6 *', '0 5 */2 6 2', '0 5 2 6 */2'].each do |schedule|
-        expect(PWN::Cron.due?(schedule: schedule, last_run: now - 60, now: now)).to be(false), schedule
+        expect(PWN::AI::Cron.due?(schedule: schedule, last_run: now - 60, now: now)).to be(false), schedule
       end
     end
 
     it 'matches Sunday zero and seven in literals, lists and stepped ranges', :aggregate_failures do
       sunday = Time.local(2026, 6, 7, 5)
       %w[0 7 1,7 0-7 5-7 5-7/2 */7].each do |field|
-        expect(PWN::Cron.due?(schedule: "0 5 * * #{field}", last_run: sunday - 60, now: sunday)).to be(true), field
+        expect(PWN::AI::Cron.due?(schedule: "0 5 * * #{field}", last_run: sunday - 60, now: sunday)).to be(true), field
       end
     end
 
     it 'reads zero-padded decimal fields without Ruby integer-prefix semantics' do
       instant = Time.local(2026, 8, 9, 8, 9)
-      expect(PWN::Cron.due?(schedule: '09 08 09 08 *', last_run: instant - 60, now: instant)).to be(true)
+      expect(PWN::AI::Cron.due?(schedule: '09 08 09 08 *', last_run: instant - 60, now: instant)).to be(true)
     end
 
     it 'retains leap-day catch-up and does not invent impossible dates' do
-      expect(PWN::Cron.due?(schedule: '0 5 29 2 *', last_run: Time.local(2024, 2, 1), now: Time.local(2024, 3, 1))).to be(true)
-      expect(PWN::Cron.due?(schedule: '0 5 30 2 *', last_run: Time.local(2024, 2, 1), now: Time.local(2024, 3, 1))).to be(false)
+      expect(PWN::AI::Cron.due?(schedule: '0 5 29 2 *', last_run: Time.local(2024, 2, 1), now: Time.local(2024, 3, 1))).to be(true)
+      expect(PWN::AI::Cron.due?(schedule: '0 5 30 2 *', last_run: Time.local(2024, 2, 1), now: Time.local(2024, 3, 1))).to be(false)
     end
   end
 end

@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-uURL', '--url=URL', '<Required - DefectDojo URL>') do |u|
     opts[:url] = u
   end
@@ -81,8 +81,8 @@ end.parse!
 # Construct AuthN Args
 url = opts[:url]
 api_version = opts[:api_version]
-opts[:username] ? (username = opts[:username]) : (username = PWN::Plugins::AuthenticationHelper.username)
-opts[:api_key] ? (api_key = opts[:api_key]) : (api_key = PWN::Plugins::AuthenticationHelper.mask_password(prompt: 'API Key'))
+opts[:username] ? (username = opts[:username]) : (username = PWN::Auth::Prompt.username)
+opts[:api_key] ? (api_key = opts[:api_key]) : (api_key = PWN::Auth::Prompt.mask_password(prompt: 'API Key'))
 
 # Create Engagement Args
 engagement_name = opts[:engagement_name]
@@ -101,14 +101,14 @@ close_old_findings = opts[:close_old_findings]
 push_to_jira = opts[:push_to_jira]
 
 begin
-  dd_obj = PWN::Plugins::DefectDojo.login(
+  dd_obj = PWN::Triage::DefectDojo.login(
     url: url,
     api_version: api_version,
     username: username,
     api_key: api_key
   )
 
-  importscan_response = PWN::Plugins::DefectDojo.importscan(
+  importscan_response = PWN::Triage::DefectDojo.importscan(
     dd_obj: dd_obj,
     engagement_name: engagement_name,
     scan_type: scan_type,

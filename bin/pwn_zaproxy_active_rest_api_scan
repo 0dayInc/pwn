@@ -5,8 +5,8 @@ require 'fileutils'
 require 'pwn'
 require 'uri'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-aAPIKEY', '--api_key=APIKEY', '<Required - OWASP Zap API Key (Tools>Options>API)>') do |a|
     opts[:api_key] = a
   end
@@ -58,7 +58,7 @@ end.parse!
 
 begin
   timestamp = Time.now.strftime('%Y-%m-%d_%H-%M-%S%Z')
-  logger = PWN::Plugins::PWNLogger.create
+  logger = PWN::Log::PWNLogger.create
 
   api_key = opts[:api_key]
   raise 'ERROR: --api_key is required.' if api_key.nil?
@@ -86,7 +86,7 @@ begin
   openapi_spec_root = File.dirname(swagger_defs_arr.first)
   openapi_spec = "#{openapi_spec_root}/openapi_spec-#{target_host}-#{timestamp}.json"
 
-  PWN::Plugins::OpenAPI.generate_spec(
+  PWN::HTTP::OpenAPI.generate_spec(
     spec_paths: swagger_defs_arr,
     base_url: base_url,
     output_json_path: openapi_spec,
@@ -103,13 +103,13 @@ begin
   # ------
   # Open ZAP
   if headless
-    zap_obj = PWN::Plugins::Zaproxy.start(
+    zap_obj = PWN::Scan::Zaproxy.start(
       zap_bin_path: zap_bin_path,
       api_key: api_key,
       headless: headless
     )
   else
-    zap_obj = PWN::Plugins::Zaproxy.start(
+    zap_obj = PWN::Scan::Zaproxy.start(
       zap_bin_path: zap_bin_path,
       api_key: api_key,
       browser_type: browser_type
@@ -119,7 +119,7 @@ begin
   logger.info(zap_obj)
 
   additional_http_headers = JSON.parse(additional_http_headers, symbolize_names: true) if additional_http_headers.is_a?(String)
-  json_sitemap = PWN::Plugins::Zaproxy.import_openapi_to_sitemap(
+  json_sitemap = PWN::Scan::Zaproxy.import_openapi_to_sitemap(
     zap_obj: zap_obj,
     openapi_spec: openapi_spec,
     additional_http_headers: additional_http_headers,
@@ -127,25 +127,25 @@ begin
   )
   raise "ERROR: Failed to import OpenAPI/Swagger spec #{openapi_spec} into ZAP's Sitemap." if json_sitemap.nil? || json_sitemap.empty?
 
-  PWN::Plugins::Zaproxy.add_to_scope(
+  PWN::Scan::Zaproxy.add_to_scope(
     zap_obj: zap_obj,
     target_regex: in_scope
   )
 
-  PWN::Plugins::Zaproxy.active_scan(
+  PWN::Scan::Zaproxy.active_scan(
     zap_obj: zap_obj,
     target_url: in_scope,
     exclude_paths: exlude_paths
   )
 
   # Dump a list of scan issues from Active Scan result
-  # scan_issues = PWN::Plugins::Zaproxy.get_scan_issues(zap_obj: zap_obj)
+  # scan_issues = PWN::Scan::Zaproxy.get_scan_issues(zap_obj: zap_obj)
   # puts scan_issues
 
   # Once DefectDojo begins to support XML report results
   report_types = %i[html markdown xml]
   report_types.each do |report_type|
-    PWN::Plugins::Zaproxy.generate_scan_report(
+    PWN::Scan::Zaproxy.generate_scan_report(
       zap_obj: zap_obj,
       target_url: in_scope,
       report_type: report_type,
@@ -155,5 +155,5 @@ begin
 rescue StandardError => e
   raise e
 ensure
-  PWN::Plugins::Zaproxy.stop(zap_obj: zap_obj) unless zap_obj.nil?
+  PWN::Scan::Zaproxy.stop(zap_obj: zap_obj) unless zap_obj.nil?
 end

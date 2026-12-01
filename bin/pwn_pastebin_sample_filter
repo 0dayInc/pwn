@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-rPATTERN', '--regex=PATTERN', "<Required - Regex Pattern for Interesting Pastes ('.*' for All)>") do |r|
     opts[:regex] = r
   end
@@ -40,7 +40,7 @@ rescue StandardError => e
   raise e
 ensure
   if browser_obj
-    browser_obj = PWN::Plugins::TransparentBrowser.close(
+    browser_obj = PWN::HTTP::TransparentBrowser.close(
       browser_obj: browser_obj
     )
   end

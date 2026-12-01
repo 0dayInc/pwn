@@ -25,37 +25,37 @@ RSpec.describe 'pwn_web_cache_deception YubiKey options' do
 
   before do
     stub_const('ARGV', args.dup)
-    allow(PWN::Env).to receive(:[]).and_call_original
-    allow(PWN::Env).to receive(:[]).with(:driver_opts).and_return(driver_opts)
-    allow(PWN::Config).to receive(:refresh_env)
-    stub_const('PWN::WWW::GitHub', provider)
-    stub_const('PWN::Plugins::YubiKey', double('offline device boundary'))
-    stub_const('PWN::Plugins::TransparentBrowser', double('offline browser boundary', close: nil))
-    allow(PWN::Plugins::AuthenticationHelper).to receive(:mask_password).and_raise('unexpected password prompt')
+    allow(PWN::Config::Env).to receive(:[]).and_call_original
+    allow(PWN::Config::Env).to receive(:[]).with(:driver_opts).and_return(driver_opts)
+    allow(PWN::Config::Mgmt).to receive(:refresh_env)
+    stub_const('PWN::SCM::Github', provider)
+    stub_const('PWN::Auth::YubiKey', double('offline device boundary'))
+    stub_const('PWN::HTTP::TransparentBrowser', double('offline browser boundary', close: nil))
+    allow(PWN::Auth::Prompt).to receive(:mask_password).and_raise('unexpected password prompt')
   end
 
   it 'forwards exact account and serial options to GitHub login even with --no-mfa' do
     expected = { browser_obj: browser_obj, username: 'tester@example.invalid', password: 'fake-password', mfa: false, yubikey: { account: account, confirm: true, serial: serial } }
     expect(provider).to receive(:login).with(expected).and_return(browser_obj)
-    expect(PWN::Plugins::YubiKey).not_to receive(:oath_code)
+    expect(PWN::Auth::YubiKey).not_to receive(:oath_code)
     load script, true
   end
 
-  %w[Synack Twitter BugCrowd CoinbasePro AppCobaltIO].each do |name|
+  { Synack: 'PWN::Bounty::Synack', Twitter: 'PWN::WWW::Twitter', BugCrowd: 'PWN::Bounty::BugCrowd', CoinbasePro: 'PWN::WWW::CoinbasePro', AppCobaltIO: 'PWN::Bounty::AppCobaltIO' }.each do |name, constant|
     it "forwards YubiKey options only at #{name} login, not browser open" do
       ARGV.map! { |arg| arg == '--pwn-www-mod=GitHub' ? "--pwn-www-mod=#{name}" : arg }
-      stub_const("PWN::WWW::#{name}", provider)
+      stub_const(constant, provider)
       expect(provider).to receive(:open).with(browser_type: :chrome).and_return(browser_obj)
       expect(provider).to receive(:login).with(hash_including(yubikey: { account: account, confirm: true, serial: serial }, mfa: false)).and_return(browser_obj)
       load script, true
     end
   end
 
-  %w[Google Paypal].each do |name|
+  { Google: 'PWN::Recon::Google', Paypal: 'PWN::WWW::Paypal' }.each do |name, constant|
     it "rejects YubiKey for #{name} before password prompts or opening a browser" do
       ARGV.map! { |arg| arg == '--pwn-www-mod=GitHub' ? "--pwn-www-mod=#{name}" : arg }
       ARGV.delete('--password=fake-password')
-      stub_const("PWN::WWW::#{name}", provider)
+      stub_const(constant, provider)
       expect(provider).not_to receive(:open)
       expect(provider).not_to receive(:login)
       expect { load script, true }.to raise_error(ArgumentError, /YubiKey OATH.*supported/)
@@ -124,7 +124,7 @@ RSpec.describe 'pwn_web_cache_deception YubiKey options' do
   it 'keeps the generic driver options unchanged when no YubiKey is requested' do
     ARGV.reject! { |arg| arg.start_with?('--yubikey-') }
     ARGV.map! { |arg| arg == '--pwn-www-mod=GitHub' ? '--pwn-www-mod=Google' : arg }
-    stub_const('PWN::WWW::Google', provider)
+    stub_const('PWN::Recon::Google', provider)
     expect(provider).to receive(:login) do |options|
       expect(options).not_to have_key(:yubikey)
       expect(options[:mfa]).to be(false)

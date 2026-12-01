@@ -14,9 +14,9 @@ raise 'sox failed' unless status.success?
 reader, writer = IO.pipe
 queue = Queue.new
 worker = Thread.new do
-  PWN::SDR::Decoder::RDS.decode(freq_obj: {}, backend: :redsea, executable: backend,
-                                source: reader, sample_rate: 192_000, interactive: false,
-                                output: StringIO.new, log_file: false, on_frame: ->(frame) { queue << frame })
+  PWN::Hardware::SDR::Decoder::RDS.decode(freq_obj: {}, backend: :redsea, executable: backend,
+                                          source: reader, sample_rate: 192_000, interactive: false,
+                                          output: StringIO.new, log_file: false, on_frame: ->(frame) { queue << frame })
 end
 begin
   pcm.bytes.each_slice(137) { |bytes| writer.write(bytes.pack('C*')) }
@@ -38,9 +38,9 @@ end
 reader, writer = IO.pipe
 begin
   worker = Thread.new do
-    PWN::SDR::Decoder::RDS.decode(freq_obj: {}, backend: :redsea, executable: backend,
-                                  source: reader, sample_rate: 192_000, interactive: false,
-                                  output: StringIO.new, log_file: false, duration: 0.1)
+    PWN::Hardware::SDR::Decoder::RDS.decode(freq_obj: {}, backend: :redsea, executable: backend,
+                                            source: reader, sample_rate: 192_000, interactive: false,
+                                            output: StringIO.new, log_file: false, duration: 0.1)
   end
   raise 'Deadline not honored' unless Timeout.timeout(3) { worker.value }[:reason] == :duration
   raise 'Source leaked' unless reader.closed?

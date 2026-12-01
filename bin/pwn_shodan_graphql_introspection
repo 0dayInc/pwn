@@ -4,8 +4,8 @@
 require 'faker'
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-jFILE', '--json-results=FILE', 'Required - JSON results file from pwn_shodan_search driver') do |j|
     opts[:json_results] = j
   end
@@ -20,7 +20,7 @@ search_results = JSON.parse(
 )
 
 print 'Extracting URIs from Shodan search results...'
-uri_arr = PWN::Plugins::Shodan.get_uris(search_results: search_results)
+uri_arr = PWN::Recon::Shodan.get_uris(search_results: search_results)
 puts 'complete.'
 
 print "Extracting GraphQL URIs from #{uri_arr.count} URIs..."
@@ -35,7 +35,7 @@ graphql_uris = uri_arr.uniq.select do |uri|
 end
 puts 'complete.'
 
-browser_obj = PWN::Plugins::TransparentBrowser.open(browser_type: :rest)
+browser_obj = PWN::HTTP::TransparentBrowser.open(browser_type: :rest)
 rest_client = browser_obj[:browser]::Request
 
 graphql_payloads_arr = []

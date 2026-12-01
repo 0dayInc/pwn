@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-aAPIKEY', '--api_key=APIKEY', '<Required - OWASP Zap API Key (Tools>Options>API)>') do |a|
     opts[:api_key] = a
   end
@@ -47,7 +47,7 @@ PWN::Driver::Parser.new do |options|
 end.parse!
 
 begin
-  logger = PWN::Plugins::PWNLogger.create
+  logger = PWN::Log::PWNLogger.create
 
   api_key = opts[:api_key]
   raise 'ERROR: --api_key is required.' if api_key.nil?
@@ -70,13 +70,13 @@ begin
   # ------
   # Dynamically build arguments hash based on flags passed and Open Zap
   if headless
-    zap_obj = PWN::Plugins::Zaproxy.start(
+    zap_obj = PWN::Scan::Zaproxy.start(
       zap_bin_path: zap_bin_path,
       api_key: api_key,
       headless: headless
     )
   else
-    zap_obj = PWN::Plugins::Zaproxy.start(
+    zap_obj = PWN::Scan::Zaproxy.start(
       zap_bin_path: zap_bin_path,
       api_key: api_key,
       browser_type: browser_type
@@ -99,14 +99,14 @@ begin
     end
   end
 
-  PWN::Plugins::Zaproxy.spider(zap_obj: zap_obj, target_url: target_url) if spider
+  PWN::Scan::Zaproxy.spider(zap_obj: zap_obj, target_url: target_url) if spider
 
-  PWN::Plugins::Zaproxy.add_to_scope(
+  PWN::Scan::Zaproxy.add_to_scope(
     zap_obj: zap_obj,
     target_regex: in_scope
   )
 
-  PWN::Plugins::Zaproxy.active_scan(
+  PWN::Scan::Zaproxy.active_scan(
     zap_obj: zap_obj,
     target_url: in_scope,
     exclude_paths: exlude_paths
@@ -115,7 +115,7 @@ begin
   # Generate all Report Types
   report_types = %i[html markdown xml]
   report_types.each do |report_type|
-    report_path = PWN::Plugins::Zaproxy.generate_scan_report(
+    report_path = PWN::Scan::Zaproxy.generate_scan_report(
       zap_obj: zap_obj,
       output_dir: output_dir,
       report_type: report_type
@@ -126,5 +126,5 @@ begin
 rescue StandardError => e
   raise e
 ensure
-  PWN::Plugins::Zaproxy.stop(zap_obj: zap_obj) unless zap_obj.nil?
+  PWN::Scan::Zaproxy.stop(zap_obj: zap_obj) unless zap_obj.nil?
 end

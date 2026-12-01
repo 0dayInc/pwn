@@ -9,20 +9,20 @@
 
 | Module | Consumes | Emits |
 |---|---|---|
-| `Reports::PDF` / `HTML` / `Markdown` / `XML` / `CSV` / `JSON` | findings Hash | `.pdf` / `.html` / `.md` / `.xml` / `.csv` / `.json` |
-| `Reports::SAST` | `PWN::SAST::Factory` output | HTML (with `HTMLHeader`/`HTMLFooter`) + JSON |
-| `Reports::Fuzz` | `PWN::Plugins::Fuzz` crash log | HTML + JSON |
+| `Reports::Format::PDF` / `HTML` / `Markdown` / `XML` / `CSV` / `JSON` / `SARIF` | findings Hash | `.pdf` / `.html` / `.md` / `.xml` / `.csv` / `.json` / `.sarif` |
+| `Reports::SAST` | `PWN::SAST::Factory` output | HTML via `Format::HTMLHeader` / `Format::HTMLFooter`, plus JSON |
+| `Reports::Fuzz` | `PWN::Fuzz::Fuzz` crash log | HTML + JSON |
 | `Reports::URIBuster` | `pwn_www_uri_buster` output | HTML |
-| `Reports::Phone` | `PWN::Plugins::BareSIP` recon | HTML |
-| `Reports::HTMLHeader` / `HTMLFooter` | - | shared chrome for all HTML reports |
+| `Reports::Phone` | `PWN::Comms::BareSIP` recon | HTML |
+| `Reports::AIRedTeam` / `Reports::Engagement` | red-team and engagement rows | report writers, not serializers |
 
 ## Delivery integrations
 
 | Plugin | Purpose |
 |---|---|
-| `PWN::Plugins::DefectDojo` | `importscan` / `reimportscan` / `engagement_create` (also `bin/pwn_defectdojo_*`) |
-| `PWN::Plugins::JiraDataCenter` | Create issues from findings |
-| `PWN::Plugins::SlackClient` / `MailAgent` | Notify |
+| `PWN::Triage::DefectDojo` | `importscan` / `reimportscan` / `engagement_create` (also `bin/pwn_defectdojo_*`) |
+| `PWN::Triage::JiraDataCenter` | Create issues from findings |
+| `PWN::Comms::SlackClient` / `MailAgent` | Notify |
 
 ## Severity and chain gates
 

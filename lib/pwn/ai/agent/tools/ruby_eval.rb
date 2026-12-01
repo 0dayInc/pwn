@@ -7,7 +7,7 @@ require 'pwn/ai/agent/tool_guard'
 
 # Evaluate Ruby with the full PWN:: namespace loaded. Lifted from the ruby
 # branch of the legacy :pwn_ai_hook (repl.rb). This is the agent's bridge
-# to every PWN::Plugins / PWN::AI::Agent / PWN::SAST module — the model
+# to every capability module / PWN::AI::Agent / PWN::SAST module — the model
 # emits Ruby and pwn runs it in TOPLEVEL_BINDING.
 PWN::AI::Agent::Registry.register(
   name: 'pwn_eval',
@@ -15,8 +15,8 @@ PWN::AI::Agent::Registry.register(
   schema: {
     name: 'pwn_eval',
     description: 'Evaluate Ruby in the live pwn REPL process with the full ' \
-                 'PWN:: namespace available (PWN::Plugins::NmapIt, ' \
-                 'PWN::Plugins::TransparentBrowser, PWN::Plugins::BurpSuite, ' \
+                 'PWN:: namespace available (PWN::Scan::NmapIt, ' \
+                 'PWN::HTTP::TransparentBrowser, PWN::Scan::BurpSuite, ' \
                  'PWN::SAST, PWN::Reports, PWN::AI::Agent::*, etc.). Locals ' \
                  'persist across calls in this process — open a browser once ' \
                  '(browser_obj = TransparentBrowser.open(...); browser = ' \
@@ -74,7 +74,7 @@ PWN::AI::Agent::Registry.register(
     sandboxed = PWN::AI::Sandbox.wrap_ruby(code: code, timeout: timeout)
     return sandboxed unless sandboxed.nil?
 
-    blocked = PWN::Plugins::MethodCatalog.guard_eval(code: code)
+    blocked = PWN::Runtime::MethodCatalog.guard_eval(code: code)
     return blocked if blocked
 
     old_stdout = $stdout

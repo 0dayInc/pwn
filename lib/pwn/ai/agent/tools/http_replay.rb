@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'pwn/ai/agent/registry'
-require 'pwn/plugins/mitm_proxy'
+require 'pwn/http/mitm_proxy'
 
 {
   'http_proxy_start' => [:start, 'Start a native intercepting HTTP proxy; HAR includes sensitive traffic. HTTPS CONNECT tunnels are opaque (metadata only). Default bind is loopback.',
@@ -18,6 +18,6 @@ require 'pwn/plugins/mitm_proxy'
   PWN::AI::Agent::Registry.register(
     name: name, toolset: 'http',
     schema: { name: name, description: description, parameters: { type: 'object', properties: properties, required: required } },
-    handler: ->(args) { PWN::Plugins::MitmProxy.public_send(method, args) }
+    handler: ->(args) { PWN::HTTP::MitmProxy.public_send(method, args) }
   )
 end

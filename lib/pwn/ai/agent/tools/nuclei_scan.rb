@@ -25,7 +25,7 @@ PWN::AI::Agent::Registry.register(
   handler: lambda { |args|
     args = args.transform_keys(&:to_sym)
     techs = Array(args[:techs])
-    techs = PWN::Plugins::Httpx.probe(jsonl: args[:httpx_jsonl])[:techs] if techs.empty? && !args[:httpx_jsonl].to_s.empty?
-    PWN::Plugins::Nuclei.scan(args.merge(techs: techs, record: args.fetch(:record, true)))
+    techs = PWN::Recon::Httpx.probe(jsonl: args[:httpx_jsonl])[:techs] if techs.empty? && !args[:httpx_jsonl].to_s.empty?
+    PWN::Scan::Nuclei.scan(args.merge(techs: techs, record: args.fetch(:record, true)))
   }
 )

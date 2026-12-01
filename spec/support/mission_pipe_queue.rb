@@ -25,7 +25,10 @@ class PWNTestPipeQueue
     self
   end
 
-  def pop
+  # A producer that died before writing must fail the example, not hang the gate.
+  def pop(timeout: Float(ENV.fetch('PWN_TEST_PIPE_QUEUE_TIMEOUT', 120)))
+    raise "PWNTestPipeQueue#pop: no message within #{timeout}s; the producer exited or never reached this barrier" unless @reader.wait_readable(timeout)
+
     JSON.parse(@reader.gets, symbolize_names: true)
   end
 

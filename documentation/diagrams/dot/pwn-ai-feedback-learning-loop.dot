@@ -52,4 +52,26 @@ digraph PWN_Feedback {
   Trainer [fillcolor="#1e293b", fontcolor="#cbd5e1", style="rounded,dashed,filled",
     label="SEPARATE OPTIONAL WEIGHT PATH\nCurriculum export / configured trainer is opt-in\nNot routing-policy promotion or proof of adapter gains\nCurriculum jobs are not seeded"];
   {rank=same; Reuse; Trainer}
+
+  // Mission efficiency ledger: measured speed / cost / completion per request class.
+  // Real data ownership: Loop.run -> Metrics -> JSONL -> PromptBuilder / rsi_tick.
+  subgraph cluster_ledger {
+    label="MISSION EFFICIENCY LEDGER  ·  per request class (intent + top-ranked toolsets)"; fontsize=12;
+    style="rounded,filled"; color="#334155"; fillcolor="#1e293b";
+    node [width=4.2];
+    Record [fillcolor="#6ee7b7", label="i  RECORD (Loop.run ensure)\nMetrics.mission_begin! / mission_count! / mission_close!\nhops · tool calls · tokens · tools · status · host-verified success\nnested critic / swarm loops add to the parent, never a row"];
+    Ledger [fillcolor="#fcd34d", shape=cylinder, label="~/.pwn/logs/mission_metrics.jsonl\nMetrics.record_mission: one JSON row per top-level mission\nai.agent.mission_ledger (default true)"];
+    Trend  [label="ii  MEASURE\nMetrics.mission_trend(request_class:, window: 6)\nmedian elapsed / hops / tool calls / tokens + completion rate\n>25% worse with >= 4 rows per side, or completion -0.15"];
+    Priors [fillcolor="#7dd3fc", label="iii  STEER\nMetrics.mission_priors -> PromptBuilder MISSION PRIORS\nact / recon prompts only · dynamic (uncached) · advisory\nempty until 3 host-verified completions · ai.agent.mission_priors"];
+    RSI    [fillcolor="#fda4af", label="iv  CORRECT\nLearning.rsi_tick: ESR, then mission trend of this class\noutcome 'RSI mission efficiency regressed' (success: false)\ntags rsi · efficiency · regressed dimensions -> learning.jsonl"];
+    Record -> Ledger [label="append", color="#f59e0b", penwidth=2];
+    Ledger -> Trend  [color="#f59e0b"];
+    Ledger -> Priors [color="#f59e0b"];
+    Trend  -> RSI    [label="regressed?", color="#fb7185"];
+  }
+  Execute -> Record [label="counts per hop / tool / usage", color="#38bdf8", style=dashed, constraint=false];
+  Verify  -> Record [label="status + verified success", color="#38bdf8"];
+  Priors  -> Prepare [label="next mission of the class", style=dashed, color="#fbbf24", constraint=false];
+  RSI     -> Trainer [label="failed outcome -> nightly Curriculum.practice (opt-in cron)", style=dashed, color="#fb7185"];
+  RSI     -> Reuse   [label="LEARNING block: recent failures", style=dashed, color="#fbbf24", constraint=false];
 }

@@ -36,15 +36,14 @@ PWN::AI::HttpRetry.timeout_s(opts)
 - `timeout_s`
 - `max_attempts`
 - `provider_config`
-- `retryable`
+- `denial_status`
+- `retryable?`
 - `retry_after_s`
-- `quota_exhausted`
+- `quota_exhausted?`
 - `quota_message`
 - `report_event`
 - `authors`
 - `help`
-- `quota_exhausted?`
-- `retryable?`
 
 ## References
 

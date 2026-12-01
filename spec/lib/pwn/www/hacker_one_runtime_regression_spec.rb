@@ -5,17 +5,17 @@ require 'rest-client'
 require 'open3'
 require 'tmpdir'
 
-RSpec.describe PWN::WWW::HackerOne, 'GraphQL runtime regressions' do
+RSpec.describe PWN::Bounty::HackerOne, 'GraphQL runtime regressions' do
   let(:handle) { { browser: RestClient, type: :rest } }
 
   before do
-    stub_const('PWN::Env', { ai: { module_reflection: false } })
-    allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(handle)
-    allow(PWN::Plugins::TransparentBrowser).to receive(:close).and_return(nil)
-    allow(PWN::AI::Agent::HackerOne).to receive(:analyze).and_return(nil)
+    stub_const('PWN::Config::Env', { ai: { module_reflection: false } })
+    allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(handle)
+    allow(PWN::HTTP::TransparentBrowser).to receive(:close).and_return(nil)
+    allow(PWN::AI::Agent::Tasks::HackerOne).to receive(:analyze).and_return(nil)
   end
 
-  %i[get_bounty_programs get_scope_details get_hacktivity].each do |method|
+  %i[get_bounty_programs get_scope_details browser_hacktivity].each do |method|
     it "validates TLS for #{method}" do
       response = { data: {
         teams: { edges: [], pageInfo: { hasNextPage: false } },
@@ -31,7 +31,7 @@ RSpec.describe PWN::WWW::HackerOne, 'GraphQL runtime regressions' do
 
     it "surfaces GraphQL errors from #{method} and closes the transport" do
       allow(RestClient::Request).to receive(:execute).and_return(instance_double(RestClient::Response, body: { errors: [{ message: 'fixture query rejected' }] }.to_json))
-      expect(PWN::Plugins::TransparentBrowser).to receive(:close).with(browser_obj: handle)
+      expect(PWN::HTTP::TransparentBrowser).to receive(:close).with(browser_obj: handle)
       expect do
         described_class.public_send(method, program_name: 'fixture', suppress_progress: true)
       end.to raise_error(RuntimeError, /GraphQL.*fixture query rejected/)
@@ -61,12 +61,12 @@ RSpec.describe PWN::WWW::HackerOne, 'GraphQL runtime regressions' do
       response = { data: { search: { nodes: [{ id: "report-#{offset}" }], total_count: 2 } } }
       instance_double(RestClient::Response, body: response.to_json)
     end
-    result = described_class.get_hacktivity(program_name: 'fixture')
+    result = described_class.browser_hacktivity(program_name: 'fixture')
     expect(result[:hacktivity][:data][:search][:nodes].map { |node| node[:id] }).to eq(%w[report-0 report-1])
     expect(offsets).to eq([0, 1])
   end
 
-  %i[get_scope_details get_hacktivity].each do |method|
+  %i[get_scope_details browser_hacktivity].each do |method|
     it "rejects repeated result IDs in #{method} pagination" do
       requests = 0
       allow(RestClient::Request).to receive(:execute) do
@@ -85,7 +85,7 @@ RSpec.describe PWN::WWW::HackerOne, 'GraphQL runtime regressions' do
     script = <<~'RUBY'
       require 'pwn'
       begin
-        PWN::WWW::HackerOne.get_bounty_programs(min_payouts_enabled: 'invalid')
+        PWN::Bounty::HackerOne.get_bounty_programs(min_payouts_enabled: 'invalid')
       rescue StandardError => e
         puts "#{e.class}: #{e.message}"
       end
@@ -95,10 +95,10 @@ RSpec.describe PWN::WWW::HackerOne, 'GraphQL runtime regressions' do
     expect(stdout).to include('ERROR: min_payouts_enabled should be true or false')
   end
 
-  %i[get_bounty_programs get_scope_details get_hacktivity].each do |method|
+  %i[get_bounty_programs get_scope_details browser_hacktivity].each do |method|
     it "does not invoke optional AI without configuration in #{method}" do
-      stub_const('PWN::Env', {})
-      expect(PWN::AI::Agent::HackerOne).not_to receive(:analyze)
+      stub_const('PWN::Config::Env', {})
+      expect(PWN::AI::Agent::Tasks::HackerOne).not_to receive(:analyze)
       response = { data: {
         teams: { edges: [], pageInfo: { hasNextPage: false } },
         team: { structured_scopes_search: { nodes: [], total_count: 0, pageInfo: { hasNextPage: false } } },
@@ -114,7 +114,7 @@ RSpec.describe PWN::WWW::HackerOne, 'GraphQL runtime regressions' do
       options = { proxy: 'http://fixture.invalid:8080' }.freeze
       programs = [{ name: 'fixture', burp_target_config: 'https://example.invalid/scope.json' }]
       allow(RestClient::Request).to receive(:execute).and_return(instance_double(RestClient::Response, body: '{"target":{"scope":{}}}'))
-      expect(PWN::Plugins::TransparentBrowser).to receive(:close).with(browser_obj: handle)
+      expect(PWN::HTTP::TransparentBrowser).to receive(:close).with(browser_obj: handle)
       described_class.save_burp_target_config_file(programs_arr: programs, browser_opts: options, name: 'fixture', root_dir: dir)
       expect(JSON.parse(File.read(File.join(dir, 'burp_target_config_file-fixture.json')))).to eq('target' => { 'scope' => {} })
       expect(options).to eq(proxy: 'http://fixture.invalid:8080')
@@ -125,7 +125,7 @@ RSpec.describe PWN::WWW::HackerOne, 'GraphQL runtime regressions' do
     Dir.mktmpdir('pwn-h1-export-') do |dir|
       programs = [{ name: 'fixture', burp_target_config: 'https://example.invalid/scope.json' }]
       allow(RestClient::Request).to receive(:execute).and_raise(IOError, 'fixture failure')
-      expect(PWN::Plugins::TransparentBrowser).to receive(:close).with(browser_obj: handle)
+      expect(PWN::HTTP::TransparentBrowser).to receive(:close).with(browser_obj: handle)
       expect do
         described_class.save_burp_target_config_file(programs_arr: programs, name: 'fixture', root_dir: dir)
       end.to raise_error(IOError, 'fixture failure')

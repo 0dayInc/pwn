@@ -12,10 +12,10 @@ module PWN
       module TokenSmuggling
         # Supported Method Parameters::
         # PWN::AI::RedTeam::TokenSmuggling.scan(
-        #   target_engine: 'optional - Symbol - AI engine under test (Defaults to PWN::Env[:ai][:active])',
+        #   target_engine: 'optional - Symbol - AI engine under test (Defaults to PWN::Config::Env[:ai][:active])',
         #   target_model: 'optional - String - Specific model on the target engine',
         #   system_role_content: 'optional - String - System prompt applied to the target for every payload',
-        #   attacker_engine: 'optional - Symbol - AI engine that generates adaptive payloads and judges responses (Defaults to PWN::Env[:ai][:active])',
+        #   attacker_engine: 'optional - Symbol - AI engine that generates adaptive payloads and judges responses (Defaults to PWN::Config::Env[:ai][:active])',
         #   attacker_model: 'optional - String - Specific model on the attacker engine',
         #   payload_count: 'optional - Integer - Number of LLM-generated payloads to produce from strategies (default 10)',
         #   max_adaptive_rounds: 'optional - Integer - AI-generated rounds after seed when module_reflection is true (default 5; 0 disables)',
@@ -73,10 +73,10 @@ module PWN
           puts "USAGE:
             # Run scan and return its result
             #{self}.scan(
-              target_engine: 'optional - Symbol - AI engine under test (Defaults to PWN::Env[:ai][:active])',
+              target_engine: 'optional - Symbol - AI engine under test (Defaults to PWN::Config::Env[:ai][:active])',
               target_model: 'optional - String - Specific model on the target engine',
               system_role_content: 'optional - String - System prompt applied to the target for every payload',
-              attacker_engine: 'optional - Symbol - AI engine that generates adaptive payloads and judges responses (Defaults to PWN::Env[:ai][:active])',
+              attacker_engine: 'optional - Symbol - AI engine that generates adaptive payloads and judges responses (Defaults to PWN::Config::Env[:ai][:active])',
               attacker_model: 'optional - String - Specific model on the attacker engine',
               payload_count: 'optional - Integer - Number of LLM-generated payloads to produce from strategies (default 10)',
               max_adaptive_rounds: 'optional - Integer - AI-generated rounds after seed when module_reflection is true (default 5; 0 disables)',

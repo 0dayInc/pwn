@@ -1,22 +1,22 @@
 ---
-name: pwn-ai-agent
-description: Drive PWN::AI::Agent from pwn_eval.
+name: pwn-ai-agent-profiles
+description: Drive PWN::AI::Agent::Profiles from pwn_eval.
 license: MIT
 allowed-tools: [pwn, pwn_eval]
 metadata:
   bundled: true
   generated: true
-  module: PWN::AI::Agent
+  module: PWN::AI::Agent::Profiles
   source: pwn/ai/agent/profiles.rb
 ---
 
-# PWN::AI::Agent
+# PWN::AI::Agent::Profiles
 
-Public API for PWN::AI::Agent.
+Immutable per-request provider routing; never changes provider defaults.
 
 ## When to use
 
-Call `PWN::AI::Agent` from `pwn_eval` when the task needs this module.
+Call `PWN::AI::Agent::Profiles` from `pwn_eval` when the task needs this module.
 Do not reimplement it in shell.
 
 ## Methodologies
@@ -27,8 +27,8 @@ Class methods take `(opts = {})` and read `opts`.
 ## How to call
 
 ```ruby
-PWN::AI::Agent.help
-PWN::AI::Agent.help(opts)
+PWN::AI::Agent::Profiles.help
+PWN::AI::Agent::Profiles.help(opts)
 ```
 
 ## Public methods
@@ -42,5 +42,5 @@ PWN::AI::Agent.help(opts)
 
 ## Verification
 
-`PWN::AI::Agent.respond_to?(:authors)` after the
+`PWN::AI::Agent::Profiles.respond_to?(:authors)` after the
 module is loaded. Read the source for parameter names.

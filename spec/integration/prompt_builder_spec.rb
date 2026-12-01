@@ -13,20 +13,20 @@ RSpec.describe 'PWN::AI::Agent::PromptBuilder', :aggregate_failures do
   include_context 'pwn tmp sandbox'
 
   let(:builder)  { PWN::AI::Agent::PromptBuilder }
-  let(:learning) { PWN::AI::Agent::Learning }
-  let(:mistakes) { PWN::AI::Agent::Mistakes }
+  let(:learning) { PWN::AI::Agent::Learning::Learning }
+  let(:mistakes) { PWN::AI::Agent::Learning::Mistakes }
 
   before do
     # ensure every optional block has content so the assembler is exercised
-    PWN::Memory.remember(key: 'pb_spec', value: 'prompt builder marker', category: :fact)
+    PWN::AI::Memory.remember(key: 'pb_spec', value: 'prompt builder marker', category: :fact)
     learning.note_outcome(task: 'pb spec ok', success: true)
     learning.note_outcome(task: 'pb spec fail', success: false, details: 'boom')
     mistakes.record(tool: 'shell', error: 'pb spec error')
     PWN::AI::Agent::Metrics.record(name: 'shell', success: true, duration: 0.01)
     allow(PWN::AI::Agent::Extrospection).to receive(:to_context)
       .and_return("EXTROSPECTION\n  host_fp : deadbeef\n\n")
-    stub_const('PWN::Skills', { pb_skill: { content: "# pb skill\nbody", references: [] } }.freeze)
-    PWN::Env[:ai] = { active: :anthropic, module_reflection: false, agent: @agent_cfg }
+    stub_const('PWN::AI::Skills', { pb_skill: { content: "# pb skill\nbody", references: [] } }.freeze)
+    PWN::Config::Env[:ai] = { active: :anthropic, module_reflection: false, agent: @agent_cfg }
   end
 
   it 'mid-turn prompt injects MEMORY + RECENT TURNS + known-fix, not the parked harness' do
@@ -49,9 +49,9 @@ RSpec.describe 'PWN::AI::Agent::PromptBuilder', :aggregate_failures do
   end
 
   it '.budget for :ollama is strictly smaller per-block than :anthropic and gates :extro off' do
-    PWN::Env[:ai] = { active: :ollama, module_reflection: false, agent: {} }
+    PWN::Config::Env[:ai] = { active: :ollama, module_reflection: false, agent: {} }
     small = builder.budget
-    PWN::Env[:ai] = { active: :anthropic, module_reflection: false, agent: {} }
+    PWN::Config::Env[:ai] = { active: :anthropic, module_reflection: false, agent: {} }
     big = builder.budget
     %i[memory metrics mistakes learning].each do |k|
       expect(small[k]).to be < big[k], "budget[:#{k}] not smaller for :ollama (#{small[k]} vs #{big[k]})"
@@ -61,7 +61,7 @@ RSpec.describe 'PWN::AI::Agent::PromptBuilder', :aggregate_failures do
   end
 
   it 'falls back cleanly when MemoryIndex is unavailable and blocks are empty' do
-    allow(PWN::Memory).to receive(:to_context).and_return('')
+    allow(PWN::AI::Memory).to receive(:to_context).and_return('')
     allow(PWN::AI::Agent::Extrospection).to receive(:to_context).and_return('')
     prompt = builder.build(session_id: nil, request: 'anything')
     expect(prompt).to include('ENVIRONMENT').and include('TOOL USE')

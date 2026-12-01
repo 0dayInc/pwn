@@ -6,5 +6,5 @@ description: Use when unpacking firmware. REDB on extracted bins.
 # Firmware unpack and emulate
 
 1. Unpack with binwalk/firmware-mod-kit outside the radio path.
-2. `PWN::Plugins::REDB.open` on extracted userland binaries.
-3. Emulate with qemu user; debug via `PWN::Plugins::Debugger.launch`.
+2. `PWN::RE::REDB.open` on extracted userland binaries.
+3. Emulate with qemu user; debug via `PWN::RE::Debugger.launch`.

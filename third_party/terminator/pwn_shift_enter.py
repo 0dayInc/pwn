@@ -18,7 +18,7 @@ pwn-ai's PWNMultiLineInput needs Shift+Enter to insert a newline and
 plain Enter to submit. This plugin sits *above* VTE, at the GTK
 key-press-event layer, intercepts <Shift>Return before VTE encodes
 it, and injects the xterm modifyOtherKeys sequence CSI 27;2;13~
-(SHIFT_ENTER_SEQS[1] in lib/pwn/plugins/repl.rb) directly into the
+(SHIFT_ENTER_SEQS[1] in lib/pwn/runtime/repl.rb) directly into the
 pty via Vte.Terminal.feed_child.
 
 The sequence is the same one tmux would emit for S-Enter to a pane
@@ -28,7 +28,7 @@ or running pwn directly in a Terminator split.
 INSTALL
 -------
 This file is auto-installed by
-PWN::Plugins::REPL::PWNMultiLineInput#ensure_vte_shift_enter to:
+PWN::Runtime::REPL::PWNMultiLineInput#ensure_vte_shift_enter to:
 
     ~/.config/terminator/plugins/pwn_shift_enter.py
 
@@ -47,7 +47,7 @@ from terminatorlib.util import dbg, err
 AVAILABLE = ['PWNShiftEnter']
 
 # xterm modifyOtherKeys / tmux extended-keys encoding for Shift+Enter.
-# Matches SHIFT_ENTER_SEQS[1] in /opt/pwn/lib/pwn/plugins/repl.rb and is
+# Matches SHIFT_ENTER_SEQS[1] in /opt/pwn/lib/pwn/runtime/repl.rb and is
 # what tmux 3.5+ re-encodes S-Enter as when a pane requests CSI >4;1m.
 S_ENTER_SEQ = b'\x1b[27;2;13~'
 

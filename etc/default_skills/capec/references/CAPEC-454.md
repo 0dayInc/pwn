@@ -20,7 +20,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-454 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::Serial, PWN::Plugins::BusPirate
+PWN::Hardware::Serial, PWN::Hardware::BusPirate
 
 ## Procedure
 

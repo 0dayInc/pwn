@@ -29,8 +29,8 @@ describe PWN::AI::Agent::Swarm do
     stub_const('PWN::AI::Agent::Swarm::AGENTS_FILE', File.join(@swarm_home, 'agents.yml'))
     stub_const('PWN::AI::Agent::Swarm::SWARM_ROOT', File.join(@swarm_home, 'swarm'))
     # Sessions may have been loaded before Dir.home was stubbed by this spec.
-    stub_const('PWN::Sessions::SESSIONS_DIR', File.join(@swarm_home, 'sessions'))
-    stub_const('PWN::Env', { ai: { active: 'openai', agent: { max_iters: 90 } } })
+    stub_const('PWN::AI::Sessions::SESSIONS_DIR', File.join(@swarm_home, 'sessions'))
+    stub_const('PWN::Config::Env', { ai: { active: 'openai', agent: { max_iters: 90 } } })
     @swarm_overrides = %i[pwn_swarm_engine pwn_swarm_model pwn_swarm_depth pwn_swarm_id pwn_swarm_honesty].to_h do |key|
       [key, Thread.current[key]]
     end
@@ -58,19 +58,19 @@ describe PWN::AI::Agent::Swarm do
   end
 
   it 'scopes persona model and engine without mutating global configuration' do
-    original = Marshal.load(Marshal.dump(PWN::Env))
+    original = Marshal.load(Marshal.dump(PWN::Config::Env))
     Thread.current[:pwn_swarm_engine] = 'grok'
     Thread.current[:pwn_swarm_model] = 'Parent-Model'
     result = described_class.send(:with_persona_env, persona: { engine: :ollama, model: 'Child:Q4', max_iters: 3 }) do
       expect(Thread.current[:pwn_swarm_model]).to eq('Child:Q4')
       expect(Thread.current[:pwn_swarm_engine]).to eq('ollama')
-      expect(PWN::Env).to eq(original)
+      expect(PWN::Config::Env).to eq(original)
       :reply
     end
     expect(result).to eq(:reply)
     expect(Thread.current[:pwn_swarm_engine]).to eq('grok')
     expect(Thread.current[:pwn_swarm_model]).to eq('Parent-Model')
-    expect(PWN::Env).to eq(original)
+    expect(PWN::Config::Env).to eq(original)
   end
 
   it 'restores nested overrides on exceptions while omitted models use provider defaults' do
@@ -104,7 +104,7 @@ describe PWN::AI::Agent::Swarm do
   it 'keeps concurrent persona selections isolated with no transient global writes' do
     ready = Queue.new
     release = Queue.new
-    original = Marshal.load(Marshal.dump(PWN::Env))
+    original = Marshal.load(Marshal.dump(PWN::Config::Env))
     selections = [{ engine: :ollama, model: 'Local:Q4' }, { engine: :anthropic, model: 'Remote-V2' }]
     workers = selections.map do |persona|
       Thread.new do
@@ -118,23 +118,23 @@ describe PWN::AI::Agent::Swarm do
     end
     begin
       selections.each { ready.pop }
-      expect(PWN::Env).to eq(original)
+      expect(PWN::Config::Env).to eq(original)
     ensure
       selections.each { release << true }
       results = workers.map(&:value)
     end
     expect(results).to eq([[['ollama', 'Local:Q4'], nil, nil], [%w[anthropic Remote-V2], nil, nil]])
-    expect(PWN::Env).to eq(original)
+    expect(PWN::Config::Env).to eq(original)
   end
 
   it 'selects models without needing mutable global AI configuration' do
     [nil, {}, { ai: { active: 'openai' }.freeze }.freeze].each do |env|
-      stub_const('PWN::Env', env)
+      stub_const('PWN::Config::Env', env)
       described_class.send(:with_persona_env, persona: { engine: :ollama, model: 'Local:Q4' }) do
         expect(Thread.current[:pwn_swarm_engine]).to eq('ollama')
         expect(Thread.current[:pwn_swarm_model]).to eq('Local:Q4')
       end
-      expect(PWN::Env).to equal(env)
+      expect(PWN::Config::Env).to equal(env)
     end
   end
 
@@ -165,13 +165,13 @@ describe PWN::AI::Agent::Swarm do
     Thread.current[:pwn_swarm_model] = 'Caller'
     allow(PWN::AI::Agent::Loop).to receive(:debug_progress)
     allow(PWN::AI::Agent::Loop).to receive(:publish_usage)
-    expect(PWN::AI::Ollama).to receive(:chat_with_tools)
+    expect(PWN::AI::Providers::Ollama).to receive(:chat_with_tools)
       .with(hash_including(model: 'Local-V2:Q4'))
       .and_return(assistant_message: { role: 'assistant', content: 'reviewed' })
     expect(PWN::AI::Agent::Loop).to receive(:run).with(hash_including(nested: true, request: 'inspect')) do
       expect(Thread.current[:pwn_swarm_engine]).to eq('ollama')
       expect(Thread.current[:pwn_swarm_model]).to eq('Local-V2:Q4')
-      expect(PWN::Env[:ai][:active]).to eq('openai')
+      expect(PWN::Config::Env[:ai][:active]).to eq('openai')
       PWN::AI::Agent::Loop.send(:call_engine, messages: [{ role: 'user', content: 'inspect' }], tools: [])[:content]
     end
     expect(described_class.ask(name: 'reviewer', request: 'inspect', swarm_id: 'lab')[:reply]).to eq('reviewed')
@@ -224,7 +224,7 @@ describe PWN::AI::Agent::Swarm do
     Thread.current[:pwn_swarm_honesty] = nil
     Thread.current[:pwn_swarm_id] = nil
     allow(PWN::AI::Agent::Loop).to receive(:run) do |options|
-      expect(PWN::Sessions.active?(session_id: options[:session_id])).to be(true)
+      expect(PWN::AI::Sessions.active?(session_id: options[:session_id])).to be(true)
       'Step 1 is most likely to fail.'
     end
     described_class.ask(
@@ -232,17 +232,17 @@ describe PWN::AI::Agent::Swarm do
       request: 'GOAL: summarize the conversation of this session.',
       text_only: true
     )
-    expect(PWN::Sessions.sessions_dir).to eq(File.join(@swarm_home, 'sessions'))
-    expect(PWN::Sessions.list(include_hidden: true).length).to eq(1)
-    expect(PWN::Sessions.active?(session_id: PWN::Sessions.list(include_hidden: true).first[:id])).to be(false)
-    expect(PWN::Sessions.list(include_hidden: true).map { |session| session[:path] }).to all(start_with(File.join(@swarm_home, 'sessions', '')))
+    expect(PWN::AI::Sessions.sessions_dir).to eq(File.join(@swarm_home, 'sessions'))
+    expect(PWN::AI::Sessions.list(include_hidden: true).length).to eq(1)
+    expect(PWN::AI::Sessions.active?(session_id: PWN::AI::Sessions.list(include_hidden: true).first[:id])).to be(false)
+    expect(PWN::AI::Sessions.list(include_hidden: true).map { |session| session[:path] }).to all(start_with(File.join(@swarm_home, 'sessions', '')))
     expect(described_class.honesty_unmet).to eq([])
     expect(Array(Thread.current[:pwn_swarm_honesty])).to eq([])
     expect(Thread.current[:pwn_swarm_id]).to be_nil
   end
 
   it 'maps several ports and returns a merged result set' do
-    expect(PWN::Plugins::Packet).to receive(:tcp_connect_scan).with(hosts: ['127.0.0.1'], ports: [1, 9, 22, 80]).and_return(results: [1, 9, 22, 80].map { |port| { host: '127.0.0.1', port: port, open: false } })
+    expect(PWN::Net::Packet).to receive(:tcp_connect_scan).with(hosts: ['127.0.0.1'], ports: [1, 9, 22, 80]).and_return(results: [1, 9, 22, 80].map { |port| { host: '127.0.0.1', port: port, open: false } })
     rows = described_class.map_targets(targets: '127.0.0.1', ports: '1,9,22,80')
     expect(rows).to eq([1, 9, 22, 80].map { |port| { host: '127.0.0.1', port: port, open: false } })
   end
@@ -269,7 +269,7 @@ describe PWN::AI::Agent::Swarm do
     Dir.mktmpdir do |dir|
       allow(Dir).to receive(:home).and_return(dir)
       stub_const('PWN::AI::Agent::Swarm::SWARM_ROOT', File.join(dir, 'swarm'))
-      stub_const('PWN::Plugins::ArtifactRegistry::ROOT', File.join(dir, 'art'))
+      stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(dir, 'art'))
       s = described_class.create(topic: 'bus')
       body = 'P' * 800
       row = described_class.bus_append(swarm_id: s[:swarm_id], from: :red, content: body)
@@ -293,10 +293,10 @@ describe PWN::AI::Agent::Swarm do
   end
 
   it 'child inbox lists finding ids from Findings, not reply prose' do
-    allow(PWN::Plugins::Findings).to receive(:report).and_return(
+    allow(PWN::Triage::Findings).to receive(:report).and_return(
       [{ id: 'deadbeef', session_id: 'sess-1', title: 'xss' }]
     )
-    allow(PWN::Plugins::ArtifactRegistry).to receive(:list).and_return([])
+    allow(PWN::Runtime::ArtifactRegistry).to receive(:list).and_return([])
     box = described_class.child_inbox(session_id: 'sess-1', name: 'red')
     expect(box[:finding_ids]).to eq(['deadbeef'])
   end

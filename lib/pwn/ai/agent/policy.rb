@@ -5,7 +5,7 @@ require 'fileutils'
 require 'time'
 require 'digest'
 require 'tempfile'
-require_relative '../../memory'
+require_relative '../memory'
 require_relative 'turn_finalizer'
 
 module PWN
@@ -31,7 +31,7 @@ module PWN
       #
       # The learned Q values are an ADVISORY term in Registry.rank. They
       # never replace TaskSummarizer planning, plan_first, or CORE_TOOLS.
-      # Disable with PWN::Env[:ai][:agent][:policy] = false.
+      # Disable with PWN::Config::Env[:ai][:agent][:policy] = false.
       module Policy
         POLICY_FILE     = File.join(Dir.home, '.pwn', 'policy.json')
         TRAJECTORY_FILE = File.join(Dir.home, '.pwn', 'policy_traj.jsonl')
@@ -172,7 +172,7 @@ module PWN
 
         # Supported Method Parameters::
         # ep = PWN::AI::Agent::Policy.begin_episode(
-        #   session_id: 'optional - PWN::Sessions id',
+        #   session_id: 'optional - PWN::AI::Sessions id',
         #   request: 'optional - user request',
         #   kind: 'optional - request kind',
         #   intent: 'optional - Loop.request_intent',
@@ -708,7 +708,7 @@ module PWN
 
         public_class_method def self.lean!(opts = {})
           dry = opts[:dry_run] ? true : false
-          return PWN::Memory.transaction(path: TRAJECTORY_FILE) { lean!(opts) } unless dry || PWN::Memory.transaction_owned?(path: TRAJECTORY_FILE)
+          return PWN::AI::Memory.transaction(path: TRAJECTORY_FILE) { lean!(opts) } unless dry || PWN::AI::Memory.transaction_owned?(path: TRAJECTORY_FILE)
 
           return { skipped: true } unless File.exist?(TRAJECTORY_FILE)
 
@@ -744,10 +744,10 @@ module PWN
         end
 
         public_class_method def self.enabled?
-          return false unless defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+          return false unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
 
           v = begin
-            PWN::Env.dig(:ai, :agent, :policy)
+            PWN::Config::Env.dig(:ai, :agent, :policy)
           rescue StandardError
             nil
           end
@@ -765,194 +765,6 @@ module PWN
 
         public_class_method def self.authors
           "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
-        end
-
-        public_class_method def self.help
-          puts "USAGE:
-            # Feature → discrete state
-            #{self}.state(
-              kind: 'optional - statement|question|autonomous_goal|…',
-              request: 'optional - user text / active English task',
-              last_action: 'optional - previous tool name',
-              fails: 'optional - in-turn failure count',
-              engine: 'optional - active engine',
-              request_kind: 'optional - request kind value consumed by #state',
-              task: 'optional - task value consumed by #state',
-              ts_state: 'optional - ts state value consumed by #state',
-              final: 'optional - final value consumed by #state',
-              score: 'optional - score value consumed by #state',
-              last: 'optional - last value consumed by #state',
-              fail_n: 'optional - fail n value consumed by #state',
-              trusted_context: 'optional - trusted environment, capability booleans, missing prerequisite categories, failure category and verification state'
-            )
-
-            # Sanitize caller-only observations to fixed allowlisted categories.
-            #{self}.observed_context(
-              trusted_context: 'optional - environment: local|remote|container|unknown; capabilities: Hash of booleans; missing_prerequisites: capability names; failure_category; verification_state: unknown|pending|passed|failed|partial'
-            )
-
-            # Scope a live state without discarding task/engine/plan bins.
-            #{self}.observed_state(
-              state: 'required - existing decision state',
-              trusted_context: 'optional - observations accepted by observed_context'
-            )
-
-            # Run cold and return its result
-            #{self}.cold?
-
-            # Run warm and return its result
-            #{self}.warm?
-
-            # True once live returns, warmup-replayed trajectories, or a
-            #{self}.episode_budget_met?
-
-            # Episode / environment loop
-            #{self}.begin_episode(
-              session_id: 'optional - PWN::Sessions id (defaults to ep_)',
-              request_id: 'optional - stable request identity; only its SHA-256 enters the trajectory',
-              request: 'optional - user request',
-              kind: 'optional - request kind',
-              intent: 'optional - Loop.request_intent',
-              engine: 'optional - active engine',
-              ts_state: 'optional - TaskSummarizer state hash',
-              trusted_context: 'optional - trusted observations accepted by observed_context'
-            )
-
-            # Run observe step and return its result
-            #{self}.observe_step(
-              session_id: 'optional - must match begin_episode when set',
-              action: 'required - tool name',
-              action_id: 'optional - trusted dispatch ID, stored only as an episode-local ordinal',
-              trusted_context: 'optional - observations after this step; partial updates retain earlier categories',
-              args: 'optional - arguments reduced to fixed roles/types only',
-              operation: 'optional - allowlisted operation override',
-              result_type: 'optional - allowlisted semantic result shape',
-              ok: 'required - Boolean, Reward.semantic_ok',
-              duration: 'optional - Float seconds',
-              ts_state: 'optional - TaskSummarizer state',
-              request: 'optional - used if episode was not begun',
-              kind: 'optional - kind value consumed by #observe_step',
-              engine: 'optional - engine value consumed by #observe_step'
-            )
-
-            # Run finish and return its result
-            #{self}.finish(
-              session_id: 'optional - active episode id',
-              close_role: 'optional - controller, steering, learning or deferred; records who closed this episode without affecting training',
-              score: 'optional - Reward.judge 0..1 (training target)',
-              verdict: 'optional - solved|partial|wrong|refused',
-              proxy_ok: 'optional - Boolean fallback when no judge score',
-              ts_state: 'optional - ts state value consumed by #finish',
-              final: 'optional - final value consumed by #finish',
-              confidence: 'optional - confidence value consumed by #finish',
-              attribution: 'optional - caller-only {source: independent_verifier|controlled_comparison, verified_action_ids: dispatch IDs}; missing or ambiguous IDs earn no tool credit; nil score never trains'
-            )
-
-            # Value-based update (Q-learning) + policy-gradient (REINFORCE)
-            #{self}.update_q!(
-              transition: 'required - Hash with :state :action :reward :next_state :terminal (defaults to opts)'
-            )
-
-            # Run update pg and return its result
-            #{self}.update_pg!(
-              state: 'required - state value consumed by #update_pg!',
-              action: 'required - action value consumed by #update_pg!',
-              advantage: 'required - scalar G_t − V(s)'
-            )
-
-            # Run q and return its result
-            #{self}.q(
-              state: 'optional - state value consumed by #q',
-              action: 'optional - action value consumed by #q'
-            )
-
-            # Run value and return its result
-            #{self}.value(
-              state: 'optional - state value consumed by #value'
-            )
-
-            # Q(s,a) − V(s). Unknown / cold-start pairs return 0 so rank is unchanged
-            #{self}.advantage(
-              state: 'optional - state value consumed by #advantage (defaults to current_state)',
-              action: 'optional - action value consumed by #advantage',
-              context_state: 'optional - previous action context supplied by Registry'
-            )
-
-            # Run recommend and return its result
-            #{self}.recommend(
-              state: 'optional - default current episode state',
-              actions: 'required - Array of tool names',
-              context_state: 'optional - previous action context (default live context)',
-              trusted_context: 'optional - observed prerequisites used to exclude unavailable actions',
-              epsilon: 'optional - explore probability (default EPSILON)'
-            )
-
-            # Run current state and return its result
-            #{self}.current_state
-
-            # Run current episode and return its result
-            #{self}.current_episode
-
-            # Sanitized previous-action state used for advisory routing
-            #{self}.current_context_state
-
-            # Hermes split: snapshot + clear the live episode so Loop.maybe_finish_policy
-            #{self}.detach_episode!
-
-            # Run attach episode and return its result
-            #{self}.attach_episode!(
-              episode: 'optional - episode value consumed by #attach_episode!'
-            )
-
-            # Persistence / eval
-            #{self}.load
-
-            # Run save and return its result
-            #{self}.save(
-              table: 'optional - table value consumed by #save (defaults to load)'
-            )
-
-            # Run trajectories and return its result
-            #{self}.trajectories(
-              limit: 'optional - limit value consumed by #trajectories'
-            )
-
-            # Run stats and return its result
-            #{self}.stats
-
-            # Replay stored trajectories under the current Q table
-            #{self}.evaluate(
-              limit: 'optional - limit value consumed by #evaluate'
-            )
-
-            # Run to context and return its result
-            #{self}.to_context(
-              limit: 'optional - limit value consumed by #to_context'
-            )
-
-            # Run lean and return its result
-            #{self}.lean!(
-              dry_run: 'optional - dry run value consumed by #lean!'
-            )
-
-            # Run reset and return its result
-            #{self}.reset
-
-            # Run enabled and return its result
-            #{self}.enabled?
-
-            # Print the AUTHOR(S) string for this module.
-            #{self}.authors
-
-            # Replay stored trajectories into Q so a cold table is not empty advice
-            #{self}.warmup!(
-              limit: 'optional - limit value consumed by #warmup!'
-            )
-
-            # Run maybe warmup and return its result
-            #{self}.maybe_warmup!
-          "
-          constants.sort
         end
 
         # ----------------------------------------------------------------
@@ -1174,7 +986,7 @@ module PWN
           end
 
           distrust = 0.0
-          distrust = Reward.proxy_distrust.to_f if defined?(Reward) && Reward.respond_to?(:proxy_distrust)
+          distrust = Learning::Reward.proxy_distrust.to_f if defined?(Learning::Reward) && Learning::Reward.respond_to?(:proxy_distrust)
           return 0.0 if distrust >= 0.85
           return 0.0 if opts[:proxy_ok] || !opts[:proxy_ok]
 
@@ -1284,7 +1096,7 @@ module PWN
           final = opts[:final].to_s
           score = opts[:score]
           return 'n' if final.strip.empty?
-          return 'n' if defined?(Learning) && Learning.const_defined?(:FAILURE_FINAL_RX) && final.match?(Learning::FAILURE_FINAL_RX)
+          return 'n' if defined?(Learning) && Learning::Learning.const_defined?(:FAILURE_FINAL_RX) && final.match?(Learning::Learning::FAILURE_FINAL_RX)
           return 'y' if !score.nil? && score.to_f >= 0.6
           return 'n' if !score.nil? && score.to_f < 0.4
           return 'y' if final.length >= 80 && final.match?(/[.!?]["')\]]*\s*\z/)
@@ -1403,7 +1215,7 @@ module PWN
         end
 
         private_class_method def self.persist_episode!(opts = {})
-          return PWN::Memory.transaction(path: TRAJECTORY_FILE) { persist_episode!(opts) } unless PWN::Memory.transaction_owned?(path: TRAJECTORY_FILE)
+          return PWN::AI::Memory.transaction(path: TRAJECTORY_FILE) { persist_episode!(opts) } unless PWN::AI::Memory.transaction_owned?(path: TRAJECTORY_FILE)
 
           ep = opts[:episode]
           return unless ep.is_a?(Hash)
@@ -1438,6 +1250,194 @@ module PWN
             file.chmod(stat.mode & 0o600) unless stat.mode.nobits?(0o077)
             file.puts(JSON.dump(row))
           end
+        end
+
+        public_class_method def self.help
+          puts "USAGE:
+            # Feature → discrete state
+            #{self}.state(
+              kind: 'optional - statement|question|autonomous_goal|…',
+              request: 'optional - user text / active English task',
+              last_action: 'optional - previous tool name',
+              fails: 'optional - in-turn failure count',
+              engine: 'optional - active engine',
+              request_kind: 'optional - request kind value consumed by #state',
+              task: 'optional - task value consumed by #state',
+              ts_state: 'optional - ts state value consumed by #state',
+              final: 'optional - final value consumed by #state',
+              score: 'optional - score value consumed by #state',
+              last: 'optional - last value consumed by #state',
+              fail_n: 'optional - fail n value consumed by #state',
+              trusted_context: 'optional - trusted environment, capability booleans, missing prerequisite categories, failure category and verification state'
+            )
+
+            # Sanitize caller-only observations to fixed allowlisted categories.
+            #{self}.observed_context(
+              trusted_context: 'optional - environment: local|remote|container|unknown; capabilities: Hash of booleans; missing_prerequisites: capability names; failure_category; verification_state: unknown|pending|passed|failed|partial'
+            )
+
+            # Scope a live state without discarding task/engine/plan bins.
+            #{self}.observed_state(
+              state: 'required - existing decision state',
+              trusted_context: 'optional - observations accepted by observed_context'
+            )
+
+            # Run cold and return its result
+            #{self}.cold?
+
+            # Run warm and return its result
+            #{self}.warm?
+
+            # True once live returns, warmup-replayed trajectories, or a
+            #{self}.episode_budget_met?
+
+            # Episode / environment loop
+            #{self}.begin_episode(
+              session_id: 'optional - PWN::AI::Sessions id (defaults to ep_)',
+              request_id: 'optional - stable request identity; only its SHA-256 enters the trajectory',
+              request: 'optional - user request',
+              kind: 'optional - request kind',
+              intent: 'optional - Loop.request_intent',
+              engine: 'optional - active engine',
+              ts_state: 'optional - TaskSummarizer state hash',
+              trusted_context: 'optional - trusted observations accepted by observed_context'
+            )
+
+            # Run observe step and return its result
+            #{self}.observe_step(
+              session_id: 'optional - must match begin_episode when set',
+              action: 'required - tool name',
+              action_id: 'optional - trusted dispatch ID, stored only as an episode-local ordinal',
+              trusted_context: 'optional - observations after this step; partial updates retain earlier categories',
+              args: 'optional - arguments reduced to fixed roles/types only',
+              operation: 'optional - allowlisted operation override',
+              result_type: 'optional - allowlisted semantic result shape',
+              ok: 'required - Boolean, Reward.semantic_ok',
+              duration: 'optional - Float seconds',
+              ts_state: 'optional - TaskSummarizer state',
+              request: 'optional - used if episode was not begun',
+              kind: 'optional - kind value consumed by #observe_step',
+              engine: 'optional - engine value consumed by #observe_step'
+            )
+
+            # Run finish and return its result
+            #{self}.finish(
+              session_id: 'optional - active episode id',
+              close_role: 'optional - controller, steering, learning or deferred; records who closed this episode without affecting training',
+              score: 'optional - Reward.judge 0..1 (training target)',
+              verdict: 'optional - solved|partial|wrong|refused',
+              proxy_ok: 'optional - Boolean fallback when no judge score',
+              ts_state: 'optional - ts state value consumed by #finish',
+              final: 'optional - final value consumed by #finish',
+              confidence: 'optional - confidence value consumed by #finish',
+              attribution: 'optional - caller-only {source: independent_verifier|controlled_comparison, verified_action_ids: dispatch IDs}; missing or ambiguous IDs earn no tool credit; nil score never trains'
+            )
+
+            # Value-based update (Q-learning) + policy-gradient (REINFORCE)
+            #{self}.update_q!(
+              transition: 'required - Hash with :state :action :reward :next_state :terminal (defaults to opts)'
+            )
+
+            # Run update pg and return its result
+            #{self}.update_pg!(
+              state: 'required - state value consumed by #update_pg!',
+              action: 'required - action value consumed by #update_pg!',
+              advantage: 'required - scalar G_t − V(s)'
+            )
+
+            # Run q and return its result
+            #{self}.q(
+              state: 'optional - state value consumed by #q',
+              action: 'optional - action value consumed by #q'
+            )
+
+            # Run value and return its result
+            #{self}.value(
+              state: 'optional - state value consumed by #value'
+            )
+
+            # Q(s,a) − V(s). Unknown / cold-start pairs return 0 so rank is unchanged
+            #{self}.advantage(
+              state: 'optional - state value consumed by #advantage (defaults to current_state)',
+              action: 'optional - action value consumed by #advantage',
+              context_state: 'optional - previous action context supplied by Registry'
+            )
+
+            # Run recommend and return its result
+            #{self}.recommend(
+              state: 'optional - default current episode state',
+              actions: 'required - Array of tool names',
+              context_state: 'optional - previous action context (default live context)',
+              trusted_context: 'optional - observed prerequisites used to exclude unavailable actions',
+              epsilon: 'optional - explore probability (default EPSILON)'
+            )
+
+            # Run current state and return its result
+            #{self}.current_state
+
+            # Run current episode and return its result
+            #{self}.current_episode
+
+            # Sanitized previous-action state used for advisory routing
+            #{self}.current_context_state
+
+            # Hermes split: snapshot + clear the live episode so Loop.maybe_finish_policy
+            #{self}.detach_episode!
+
+            # Run attach episode and return its result
+            #{self}.attach_episode!(
+              episode: 'optional - episode value consumed by #attach_episode!'
+            )
+
+            # Persistence / eval
+            #{self}.load
+
+            # Run save and return its result
+            #{self}.save(
+              table: 'optional - table value consumed by #save (defaults to load)'
+            )
+
+            # Run trajectories and return its result
+            #{self}.trajectories(
+              limit: 'optional - limit value consumed by #trajectories'
+            )
+
+            # Run stats and return its result
+            #{self}.stats
+
+            # Replay stored trajectories under the current Q table
+            #{self}.evaluate(
+              limit: 'optional - limit value consumed by #evaluate'
+            )
+
+            # Run to context and return its result
+            #{self}.to_context(
+              limit: 'optional - limit value consumed by #to_context'
+            )
+
+            # Run lean and return its result
+            #{self}.lean!(
+              dry_run: 'optional - dry run value consumed by #lean!'
+            )
+
+            # Run reset and return its result
+            #{self}.reset
+
+            # Run enabled and return its result
+            #{self}.enabled?
+
+            # Print the AUTHOR(S) string for this module.
+            #{self}.authors
+
+            # Replay stored trajectories into Q so a cold table is not empty advice
+            #{self}.warmup!(
+              limit: 'optional - limit value consumed by #warmup!'
+            )
+
+            # Run maybe warmup and return its result
+            #{self}.maybe_warmup!
+          "
+          constants.sort
         end
       end
     end

@@ -59,11 +59,11 @@ exists. `references/INDEX.md` lists every ID.
 ## Tooling
 
 - Always: `skills_recall` this skill, then read the CWE reference file.
-- HTTP: `PWN::Plugins::BurpSuite` or `TransparentBrowser`.
+- HTTP: `PWN::Scan::BurpSuite` or `TransparentBrowser`.
 - Source: `PWN::SAST::Factory.start` / `pwn_sast`.
-- Authz: `PWN::Bounty::LifecycleAuthzReplay`.
-- Native: `PWN::Plugins::Assembly`, gdb via shell.
-- Hardware: `PWN::Plugins::Serial`, BusPirate.
+- Authz: `PWN::Scan::BurpSuite`.
+- Native: `PWN::RE::Assembly`, gdb via shell.
+- Hardware: `PWN::Hardware::Serial`, BusPirate.
 
 ## Pitfalls
 

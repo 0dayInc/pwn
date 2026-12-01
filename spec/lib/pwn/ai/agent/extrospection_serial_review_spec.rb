@@ -7,7 +7,7 @@ RSpec.describe PWN::AI::Agent::Extrospection, 'serial buffer ownership' do
   include_context 'pwn tmp sandbox'
 
   it 'senses its own connection while preserving another live session buffer' do
-    serial = PWN::Plugins::Serial
+    serial = PWN::Hardware::Serial
     first_reader, first_writer = IO.pipe
     second_reader, second_writer = IO.pipe
     first_path = File.join(@tmp, 'first-serial-fixture')

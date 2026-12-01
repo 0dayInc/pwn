@@ -4,8 +4,8 @@
 require 'pwn'
 require 'waveform'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-fFROM', '--from=FROM', '<Required - Dial Range from (Beginning Number)>') do |f|
     opts[:from_num] = f
   end
@@ -73,7 +73,7 @@ begin
   range.each do |target_num|
     start_timestamp = Time.now.strftime('%Y-%m-%d.%H.%M.%S')
     puts "#{green}#{start_timestamp} >>>#{end_of_color} #{yellow}dialing #{target_num}#{end_of_color}"
-    PWN::Plugins::Android.adb_sh(
+    PWN::Hardware::Android.adb_sh(
       adb_path: adb_bin,
       command: "am start -a android.intent.action.CALL -d tel:'#{target_num}'"
     )
@@ -98,7 +98,7 @@ begin
 
     ending_timestamp = Time.now.strftime('%Y-%m-%d.%H.%M.%S')
     print "#{yellow}#{ending_timestamp} >>> #{end_of_color}"
-    PWN::Plugins::Android.adb_sh(
+    PWN::Hardware::Android.adb_sh(
       adb_path: adb_bin,
       command: 'input keyevent KEYCODE_ENDCALL'
     )
@@ -144,7 +144,7 @@ begin
 rescue StandardError => e
   raise e.message
 ensure
-  PWN::Plugins::Android.adb_sh(
+  PWN::Hardware::Android.adb_sh(
     adb_path: adb_bin,
     command: 'input keyevent KEYCODE_ENDCALL'
   )

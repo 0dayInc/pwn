@@ -21,7 +21,7 @@ describe PWN::AI::Agent::Policy do
         entered = Queue.new
         thread = nil
         begin
-          PWN::Memory.transaction(path: described_class::TRAJECTORY_FILE) do
+          PWN::AI::Memory.transaction(path: described_class::TRAJECTORY_FILE) do
             thread = Thread.new do
               entered << true
               operation.call
@@ -46,9 +46,9 @@ describe PWN::AI::Agent::Policy do
     described_class.reset
 
     allow(described_class).to receive(:enabled?).and_return(true)
-    PWN::Env[:ai] ||= {}
-    PWN::Env[:ai][:agent] ||= {}
-    PWN::Env[:ai][:agent][:policy] = true
+    PWN::Config::Env[:ai] ||= {}
+    PWN::Config::Env[:ai][:agent] ||= {}
+    PWN::Config::Env[:ai][:agent][:policy] = true
 
     described_class.begin_episode(
       session_id: 'spec_win',
@@ -139,9 +139,9 @@ describe PWN::AI::Agent::Policy do
     stub_const('PWN::AI::Agent::Policy::TRAJECTORY_FILE', File.join(tmp, 'policy_traj.jsonl'))
     described_class.reset
     allow(described_class).to receive(:enabled?).and_return(true)
-    PWN::Env[:ai] ||= {}
-    PWN::Env[:ai][:agent] ||= {}
-    PWN::Env[:ai][:agent][:policy] = true
+    PWN::Config::Env[:ai] ||= {}
+    PWN::Config::Env[:ai][:agent] ||= {}
+    PWN::Config::Env[:ai][:agent][:policy] = true
 
     ts = {
       plan: ['locate the source', 'fix the truncation bug', 'run rspec to verify'],
@@ -234,9 +234,9 @@ describe PWN::AI::Agent::Policy do
     stub_const('PWN::AI::Agent::Policy::TRAJECTORY_FILE', File.join(tmp, 'policy_traj.jsonl'))
     described_class.reset
     allow(described_class).to receive(:enabled?).and_return(true)
-    PWN::Env[:ai] ||= {}
-    PWN::Env[:ai][:agent] ||= {}
-    PWN::Env[:ai][:agent][:policy] = true
+    PWN::Config::Env[:ai] ||= {}
+    PWN::Config::Env[:ai][:agent] ||= {}
+    PWN::Config::Env[:ai][:agent][:policy] = true
     described_class::COLD_EPISODES.times do |i|
       sid = "budget_#{i}"
       described_class.begin_episode(session_id: sid, request: 'uname', kind: :question, engine: :grok)
@@ -259,9 +259,9 @@ describe PWN::AI::Agent::Policy do
       stub_const('PWN::AI::Agent::Policy::TRAJECTORY_FILE', File.join(tmp, 'policy_traj.jsonl'))
       described_class.reset
       allow(described_class).to receive(:enabled?).and_return(true)
-      PWN::Env[:ai] ||= {}
-      PWN::Env[:ai][:agent] ||= {}
-      PWN::Env[:ai][:agent][:policy] = true
+      PWN::Config::Env[:ai] ||= {}
+      PWN::Config::Env[:ai][:agent] ||= {}
+      PWN::Config::Env[:ai][:agent][:policy] = true
       described_class.begin_episode(session_id: 'detach1', request: 'uname', kind: :question, engine: :grok)
       expect(described_class.current_episode).to be_a(Hash)
       ep = described_class.detach_episode!
@@ -282,9 +282,9 @@ describe PWN::AI::Agent::Policy do
     stub_const('PWN::AI::Agent::Policy::TRAJECTORY_FILE', File.join(tmp, 'policy_traj.jsonl'))
     described_class.reset
     allow(described_class).to receive(:enabled?).and_return(true)
-    PWN::Env[:ai] ||= {}
-    PWN::Env[:ai][:agent] ||= {}
-    PWN::Env[:ai][:agent][:policy] = true
+    PWN::Config::Env[:ai] ||= {}
+    PWN::Config::Env[:ai][:agent] ||= {}
+    PWN::Config::Env[:ai][:agent][:policy] = true
     described_class.begin_episode(session_id: 'p0_step', request: 'scan', kind: :autonomous_goal, engine: :grok)
     first = described_class.observe_step(action: 'shell', ok: true, session_id: 'p0_step')
     expect(first[:reward].to_f).to eq(0.0)

@@ -20,9 +20,9 @@ describe 'PWN::AI::Agent::Tools finding_record' do
   it 'accepts handle-only findings through the registered schema and handler' do
     Dir.mktmpdir do |dir|
       allow(Dir).to receive(:home).and_return(dir)
-      stub_const('PWN::Plugins::Findings::FILE', File.join(dir, 'findings.jsonl'))
-      stub_const('PWN::Plugins::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
-      artifact = PWN::Plugins::ArtifactRegistry.spill(bytes: 'puts :fixture', session_id: 'fixture')
+      stub_const('PWN::Triage::Findings::FILE', File.join(dir, 'findings.jsonl'))
+      stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
+      artifact = PWN::Runtime::ArtifactRegistry.spill(bytes: 'puts :fixture', session_id: 'fixture')
       args = { title: 'Fixture exposure', cwe: 'CWE-200', cvss_vector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N',
                cvss_score: 5.3, affected_asset: 'local fixture', poc: 'ruby poc.rb', attack_chain_refs: [],
                remediation: 'Restrict access.', confidence: 0.9, artifact_handles: [{ handle: artifact[:handle], kind: 'poc', label: 'poc.rb' }],

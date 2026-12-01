@@ -55,13 +55,13 @@ describe 'indirect prompt-injection guards' do
   end
 
   it 'refuses a gateway request that is not the bound operator account' do
-    PWN::Env[:ai] ||= {}
-    PWN::Env[:ai][:agent] ||= {}
-    PWN::Env[:ai][:agent][:operator_account] = 'alice'
+    PWN::Config::Env[:ai] ||= {}
+    PWN::Config::Env[:ai][:agent] ||= {}
+    PWN::Config::Env[:ai][:agent][:operator_account] = 'alice'
     txt = PWN::AI::Agent::Loop.send(:operator_bound_refusal, from: 'mallory')
     expect(txt).to match(/not from the bound operator/i)
     expect(PWN::AI::Agent::Loop.send(:operator_bound_refusal, from: 'alice')).to be_nil
   ensure
-    PWN::Env[:ai][:agent][:operator_account] = nil
+    PWN::Config::Env[:ai][:agent][:operator_account] = nil
   end
 end

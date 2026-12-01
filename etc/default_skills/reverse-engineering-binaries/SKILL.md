@@ -1,6 +1,6 @@
 ---
 name: reverse-engineering-binaries
-description: Triage a binary with checksec, disassembly, and PWN::Plugins::Assembly.
+description: Triage a binary with checksec, disassembly, and PWN::RE::Assembly.
 license: MIT
 allowed-tools: [pwn, terminal]
 metadata:
@@ -19,7 +19,7 @@ stream. Use `deep-exploitation` after you have a crash or a primitive.
 
 - "what is this ELF / PE / Mach-O"
 - recover strings, imports, mitigations, or a function algorithm
-- assemble / disassemble via `PWN::Plugins::Assembly` or `pwn-asm`
+- assemble / disassemble via `PWN::RE::Assembly` or `pwn-asm`
 
 ## Methodologies
 
@@ -35,13 +35,13 @@ stream. Use `deep-exploitation` after you have a crash or a primitive.
 - Mitigations: `checksec --file=BIN`.
 - RE: `radare2` / Cutter, Ghidra, IDA as installed.
 - Dynamic: `strace`, `ltrace`, gdb.
-- PWN: `PWN::Plugins::Assembly` (asm <-> opcodes, multi-arch),
+- PWN: `PWN::RE::Assembly` (asm <-> opcodes, multi-arch),
   `BannedFunctionCallsC` / `UseAfterFree` SAST on available source,
-  `PWN::Plugins::Fuzz` if you move to crash-finding.
+  `PWN::Fuzz::Fuzz` if you move to crash-finding.
 
 ```ruby
-PWN::Plugins::Assembly.opcodes_to_asm(opcodes: '90 90', arch: 'x86_64')
-PWN::Plugins::Assembly.asm_to_opcodes(asm: 'nop', arch: 'x86_64')
+PWN::RE::Assembly.opcodes_to_asm(opcodes: '90 90', arch: 'x86_64')
+PWN::RE::Assembly.asm_to_opcodes(asm: 'nop', arch: 'x86_64')
 ```
 
 ## Procedure

@@ -5,13 +5,13 @@ require 'rest-client'
 require 'net/http'
 
 {
-  PWN::AI::Ollama => :ollama,
-  PWN::AI::OpenWebUI => :openwebui
+  PWN::AI::Providers::Ollama => :ollama,
+  PWN::AI::Providers::OpenWebUI => :openwebui
 }.each do |provider, key|
   RSpec.describe provider, 'stream error regressions' do
     before do
-      stub_const('PWN::Env', { ai: { key => { model: 'fixture', key: 'fixture-key', base_uri: 'https://example.test' } } })
-      allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
+      stub_const('PWN::Config::Env', { ai: { key => { model: 'fixture', key: 'fixture-key', base_uri: 'https://example.test' } } })
+      allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
       provider.instance_variable_set(:@strict_system_cache, nil)
       allow(RestClient::Request).to receive(:execute) do |args|
         if args[:url].end_with?('/show')

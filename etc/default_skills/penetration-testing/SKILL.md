@@ -39,19 +39,19 @@ Follow PTES end-to-end. Overlay the catalog that matches the surface:
 
 ## Tooling
 
-- Discover: `PWN::Plugins::NmapIt`, `PWN::Plugins::Packet`,
-  `PWN::Plugins::IPInfo`, `PWN::Plugins::Shodan`.
+- Discover: `PWN::Scan::NmapIt`, `PWN::Net::Packet`,
+  `PWN::Recon::IPInfo`, `PWN::Recon::Shodan`.
 - Web: Burp preferred, ZAP fallback, `TransparentBrowser` via the proxy.
-- Creds / dirs: `PWN::Plugins::Fuzz`, `OpenAPI`, `Spider`.
-- Exploit: `PWN::Plugins::Metasploit` (msfrpcd), `PWN::Plugins::BeEF` if
+- Creds / dirs: `PWN::Fuzz::Fuzz`, `OpenAPI`, `Spider`.
+- Exploit: `PWN::Exploit::Metasploit` (msfrpcd), `PWN::Exploit::BeEF` if
   the browser path is in the ask, `sqlmap` from the exploit profile.
-- Wireless / RF only if the ask is RF: `PWN::SDR`, `pwn_gqrx_scanner`.
+- Wireless / RF only if the ask is RF: `PWN::Hardware::SDR`, `pwn_gqrx_scanner`.
 - Report: `PWN::Reports::*`.
 
 ```ruby
-nmap = PWN::Plugins::NmapIt.port_scan(target: '10.0.0.0/24')
-msf  = PWN::Plugins::Metasploit.connect
-PWN::Plugins::Metasploit.search(msf_obj: msf, query: 'http')
+nmap = PWN::Scan::NmapIt.port_scan(target: '10.0.0.0/24')
+msf  = PWN::Exploit::Metasploit.connect
+PWN::Exploit::Metasploit.search(msf_obj: msf, query: 'http')
 ```
 
 ## Procedure

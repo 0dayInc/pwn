@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-83 test. Com
 
 ## Tooling (PWN)
 
-PWN::Plugins::OpenAPI, crafted XML via RestClient / TransparentBrowser; PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite
+PWN::HTTP::OpenAPI, crafted XML via RestClient / TransparentBrowser; PWN::Scan::BurpSuite
 
 ## Procedure
 

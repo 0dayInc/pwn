@@ -21,7 +21,7 @@ Do not mark CWE-77 complete because a scanner listed it. Complete means every in
 
 ## Tooling (PWN)
 
-PWN::SAST command-exec modules, PWN::Plugins::PS, shell via pwn_eval only after constructing a safe probe
+PWN::SAST command-exec modules, PWN::Runtime::PS, shell via pwn_eval only after constructing a safe probe
 
 ## Procedure
 

@@ -12,7 +12,7 @@ metadata:
 
 # PWN::Reports::Fuzz
 
-This plugin generates Fuzz results from PWN::Plugins::Fuzz. Two files are created, a JSON file containing all of the Fuzz results and an HTML file which is essentially the UI for the JSON file.
+This plugin generates Fuzz results from PWN::Fuzz::Fuzz. Two files are created, a JSON file containing all of the Fuzz results and an HTML file which is essentially the UI for the JSON file.
 
 ## When to use
 

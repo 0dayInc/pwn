@@ -1,4 +1,4 @@
-# `PWN::AWS` - Cloud Security (85 service wrappers)
+# `PWN::Cloud::AWS` - Cloud Security (85 service wrappers)
 
 One thin module per AWS service, each wrapping the official `aws-sdk-*` gem
 with the PWN `opts = {}` convention so they compose in the REPL and in
@@ -18,9 +18,9 @@ is the separate assume-role helper. Inspect each module's `.help` first.
 
 ```ruby
 # credentials is an operator-supplied Hash; never log its values.
-ec2 = PWN::AWS::EC2.connect(credentials.merge(region: 'us-east-1'))
+ec2 = PWN::Cloud::AWS::EC2.connect(credentials.merge(region: 'us-east-1'))
 instances = ec2.describe_instances
-PWN::AWS::EC2.disconnect(ec2_obj: ec2)
+PWN::Cloud::AWS::EC2.disconnect(ec2_obj: ec2)
 ```
 
 CLI: `pwn_aws_describe_resources -r us-east-1 -c /path/to/private-aws.yaml`
@@ -39,7 +39,7 @@ CLI: `pwn_aws_describe_resources -r us-east-1 -c /path/to/private-aws.yaml`
 | Dev | `CodeBuild` `CodeCommit` `CodeDeploy` `CodePipeline` |
 | Messaging | `SNS` `SQS` `SES` `Pinpoint` `Kinesis` `KinesisAnalytics` `Firehose` |
 | ML / Media | `Rekognition` `Polly` `MachineLearning` `Lex` |
-| Infra | `CloudFormation` `CloudSearch` `CloudSearchDomain` `ServiceCatalog` `DataPipleline` `EMR` `SWF` `States` |
+| Infra | `CloudFormation` `CloudSearch` `CloudSearchDomain` `ServiceCatalog` `DataPipeline` `EMR` `SWF` `States` |
 | IoT / Other | `IoT` `IoTDataPlane` `DeviceFarm` `GameLift` `Workspaces` `Support` `Budgets` `ImportExport` `DatabaseMigrationService` `ApplicationDiscoveryService` `MarketplaceCommerceAnalytics` `MarketplaceMetering` |
 
 ## Removed legacy wrappers
@@ -47,7 +47,7 @@ CLI: `pwn_aws_describe_resources -r us-east-1 -c /path/to/private-aws.yaml`
 `ElasticTranscoder`, `LambdaPreview`, `OpsWorks`, `OpsWorksCM` and `SMS`
 are no longer exported by PWN. Their source, module skills and obsolete
 metadata-only specs have been removed rather than advertising unavailable
-clients. Use `PWN::AWS::Lambda` for the current Lambda client; other service
+clients. Use `PWN::Cloud::AWS::Lambda` for the current Lambda client; other service
 migrations require explicit API changes, not silent aliases. See the
 [AWS service shutdown list](https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html)
 for the retired Elastic Transcoder, OpsWorks and Server Migration services.

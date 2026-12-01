@@ -33,7 +33,7 @@ module PWN
         # ── config ──────────────────────────────────────────────────
 
         private_class_method def self.osint_social_config
-          cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :osint, :social) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :osint, :social) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           {
             sites_file: (cfg[:sites_file] || SOCIAL_SITES_FILE).to_s,
             max_threads: (cfg[:max_threads] || 16).to_i,

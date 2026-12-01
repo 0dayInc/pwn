@@ -33,16 +33,16 @@ describe 'PWN::Reports format generators' do
     CSV: { ext: 'csv', const: 'CSV' },
     JSON: { ext: 'json', const: 'JSON' }
   }.each do |label, meta|
-    describe "PWN::Reports::#{meta[:const]}" do
+    describe "PWN::Reports::Format::#{meta[:const]}" do
       it 'responds to generate, authors, and help' do
-        klass = PWN::Reports.const_get(meta[:const])
+        klass = PWN::Reports::Format.const_get(meta[:const])
         expect(klass).to respond_to(:generate)
         expect(klass).to respond_to(:authors)
         expect(klass).to respond_to(:help)
       end
 
       it "writes a .#{meta[:ext]} report via generate" do
-        klass = PWN::Reports.const_get(meta[:const])
+        klass = PWN::Reports::Format.const_get(meta[:const])
         Dir.mktmpdir('pwn_report_fmt') do |dir|
           path = klass.generate(
             dir_path: dir,
@@ -82,7 +82,7 @@ describe 'PWN::Reports format generators' do
   it 'honours an explicit path: override' do
     Dir.mktmpdir('pwn_report_path') do |dir|
       out = File.join(dir, 'custom.json')
-      path = PWN::Reports::JSON.generate(path: out, results_hash: payload)
+      path = PWN::Reports::Format::JSON.generate(path: out, results_hash: payload)
       expect(path).to eq(out)
       expect(JSON.parse(File.read(out))['title']).to eq('PWN Format Spec')
     end

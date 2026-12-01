@@ -17,7 +17,7 @@ RSpec.describe 'PWN::AI::Agent::Dispatch — tolerant dispatch', :aggregate_fail
 
   let(:registry) { PWN::AI::Agent::Registry }
   let(:dispatch) { PWN::AI::Agent::Dispatch }
-  let(:mistakes) { PWN::AI::Agent::Mistakes }
+  let(:mistakes) { PWN::AI::Agent::Learning::Mistakes }
 
   before do
     registry.discover(force: true)

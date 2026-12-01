@@ -18,7 +18,7 @@ describe 'PWN::AI::Agent::Tools binary_triage' do
   it 'returns mitigations and attack surface from one Dispatch call on a stripped ELF' do
     Dir.mktmpdir('pwn-triage-tool-') do |dir|
       allow(Dir).to receive(:home).and_return(dir)
-      stub_const('PWN::Plugins::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
+      stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
       source = File.join(dir, 'fixture.c')
       path = File.join(dir, 'fixture')
       File.write(source, "#include <stdio.h>\nint main(void) { puts(\"https://example.test\"); return 0; }\n")

@@ -173,7 +173,7 @@ describe PWN::AI::Agent::ToolGuard do
 
     it 'increments timeout on the same payload before rewriting' do
       tmp = Dir.mktmpdir
-      stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
+      stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
       first = described_class.timeout_lesson(
         tool: 'pwn_eval',
         payload: 'sleep 3',
@@ -188,7 +188,7 @@ describe PWN::AI::Agent::ToolGuard do
 
     it 'rewrites the payload only after the 3-hour budget is exhausted' do
       tmp = Dir.mktmpdir
-      stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
+      stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE', File.join(tmp, 'mistakes.json'))
       described_class.note_timeout!(
         tool: 'shell',
         payload: 'sleep 3',

@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-pwn_driver = PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+pwn_driver = PWN::Runtime::Driver::Parser.new do |options|
   options.on('-iIP', '--bind-ip=IP', '<Optional - HTTP Bind IP to Listen> (Defaults to Localhost)') do |i|
     opts[:bind_ip] = i
   end

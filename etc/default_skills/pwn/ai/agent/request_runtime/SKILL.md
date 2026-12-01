@@ -1,22 +1,22 @@
 ---
-name: pwn-ai-agent
-description: Drive PWN::AI::Agent from pwn_eval.
+name: pwn-ai-agent-requestruntime
+description: Drive PWN::AI::Agent::RequestRuntime from pwn_eval.
 license: MIT
 allowed-tools: [pwn, pwn_eval]
 metadata:
   bundled: true
   generated: true
-  module: PWN::AI::Agent
+  module: PWN::AI::Agent::RequestRuntime
   source: pwn/ai/agent/request_runtime.rb
 ---
 
-# PWN::AI::Agent
+# PWN::AI::Agent::RequestRuntime
 
-Public API for PWN::AI::Agent.
+Connect request-scoped routing, evidence context and replay records.
 
 ## When to use
 
-Call `PWN::AI::Agent` from `pwn_eval` when the task needs this module.
+Call `PWN::AI::Agent::RequestRuntime` from `pwn_eval` when the task needs this module.
 Do not reimplement it in shell.
 
 ## Methodologies
@@ -27,8 +27,8 @@ Class methods take `(opts = {})` and read `opts`.
 ## How to call
 
 ```ruby
-PWN::AI::Agent.help
-PWN::AI::Agent.help(opts)
+PWN::AI::Agent::RequestRuntime.help
+PWN::AI::Agent::RequestRuntime.help(opts)
 ```
 
 ## Public methods
@@ -42,5 +42,5 @@ PWN::AI::Agent.help(opts)
 
 ## Verification
 
-`PWN::AI::Agent.respond_to?(:authors)` after the
+`PWN::AI::Agent::RequestRuntime.respond_to?(:authors)` after the
 module is loaded. Read the source for parameter names.

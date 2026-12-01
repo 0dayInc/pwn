@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-665 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::Packet, extro_packet, PWN::Plugins::Tor; PWN::Plugins::Serial, PWN::Plugins::BusPirate; PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite
+PWN::Net::Packet, extro_packet, PWN::Net::Tor; PWN::Hardware::Serial, PWN::Hardware::BusPirate; PWN::Scan::BurpSuite
 
 ## Procedure
 

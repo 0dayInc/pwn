@@ -21,16 +21,40 @@ RSpec.describe 'PWN::Setup operational checks' do
     allow(PWN::Setup).to receive(:gem_loadable?).and_return(true)
     allow(PWN::Setup).to receive(:native_library_available?).and_return(false)
     allow(PWN::Setup).to receive(:which).and_return('')
-    allow(PWN::Migrate).to receive(:check).and_return(incompatible: [])
+    allow(PWN::Config::Migrate).to receive(:check).and_return(incompatible: [])
     expect(PWN::Setup).not_to receive(:system)
     result = PWN::Setup.deps(profile: :core, distro: :debian, version: 'fixture', dry_run: true, io: StringIO.new)
     expect(result.dig(:check, :ok)).to be(true)
   end
 
   it 'does not mistake template key descriptions for configured authentication' do
-    PWN::Env[:ai][:grok] = { key: 'required - xAI Grok API Key' }
-    expect(PWN::Setup.send(:ai_key_configured?, engine: :grok)).to be(false)
-    PWN::Env[:ai][:grok][:key] = 'synthetic-fixture-key'
-    expect(PWN::Setup.send(:ai_key_configured?, engine: :grok)).to be(true)
+    PWN::Config::Env[:ai][:providers][:grok] = { key: 'required - xAI Grok API Key' }
+    expect(PWN::Setup.send(:ai_auth_status, engine: :grok)).to be(:missing)
+    PWN::Config::Env[:ai][:providers][:grok][:key] = 'synthetic-fixture-key'
+    expect(PWN::Setup.send(:ai_auth_status, engine: :grok)).to be(:key)
+  end
+
+  it 'distinguishes a configured credential, a requested login and keyless local access without contacting a provider' do
+    expect(PWN::HTTP::TransparentBrowser).not_to receive(:open)
+    { openai: { oauth: true }, grok: { oauth: { refresh_token: 'fixture-refresh' } },
+      anthropic: { oauth: { platform_access_token: 'fixture-platform' } },
+      gemini: { oauth: { bearer_token: 'fixture-access', expires_at: 1 } },
+      openwebui: { oauth: { enroll: true, provider: 'oidc' } }, ollama: {} }.each do |engine, config|
+      PWN::Config::Env[:ai][engine] = config
+    end
+    states = %i[openai grok anthropic gemini openwebui ollama].to_h do |engine|
+      [engine, PWN::Setup.send(:ai_auth_status, engine: engine)]
+    end
+    expect(states).to eq(openai: :enrollment, grok: :oauth, anthropic: :oauth, gemini: :expired, openwebui: :enrollment, ollama: :local)
+  end
+
+  it 'labels catalog-only credentials and does not mistake the direct Ollama cloud service for a keyless local server' do
+    auth = PWN::AI::ProviderAuth
+    expect(auth.status(engine: :gemini, config: { oauth: { refresh_token: 'fixture-renewal' } })).to eq(:catalog_oauth)
+    gateway = 'https://gateway.example.test'
+    session = { bearer_token: 'fixture-session', gateway_uri: gateway, expires_at: Time.now.to_i + 600 }
+    expect(auth.status(engine: :openwebui, config: { base_uri: gateway, oauth: session })).to eq(:catalog_oauth)
+    expect(auth.status(engine: :ollama, config: { base_uri: 'https://ollama.com' })).to eq(:missing)
+    expect(auth.status(engine: :ollama, config: { base_uri: 'http://ollama.example.test' })).to eq(:local)
   end
 end

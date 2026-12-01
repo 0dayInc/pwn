@@ -6,9 +6,9 @@ describe PWN::AI::Agent::Loop, 'submission accounting' do
   include_context 'pwn tmp sandbox'
 
   let(:policy) { PWN::AI::Agent::Policy }
-  let(:learning) { PWN::AI::Agent::Learning }
+  let(:learning) { PWN::AI::Agent::Learning::Learning }
   let(:submissions) { PWN::AI::Agent::Submission }
-  let(:sid) { PWN::Sessions.create(title: 'fixture')[:id] }
+  let(:sid) { PWN::AI::Sessions.create(title: 'fixture')[:id] }
   let(:request) { 'What color is a lemon?' }
 
   before do
@@ -21,7 +21,7 @@ describe PWN::AI::Agent::Loop, 'submission accounting' do
     require 'rest-client'
     @agent_cfg[:plan_first] = true
     response = Struct.new(:code, :body).new(403, 'private reason')
-    expect(PWN::AI::Grok).to receive(:chat_with_tools).once.and_raise(RestClient::Forbidden.new(response))
+    expect(PWN::AI::Providers::Grok).to receive(:chat_with_tools).once.and_raise(RestClient::Forbidden.new(response))
     expect(PWN::AI::Agent::Dispatch).not_to receive(:call)
   end
 
@@ -39,7 +39,7 @@ describe PWN::AI::Agent::Loop, 'submission accounting' do
   end
 
   it 'uses the explicit native checker without enabling a learning judge' do
-    expect(PWN::AI::Agent::Reward).not_to receive(:judge)
+    expect(PWN::AI::Agent::Learning::Reward).not_to receive(:judge)
     expect(PWN::AI::Agent::Verification).to receive(:run).once.and_call_original
     allow(described_class).to receive(:call_engine).and_return(role: 'assistant', content: 'Yellow.')
     row = nil
@@ -56,9 +56,10 @@ describe PWN::AI::Agent::Loop, 'submission accounting' do
   it 'keeps a main provider access denial distinct from an admission failure, a planner denial, and a bad answer' do
     require 'rest-client'
     denied = RestClient::Forbidden.new(Struct.new(:code, :body).new(403, 'synthetic provider detail'))
+    allow(denied).to receive(:message).and_return('Gateway Time-out in a prior response')
     expect(described_class).not_to receive(:plan_first)
-    expect(PWN::AI::Grok).to receive(:chat_with_tools).once.and_raise(denied)
-    expect(PWN::AI::Agent::Reward).not_to receive(:judge)
+    expect(PWN::AI::Providers::Grok).to receive(:chat_with_tools).once.and_raise(denied)
+    expect(PWN::AI::Agent::Learning::Reward).not_to receive(:judge)
     row = nil
     expect do
       described_class.run(request: 'Draft a thank-you note.', session_id: sid, engine: :grok, on_outcome: ->(result) { row = result })
@@ -83,7 +84,7 @@ describe PWN::AI::Agent::Loop, 'submission accounting' do
     completed = nil
     expect(described_class).not_to receive(:plan_first)
     expect(described_class).to receive(:call_engine).once.and_return(role: 'assistant', content: 'Blue.')
-    answer = described_class.run(request: request, session_id: PWN::Sessions.create(title: 'public question')[:id], system_role_content: 'fixture', on_outcome: ->(row) { completed = row })
+    answer = described_class.run(request: request, session_id: PWN::AI::Sessions.create(title: 'public question')[:id], system_role_content: 'fixture', on_outcome: ->(row) { completed = row })
     expect(completed).to include(status: 'complete', adjudication: 'unknown')
     report = verifier.run(request: request, root: @tmp, requirements: [request], checks: [{ requirement: request, kind: :answer, expected: 'Yellow.' }], answer: answer)
     2.times { submissions.adjudicate!(submission_id: completed[:submission_id], report: report.merge(submission_id: completed[:submission_id])) }
@@ -162,7 +163,7 @@ describe PWN::AI::Agent::Loop, 'submission accounting' do
 
   it 'does not hang a request behind a stalled optional receipt reader or writer' do
     submissions.open!
-    lock_path = File.join(PWN::Sessions.sessions_dir, 'support', 'submissions', '.lock')
+    lock_path = File.join(PWN::AI::Sessions.sessions_dir, 'support', 'submissions', '.lock')
     allow(described_class).to receive(:answer_greeting).and_return('Hello.')
     File.open(lock_path, File::RDWR) do |lock|
       lock.flock(File::LOCK_EX)
@@ -255,8 +256,8 @@ describe PWN::AI::Agent::Loop, 'submission accounting' do
       finalizer = PWN::AI::Agent::TurnFinalizer
       allow(described_class).to receive(:should_auto_introspect?).and_return(true)
       @agent_cfg.merge!(auto_introspect: true, defer_introspect: deferred)
-      allow(PWN::AI::Agent::Reward).to receive(:judge).and_return(score: nil, source: :error)
-      allow(PWN::AI::Agent::Curriculum).to receive(:critic).and_return(verdict: :pass)
+      allow(PWN::AI::Agent::Learning::Reward).to receive(:judge).and_return(score: nil, source: :error)
+      allow(PWN::AI::Agent::Learning::Curriculum).to receive(:critic).and_return(verdict: :pass)
       allow(learning).to receive(:should_gc_stores?).and_return(false)
       allow(described_class).to receive(:call_engine).and_return(role: 'assistant', content: 'Yellow.')
       row = nil

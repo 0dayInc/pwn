@@ -35,12 +35,11 @@ PWN::AI::ModelCatalog.find_row(opts)
 
 - `find_row`
 - `catalog_rows`
-- `model_row`
+- `model_row?`
 - `parse_row`
 - `lookup_opts`
 - `authors`
 - `help`
-- `model_row?`
 
 ## Source
 

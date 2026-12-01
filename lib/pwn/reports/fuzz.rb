@@ -4,7 +4,7 @@ require 'json'
 
 module PWN
   module Reports
-    # This plugin generates Fuzz results from PWN::Plugins::Fuzz.
+    # This plugin generates Fuzz results from PWN::Fuzz::Fuzz.
     # Two files are created, a JSON file containing all of the
     # Fuzz results and an HTML file which is essentially the UI
     # for the JSON file.
@@ -13,7 +13,7 @@ module PWN
       # PWN::Reports::Fuzz.generate(
       #   dir_path: dir_path,
       #   results_hash: results_hash,
-      #   char_encoding: 'optional - character encoding returned by PWN::Plugins::Char.list_encoders (defaults to UTF-8)'
+      #   char_encoding: 'optional - character encoding returned by PWN::Runtime::Char.list_encoders (defaults to UTF-8)'
       # )
 
       public_class_method def self.generate(opts = {})
@@ -318,7 +318,7 @@ module PWN
           #{self}.generate(
             dir_path: 'required - dir path value consumed by #generate',
             results_hash: 'optional - results hash value consumed by #generate',
-            char_encoding: 'optional - character encoding returned by PWN::Plugins::Char.list_encoders (defaults to UTF-8)'
+            char_encoding: 'optional - character encoding returned by PWN::Runtime::Char.list_encoders (defaults to UTF-8)'
           )
 
           # Print the AUTHOR(S) string for this module.

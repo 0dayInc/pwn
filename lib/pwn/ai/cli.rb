@@ -61,7 +61,7 @@ module PWN
         require 'pwn'
         return run_policy(parsed: parsed, output: output) if parsed[:policy]
 
-        PWN::Sessions.send(:register_activity_owner)
+        PWN::AI::Sessions.send(:register_activity_owner)
         if parsed[:plan_only]
           prompt = parsed[:ai] == '-' ? (opts[:input] || $stdin).read : parsed[:ai]
           raise ArgumentError, '--ai requires a non-empty prompt' if prompt.to_s.strip.empty?
@@ -71,7 +71,7 @@ module PWN
           return 0
         end
         if parsed[:resume] || parsed[:execute]
-          PWN::Config.refresh_env(**parsed.slice(:pwn_env_path, :pwn_dec_path))
+          PWN::Config::Mgmt.refresh_env(**parsed.slice(:pwn_env_path, :pwn_dec_path))
           begin
             report = if parsed[:resume]
                        PWN::AI::Agent::TaskDAG.resume(run_id: parsed[:resume], operator: true, mission_id: parsed[:mission])
@@ -87,18 +87,18 @@ module PWN
           return report[:ok] == false ? 1 : 0
         end
         if parsed[:replay] || parsed[:rerun]
-          require 'pwn/session_trace'
+          require 'pwn/ai/sessions/trace'
           if parsed[:replay]
-            PWN::SessionTrace.replay(session_id: parsed[:replay], io: output)
+            PWN::AI::Sessions::Trace.replay(session_id: parsed[:replay], io: output)
           else
-            report = PWN::SessionTrace.rerun(session_id: parsed[:rerun], environment: :bubblewrap)
+            report = PWN::AI::Sessions::Trace.rerun(session_id: parsed[:rerun], environment: :bubblewrap)
             output.puts(JSON.generate(report))
             return 1 if report[:results].any? { |result| result['exit_status'] != 0 }
           end
           return 0
         end
 
-        PWN::Config.refresh_env(**parsed.slice(:pwn_env_path, :pwn_dec_path))
+        PWN::Config::Mgmt.refresh_env(**parsed.slice(:pwn_env_path, :pwn_dec_path))
         session = request_session(parsed: parsed)
         if parsed[:analyze]
           report = PWN::AI::Context.ingest(path: parsed[:analyze], session_id: session[:id], format: 'binary')
@@ -110,7 +110,7 @@ module PWN
           raise ArgumentError, '--ai requires a non-empty prompt' if prompt.strip.empty?
 
           contract = JSON.parse(File.read(parsed[:verification_contract]), symbolize_names: true) if parsed[:verification_contract]
-          response = mission_request(request: prompt, session_id: session[:id], enabled_toolsets: PWN::Env.dig(:ai, :agent, :toolsets),
+          response = mission_request(request: prompt, session_id: session[:id], enabled_toolsets: PWN::Config::Env.dig(:ai, :agent, :toolsets),
                                      verification_contract: contract, require_resumable: parsed.key?(:resume_session))
           return response[:exit_status] if response[:exit_status]
 
@@ -118,11 +118,11 @@ module PWN
           outcome = response[:outcome]
           return outcome && outcome[:status] == 'complete' ? 0 : 1
         else
-          PWN::Plugins::REPL.start(ai_session_id: session[:id], ai_session_lease: session[:lease])
+          PWN::Runtime::REPL.start(ai_session_id: session[:id], ai_session_lease: session[:lease])
         end
         0
       ensure
-        PWN::Sessions.deactivate(lease: session[:lease]) if session
+        PWN::AI::Sessions.deactivate(lease: session[:lease]) if session
       end
 
       private_class_method def self.mission_request(opts = {})
@@ -147,7 +147,7 @@ module PWN
         outcome = nil
         final = PWN::AI::Agent::Loop.run(opts.fetch(:options).merge(on_outcome: ->(row) { outcome = row }))
         writer.write(JSON.generate(final: final, outcome: outcome))
-      rescue PWN::AI::Grok::AccessDenied => e
+      rescue PWN::AI::Providers::Grok::AccessDenied => e
         writer.write(JSON.generate(final: e.message, outcome: outcome))
       rescue StandardError => e
         writer.write(JSON.generate(error: "#{e.class}: #{e.message}"))
@@ -176,14 +176,14 @@ module PWN
       private_class_method def self.request_session(opts = {})
         parsed = opts[:parsed]
         sid = parsed[:resume_session] || parsed[:replace_session]
-        return PWN::Sessions.create(source: 'pwn-ai-cli', active: true) unless sid
+        return PWN::AI::Sessions.create(source: 'pwn-ai-cli', active: true) unless sid
 
-        lease = PWN::Sessions.activate(session_id: sid)
+        lease = PWN::AI::Sessions.activate(session_id: sid)
         raise ArgumentError, "No unfinished request for session #{sid}" unless PWN::AI::Agent::OpenGoal.for_session(session_id: sid)
 
         { id: sid, lease: lease }
       rescue Exception # rubocop:disable Lint/RescueException -- do not leak selection lease on interrupt
-        PWN::Sessions.deactivate(lease: lease)
+        PWN::AI::Sessions.deactivate(lease: lease)
         raise
       end
 

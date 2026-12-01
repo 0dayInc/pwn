@@ -20,7 +20,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-91 test. Com
 
 ## Tooling (PWN)
 
-PWN::Plugins::BurpSuite, PWN::Plugins::TransparentBrowser, PWN::Plugins::Zaproxy
+PWN::Scan::BurpSuite, PWN::HTTP::TransparentBrowser, PWN::Scan::Zaproxy
 
 ## Procedure
 

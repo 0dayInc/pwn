@@ -1,3 +1,0 @@
-# PWN::Reports::SARIF source links
-
-- https://json.schemastore.org/sarif-2.1.0.json

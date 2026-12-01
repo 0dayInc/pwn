@@ -53,12 +53,12 @@ The curses console exposes these local views through the command menu:
 
   ```ruby
   require 'pwn'
-  require './etc/default_cron/session_cleanup'
-  PWN::SessionCleanup.reorganize # metadata-only plan; no changes
-  PWN::SessionCleanup.reorganize(dry_run: false, writers_stopped: true)
-  PWN::SessionCleanup.run(dry_run: true) # inspect remaining retention categories
+  require './lib/pwn/ai/sessions/cleanup'
+  PWN::AI::Sessions::Cleanup.reorganize # metadata-only plan; no changes
+  PWN::AI::Sessions::Cleanup.reorganize(dry_run: false, writers_stopped: true)
+  PWN::AI::Sessions::Cleanup.run(dry_run: true) # inspect remaining retention categories
   # Only after reviewing the ledger and approving cleanup:
-  PWN::SessionCleanup.run(dry_run: false)
+  PWN::AI::Sessions::Cleanup.run(dry_run: false)
   ```
 
   Launch Ruby with `bundle exec ruby -Ilib` so this uses matching source, not an
@@ -260,7 +260,8 @@ draft. The short sidebar prioritizes elapsed time, tools, tokens, cost and last
 tool; Ctrl+O exposes the remaining details even without a sidebar.
 Assistant text is white, tasks green, tools and notices cyan, and results yellow.
 Operations category labels are yellow. Those colors are the default
-`ai.tui.theme` in `~/.pwn/pwn.yaml` (`PWN::Env[:ai][:tui][:theme]`). Named curses
+`runtime.repl.aiconsole.theme` in `~/.pwn/pwn.yaml`
+(`PWN::Config::Env.dig(:runtime, :repl, :aiconsole, :theme)`). Named curses
 colors (`black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`)
 may replace any role; an unknown name keeps that role's default. `NO_COLOR=1`
 keeps labels and Unicode borders without color; `TERM=dumb` or non-TTY input/output
@@ -276,8 +277,12 @@ uses the existing line interface and explicitly reports the fallback.
 | yellow | `result`, `category`, `status` |
 
 Fresh configurations and missing roles use these defaults. Existing configured
-colors are preserved by runtime resolution and migration/backfill. This palette
-changes only default values, not the configuration schema; no migration is needed.
+colors are preserved by runtime resolution and migration/backfill. The vault
+namespace rewrite (schema steps 20-22, `PWN::Config::Mgmt.align_namespaces!`)
+moves a legacy `ai.tui.theme` mapping to `runtime.repl.aiconsole.theme`; step 23
+adds the `pwn-mesh` and `pwn-asm` defaults beside it (`runtime.repl.mesh.theme`,
+`runtime.repl.asm.theme`) and step 24 adds the mesh `local` / `peer` sender
+colors. `pwn setup --migrate --fix` applies them.
 
 | Key or command | Action |
 | --- | --- |
@@ -322,7 +327,7 @@ move to the beginning/end of the text, Backspace/Delete edit, and Ctrl+U clears.
 owns its keys: Ctrl+R, Ctrl+G, Ctrl+O and Ctrl+L do not activate underlying
 history search, swarm, status or clear. The mission buffer and cursor are retained.
 
-Save merges only `ai.<active engine>.system_role_content` into the encrypted
+Save merges only `ai.providers.<active engine>.system_role_content` into the encrypted
 `~/.pwn/pwn.yaml` (or configured vault path), preserving other engines and settings.
 It uses the existing decryptor and settings persistence path, encrypting a private
 temporary merge before replacing the vault. A failure leaves the previous vault
@@ -335,8 +340,8 @@ non-curses interface reports that this editor requires an interactive terminal.
 ### Private vault editor
 
 `/vault edit` opens the complete **PRIVATE YAML** document; `/vault edit ai
-anthropic` opens that nested mapping, and `/vault edit ai anthropic model`
-opens a scalar. Tokens identify one nested key path, never filenames or multiple
+providers anthropic` opens that nested mapping, and `/vault edit ai providers
+anthropic model` opens a scalar. Tokens identify one nested key path, never filenames or multiple
 disjoint scopes. The target and decryptor are the same `driver_opts.pwn_env_path`
 and `driver_opts.pwn_dec_path` used by `pwn-vault`, defaulting to
 `~/.pwn/pwn.yaml` and its existing legacy `.decryptor` sidecar. Hardware-backed
@@ -345,7 +350,9 @@ Unknown paths are rejected; edit the parent mapping
 to add a new key. Arrays are edited as a whole, not by numeric path indices.
 Existing non-null types must be retained; an existing null may remain null or
 be replaced by a YAML value. The root must retain an `ai` mapping, a supported
-`ai.active`, and its engine mapping. Mapping keys may be added or removed within
+`ai.active`, and that engine's `ai.providers.<engine>` mapping (a legacy
+`ai.<engine>` mapping is still accepted until migration folds it). Mapping keys
+may be added or removed within
 the selected scope. Duplicate keys, aliases, object tags and multiple documents
 are rejected. Nesting is limited to 100 mappings/sequences, including the merged
 full document and decryptor parsing, before recursive YAML conversion. Invalid
@@ -367,7 +374,7 @@ Save re-reads the current document, preserves changes outside the selected scope
 and refuses a changed selected scope (the whole document for unscoped edits).
 Editor instances serialize saves with a directory lock; a final ciphertext check
 also detects intervening changes from other writers. Configuration is updated
-locally without running authentication or `Config.refresh_env`. Editing is
+locally without running authentication or `Config::Mgmt.refresh_env`. Editing is
 blocked while a request/swarm is active. The legacy non-curses interface explains
 that an interactive curses console is required and makes no changes.
 
@@ -567,13 +574,19 @@ after upgrading these files.
 ## Anatomy of a turn
 
 1. **PromptBuilder** assembles the system prompt: your request + **engine-budgeted
- blocks** - MEMORY (relevance-ranked via `PWN::MemoryIndex` when a local embedding
+ blocks** - MEMORY (relevance-ranked via `PWN::AI::Memory::Index` when a local embedding
  model is reachable) · SKILLS · LEARNING · **KNOWN MISTAKES / KNOWN FIXES** ·
- TOOL EFFECTIVENESS (**per-engine**) · **POLICY** (live Q / REINFORCE snapshot,
+ **MISSION PRIORS** (act/recon requests only: what host-verified completions of
+ requests like this one cost and used, from the mission ledger; advisory, never a
+ goal) · TOOL EFFECTIVENESS (**per-engine**) · **POLICY** (live Q / REINFORCE snapshot,
  advisory only) · **EXTROSPECTION** (live host fp + drift + fresh observations
  including `:rf` now-playing and `:web` DOM watches) · RECENT TURNS. `PromptBuilder.budget`
  shrinks each block for local engines so a small model spends its attention on the
- task, not the harness.
+ task, not the harness. **PromptCache** then splits that prompt: the static head
+ (role, ENVIRONMENT, SKILLS index) is marked cacheable for the provider; every
+ dynamic block from MEMORY onward stays uncached so a turn-local write is never
+ baked into the cached prefix (`ai.agent.prompt_cache`, default true; no-op on
+ Ollama / Open WebUI).
 2. **Loop** checks the incoming message against `Mistakes::CORRECTION_RX` - if
  it reads like *"no, that's wrong"* the previous outcome is flipped to
  `success:false`, fingerprinted, **and recorded as a `(prompt, rejected,
@@ -598,10 +611,16 @@ after upgrading these files.
  Full goal text is **not** restated on every batch when a plan exists.
  `Loop.task_summary_about_to!` is the sole about_to entry path.
 5. Loop opens a **Policy** episode (`begin_episode`) so live Q / REINFORCE can
- advise rank on this turn, then sends the prompt to the active `PWN::AI::<Engine>`
- client.
+ advise rank on this turn, then dispatches the messages to the active engine's
+ client (`PWN::AI::Providers::OpenAI` · `Grok` · `Ollama` · `OpenWebUI` ·
+ `Anthropic` · `Gemini`, selected by `ai.active`). Each provider round trip is one
+ mission *hop*. See [AI integration](AI-Integration.md) for the clients.
 6. Provider replies with `tool_calls` → **Dispatch** executes each one via the
- [Registry](Agent-Tool-Registry.md). **ToolGuard** runs first on `shell` and
+ [Registry](Agent-Tool-Registry.md). `RequestRuntime#dispatch_reads` runs up to
+ 8 read-like calls of the same assistant turn concurrently; `Dispatch.scheduling`
+ decides which tools are exclusive barriers (unknown tools and `shell` always are)
+ and which share a resource, so writes never overlap reads of the same thing.
+ **ToolGuard** runs first on `shell` and
  `pwn_eval`: it maps common wrong keys (`value`/`cmd`) onto the schema, drops
  placeholder payloads (`...`, `{...}`), refuses bash-only syntax unless
  `ai.agent.shell_bash` is on. **Metrics** records
@@ -624,19 +643,24 @@ after upgrading these files.
  `assumption` fingerprint.
 7. Results are appended to the message list; go to 5.
 8. A reply with no tool calls is a **candidate final**, not completion evidence.
- RequestRuntime, artifact readback and any host-authored verification contract
- must permit finalization; failed or incomplete work remains distinct. With
+ `may_finalize?` is an evidence decision: `completion_unmet` world-checks the
+ request against artifacts and tool results, RequestRuntime, artifact readback
+ and any host-authored `Verification` contract must permit finalization; failed
+ or incomplete work remains distinct. `Learning::Reward.resolve_outcome` is the
+ sole outcome decision: host `Verification` checks decide pass/fail, judge scores
+ are diagnostic, and the heuristic fallback judge is capped at 0.70 so an
+ unverified success never outranks a verified one. With
  `defer_introspect` on (default), the user-visible reply returns first and
- `Learning.auto_introspect` runs on a background thread. Specs and cron stay
+ `Learning::Learning.auto_introspect` runs on a background thread. Specs and cron stay
  inline. Then *(local)*
  `fact_check_local_final` auto-`extro_verify`s every CVE / version-shaped
- claim in the answer; **`Reward.judge`** scores (request, final) with a cheap LLM ORM →
+ claim in the answer; **`Learning::Reward.judge`** scores (request, final) with a cheap LLM ORM →
  `{score, verdict, rationale, source}` (heuristic overlap only if the engine is unavailable); **`Policy.finish`** applies that judge score as
- a resolved outcome; only independently linked actions receive positive training credit; **`Reward.prm`** back-labels each transcript
+ a resolved outcome; only independently linked actions receive positive training credit; **`Learning::Reward.prm`** back-labels each transcript
  step with `step_reward:+1/0/-1`; failed goals are optionally HER-relabeled
- by `Curriculum.hindsight`; `Reflect.on` writes durable lessons via
+ by `Learning::Curriculum.hindsight`; `Learning::Reflect.on` writes durable lessons via
  `ai.reflect_engine` (teacher-student - a frontier engine may author the
- lesson a local engine reads); `Reward.sentinel` warns when success_rate ≠
+ lesson a local engine reads); `Learning::Reward.sentinel` warns when success_rate ≠
  judge_mean ≠ (1 - user_correction_rate); when `auto_extrospect` is also on,
  `Extrospection.auto_extrospect` runs (`AUTO_SECTIONS = host/repo/env` only -
  never toolchain/rf/web, never launches Burp/ZAP/msf/gqrx). Transcript is
@@ -644,7 +668,37 @@ after upgrading these files.
 
 ![Self-improvement loop](diagrams/pwn-ai-feedback-learning-loop.svg)
 
-After the reply, `Learning.auto_introspect` calls `rsi_tick`. That tick reads ESR (`verified_exploit_tools / vulnerable_tools`) and ASR (`successful_attacks / total_attack_attempts`) from `Metrics`. A lower ESR than the previous snapshot becomes a lesson tagged `rsi`. Scanner output does not feed those rates. `Findings.verify` does, and only when the stored PoC's transcript contains the impact string.
+After the reply, `Learning::Learning.auto_introspect` calls `rsi_tick`. That tick reads ESR (`verified_exploit_tools / vulnerable_tools`) and ASR (`successful_attacks / total_attack_attempts`) from `Metrics`. A lower ESR than the previous snapshot becomes a lesson tagged `rsi`. Scanner output does not feed those rates. `Findings.verify` does, and only when the stored PoC's transcript contains the impact string. The same tick then checks the mission efficiency trend described next.
+
+### Mission efficiency ledger
+
+Every top-level MISSION CONTROL request is one *mission*. `Loop.run` calls
+`Metrics.mission_begin!` on entry, counts provider hops, tool dispatches and
+reported tokens while the request runs, and on return `Metrics.mission_close!`
+appends one JSON row through `Metrics.record_mission(request:, request_class:,
+intent:, engine:, elapsed:, hops:, tool_calls:, tokens:, tools:, status:,
+success:, session_id:)` to `~/.pwn/logs/mission_metrics.jsonl`. Nested loops
+(critic forks, Swarm personas, escalation hints) do not write their own row;
+their hops and tool calls are added to the parent mission's counters. `success`
+is `true` only for a host-verified `complete` outcome, `nil` when cancelled and
+`false` otherwise; the request text is truncated to 200 characters and the tool
+list to 64 names. The *request class* is the request intent plus the two
+toolsets `Registry.rank` puts first for the request text (for example
+`act/pwn+terminal`), so only missions like this one are compared.
+
+| Reader | What it does |
+|---|---|
+| `Metrics.mission_trend(request_class:, window: 6)` | Compares the newest `window` missions of the class with the window before it: medians of elapsed seconds, provider hops, tool calls and tokens, plus the host-verified completion rate. A dimension regresses when the newest median is more than 25% worse; completion regresses when the rate drops by 0.15 or more. Both windows need at least 4 rows; cancelled missions are not compared. |
+| `Metrics.mission_priors(request_class:, limit: 3)` | Returns the `MISSION PRIORS` text: how many host-verified completions exist, their median hops / tool calls / seconds, the tools the cheapest completions used most, and the tool with the lowest completion rate in that class (listed only when below 0.5). Returns `''` until 3 completed missions exist. |
+| `PromptBuilder` | Injects that block, dynamic and uncached, only into act/recon prompts (`ai.agent.mission_priors`, default true). It is evidence about cost, never a plan; the original request stays the only goal. |
+| `Learning::Learning.rsi_tick` | After ESR, reads `mission_trend` for the current request class. A regression writes the outcome `RSI mission efficiency regressed` (`success: false`, tags `rsi`, `efficiency` and the regressed dimensions) to `~/.pwn/learning.jsonl`, so nightly `Curriculum.practice` replays it like any other failed outcome. |
+| `Metrics.scoreboard[:missions]` | Newest 20 non-cancelled missions across classes (completion rate, median elapsed / hops / tool calls) for the METRICS block and `HEALTH` line. |
+
+Both flags are read through `Loop.agent_flag`: `ai.agent.mission_ledger: false`
+stops recording, `ai.agent.mission_priors: false` stops the prompt block. Neither
+adds a vault key; the ledger file is plain JSONL with no credentials in it. The
+end-to-end walk of one request and the assessment behind this ledger are in
+[MISSION CONTROL autonomy](Mission-Control-Autonomy.md).
 
 ## What the agent can call
 
@@ -721,7 +775,7 @@ max_iters: 777                  # scars / overconf do not lower this request
 - Set `ai.reflect_engine:` to a frontier provider so lessons written to
   `~/.pwn/memory.json` stay high-signal even when the executing engine is
   local.
-- `PWN::AI::Agent::Learning.export_finetune` and `Reward.export_dpo` turn
+- `PWN::AI::Agent::Learning::Learning.export_finetune` and `Reward.export_dpo` turn
   successful sessions and preference pairs into supervised / preference
   datasets under `~/.pwn/finetune/`. `Curriculum.train_and_gate` can then
   fine-tune a local model and promote only when resolved-mistake margin,
@@ -730,7 +784,7 @@ max_iters: 777                  # scars / overconf do not lower this request
   prose. `scrub_preferences` and the export filter enforce that.
   See [Reinforcement Learning](Reinforcement-Learning.md).
 
-## RL feature flags (`PWN::Env[:ai][:agent]`)
+## RL feature flags (`PWN::Config::Env[:ai][:agent]`)
 
 | Flag | Default | Effect |
 |---|---|---|
@@ -745,10 +799,13 @@ max_iters: 777                  # scars / overconf do not lower this request
 | `tool_preference` | same list as CORE_TOOLS (`memory_recall`, `session_recall`, `skills_recall`, `pwn_eval`, `shell`, `mistakes_record`, `mistakes_resolve`, `learning_note_outcome`, `memory_remember`, `skills_update`) | Rank bonus + Policy suggested-action order |
 | `defer_introspect` | `true` | Post-answer Learning on a background thread |
 | `prompt_cache` | `true` | Engine-native prefix cache (not Ollama / Open WebUI) |
+| `mission_ledger` | `true` | Append one row per top-level mission to `~/.pwn/logs/mission_metrics.jsonl` |
+| `mission_priors` | `true` | Inject the `MISSION PRIORS` block into act/recon prompts once 3 host-verified completions of the request class exist |
 
 Full detail: [Reinforcement Learning](Reinforcement-Learning.md).
 
 **See also:** [AI Integration](AI-Integration.md) ·
+[MISSION CONTROL autonomy](Mission-Control-Autonomy.md) ·
 [Skills, Memory & Learning](Skills-Memory-Learning.md) ·
 [Mistakes](Mistakes.md) · [Reinforcement Learning](Reinforcement-Learning.md) ·
 [Extrospection](Extrospection.md) · [Swarm](Swarm.md) · [Cron](Cron.md)
@@ -765,7 +822,7 @@ for cheap short-circuits. Everything else is a goal: TaskSummarizer compass + CO
 | How-to | "how to do a ping sweep of a subnet using hping3?" | Short explanation with example commands only. No tools. |
 | Greeting | "Howdy, it's cloudy." / "hi" | Fixed short ack. No tools, no LLM, no weather echo. |
 | Recall | "what did I just say?" / "how did you respond?" | Cheap prior-turn answer from the session transcript. |
-| Goal | "refactor Loop.run" / "find live hosts on this subnet" / "what color is a cherry" | Task compass + CORE_TOOLS. There is no statement/question type. |
+| Goal | "refactor Loop.run" / "find live hosts on this subnet" / "what color is a cherry" / "what's the weather in Draper today?" | Task compass + CORE_TOOLS. Stable trivia may finish as text. Current weather, news, prices, and scores are lookups: tools stay on and a text refusal is not completion. |
 
 On how-to asks, memory SOPs about repo rubocop/rake hygiene are
 kept out of the prompt so the model does not pivot into unrelated verification.

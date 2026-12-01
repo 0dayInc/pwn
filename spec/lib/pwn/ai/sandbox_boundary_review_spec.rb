@@ -15,7 +15,7 @@ RSpec.describe 'PWN::AI::Sandbox mandatory write-grant review' do
     FileUtils.mkdir_p([@home, @work, @source, @state])
     allow(Dir).to receive(:home).and_return(@home)
     allow(PWN::AI::Sandbox).to receive(:protected_roots).and_return([@source, '/opt/pwn'])
-    stub_const('PWN::Plugins::ArtifactRegistry::ROOT', @state)
+    stub_const('PWN::Runtime::ArtifactRegistry::ROOT', @state)
     @saved_runtime = Thread.current[:pwn_request_runtime]
     @source_file = File.join(@source, 'sentinel')
     @state_file = File.join(@state, 'sentinel')
@@ -74,7 +74,7 @@ RSpec.describe 'PWN::AI::Sandbox mandatory write-grant review' do
     FileUtils.mkdir_p(File.dirname(reference))
     File.write(entry, '# Original')
     File.write(neighbor, 'keep')
-    stub_const('PWN::Skills', { notes: { path: entry } })
+    stub_const('PWN::AI::Skills', { notes: { path: entry } })
     row, = dispatch_boundary("Write the supporting document to #{reference}") do |_args|
       File.write(reference, 'Meeting date')
       { neighbor: permitted_operation { File.write(neighbor, 'changed') }, entry: permitted_operation { File.write(entry, 'changed') },
@@ -141,9 +141,9 @@ RSpec.describe 'PWN::AI::Sandbox mandatory write-grant review' do
     alternate = File.join(library, 'separate')
     external = File.join(@home, 'other-library')
     FileUtils.mkdir_p(alternate)
-    stub_const('PWN::Env', { pwn_skills_path: alternate })
-    stub_const('PWN::Skills', {})
-    PWN::Config.load_skills(pwn_skills_path: external)
+    stub_const('PWN::Config::Env', { pwn_skills_path: alternate })
+    stub_const('PWN::AI::Skills', {})
+    PWN::Config::Mgmt.load_skills(pwn_skills_path: external)
     [alternate, external].each do |root|
       path = File.join(root, 'new.md')
       row, = dispatch_boundary("Write to #{path}") do |_args|
@@ -179,7 +179,7 @@ RSpec.describe 'PWN::AI::Sandbox mandatory write-grant review' do
 
     File.unlink(linked)
     File.write(linked, 'controller data')
-    stub_const('PWN::Memory::MEMORY_FILE', linked)
+    stub_const('PWN::AI::Memory::MEMORY_FILE', linked)
     row, = dispatch_boundary("Save notes in #{library}", &check)
     expect(row.dig('result', 'outcome')).to eq('denied')
     expect(File.binread(linked)).to eq('controller data')

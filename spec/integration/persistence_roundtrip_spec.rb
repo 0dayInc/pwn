@@ -13,53 +13,53 @@ require 'spec_helper'
 RSpec.describe 'PWN persistence stores — write → reload → delete round-trip', :aggregate_failures do
   include_context 'pwn tmp sandbox'
 
-  describe 'PWN::Sessions' do
+  describe 'PWN::AI::Sessions' do
     it 'create → append(×3 roles) → load → to_response_history → stats → delete' do
-      s = PWN::Sessions.create(title: 'roundtrip')
+      s = PWN::AI::Sessions.create(title: 'roundtrip')
       %w[user assistant tool].each_with_index do |r, i|
-        PWN::Sessions.append(session_id: s[:id], role: r, content: "msg#{i}")
+        PWN::AI::Sessions.append(session_id: s[:id], role: r, content: "msg#{i}")
       end
-      loaded = PWN::Sessions.load(session_id: s[:id])
+      loaded = PWN::AI::Sessions.load(session_id: s[:id])
       expect(loaded.length).to eq(4) # system + 3
       expect(loaded.map { |e| e[:role] }).to eq(%w[system user assistant tool])
-      hist = PWN::Sessions.to_response_history(session_id: s[:id])
+      hist = PWN::AI::Sessions.to_response_history(session_id: s[:id])
       expect(hist).to be_a(Hash).or be_an(Array)
-      expect(PWN::Sessions.stats[:total_sessions]).to be >= 1
-      expect(PWN::Sessions.delete(session_id: s[:id], force: true)).to be_truthy
-      expect(PWN::Sessions.load(session_id: s[:id])).to eq([])
+      expect(PWN::AI::Sessions.stats[:total_sessions]).to be >= 1
+      expect(PWN::AI::Sessions.delete(session_id: s[:id], force: true)).to be_truthy
+      expect(PWN::AI::Sessions.load(session_id: s[:id])).to eq([])
     end
   end
 
-  describe 'PWN::Memory' do
+  describe 'PWN::AI::Memory' do
     it 'remember → recall(query:) → forget → clear' do
-      PWN::Memory.remember(key: 'rt_key', value: 'needle-xyz', category: :fact)
-      hits = PWN::Memory.recall(query: 'needle')
+      PWN::AI::Memory.remember(key: 'rt_key', value: 'needle-xyz', category: :fact)
+      hits = PWN::AI::Memory.recall(query: 'needle')
       expect(hits).not_to be_empty
-      expect(PWN::Memory.forget(key: 'rt_key')).to be_truthy
-      expect(PWN::Memory.recall(query: 'needle')).to be_empty
-      PWN::Memory.remember(key: 'x', value: 'y')
-      PWN::Memory.clear(force: true)
-      expect(PWN::Memory.load).to eq({})
+      expect(PWN::AI::Memory.forget(key: 'rt_key')).to be_truthy
+      expect(PWN::AI::Memory.recall(query: 'needle')).to be_empty
+      PWN::AI::Memory.remember(key: 'x', value: 'y')
+      PWN::AI::Memory.clear(force: true)
+      expect(PWN::AI::Memory.load).to eq({})
     end
   end
 
-  describe 'PWN::Cron' do
-    before { allow(PWN::Cron).to receive(:install_crontab_entry).and_return('stubbed') }
+  describe 'PWN::AI::Cron' do
+    before { allow(PWN::AI::Cron).to receive(:install_crontab_entry).and_return('stubbed') }
 
     it 'create(ruby:) → list → run → disable → enable → remove; install_defaults idempotent' do
-      job = PWN::Cron.create(name: 'rt', schedule: '0 * * * *', ruby: '1 + 1')
-      expect(PWN::Cron.list.keys).to include(job[:id])
-      run = PWN::Cron.run(id: job[:id])
+      job = PWN::AI::Cron.create(name: 'rt', schedule: '0 * * * *', ruby: '1 + 1')
+      expect(PWN::AI::Cron.list.keys).to include(job[:id])
+      run = PWN::AI::Cron.run(id: job[:id])
       expect(run[:status]).to eq('success')
       expect(run[:result]).to eq(2)
-      expect(PWN::Cron.disable(id: job[:id])[:enabled]).to be false
-      expect(PWN::Cron.enable(id: job[:id])[:enabled]).to be true
-      PWN::Cron.remove(id: job[:id])
-      expect(PWN::Cron.list.keys).not_to include(job[:id])
+      expect(PWN::AI::Cron.disable(id: job[:id])[:enabled]).to be false
+      expect(PWN::AI::Cron.enable(id: job[:id])[:enabled]).to be true
+      PWN::AI::Cron.remove(id: job[:id])
+      expect(PWN::AI::Cron.list.keys).not_to include(job[:id])
 
-      seeded = PWN::Cron.install_defaults
+      seeded = PWN::AI::Cron.install_defaults
       expect(seeded.map { |j| j[:name] }).to eq(['session_cleanup'])
-      expect(PWN::Cron.install_defaults).to eq([]) # idempotent
+      expect(PWN::AI::Cron.install_defaults).to eq([]) # idempotent
     end
   end
 
@@ -77,9 +77,9 @@ RSpec.describe 'PWN persistence stores — write → reload → delete round-tri
     end
   end
 
-  describe 'PWN::AI::Agent::Mistakes' do
+  describe 'PWN::AI::Agent::Learning::Mistakes' do
     it 'record ×3 same → count==3 → resolve → recurrence reopens [REGRESSED]' do
-      mm = PWN::AI::Agent::Mistakes
+      mm = PWN::AI::Agent::Learning::Mistakes
       3.times { mm.record(tool: 'shell', error: 'nmpa: command not found at /var/x:1') }
       row = mm.for_tool(tool: 'shell').first
       expect(row[:count]).to eq(3)

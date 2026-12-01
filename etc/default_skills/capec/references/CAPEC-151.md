@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-151 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::Fuzz, PWN::Plugins::AuthenticationHelper, hydra/ncrack via shell; PWN::Plugins::Packet, extro_packet, PWN::Plugins::Tor; PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite
+PWN::Fuzz::Fuzz, PWN::Auth::Prompt, hydra/ncrack via shell; PWN::Net::Packet, extro_packet, PWN::Net::Tor; PWN::Scan::BurpSuite
 
 ## Procedure
 

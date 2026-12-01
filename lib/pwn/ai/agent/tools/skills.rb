@@ -3,19 +3,19 @@
 require 'fileutils'
 require 'pwn/ai/agent/registry'
 
-# Thin wrappers around the PWN::Skills store so the model can list / read /
+# Thin wrappers around the PWN::AI::Skills store so the model can list / read /
 # write reusable procedures. PromptBuilder summarizes the catalog;
 # skill_view returns the full body on demand — the two-tier
 # progressive-disclosure pattern from https://agentskills.io/specification.
 #
-# On disk (spec-conformant, written by PWN::Config.write_skill):
+# On disk (spec-conformant, written by PWN::Config::Mgmt.write_skill):
 #   ~/.pwn/skills/<name>/SKILL.md      ← YAML frontmatter (name, description, …)
 #   ~/.pwn/skills/<name>/scripts/      ← optional files; not loaded as code
 #   ~/.pwn/skills/<name>/references/   ← optional supporting docs
 #
 # Legacy flat ~/.pwn/skills/<name>.md files are still LOADED (format:
 # :legacy) so existing installs keep working; new writes always use the
-# directory layout. Run PWN::Config.migrate_legacy_skills to convert.
+# directory layout. Run PWN::Config::Mgmt.migrate_legacy_skills to convert.
 #
 # Each skill may carry a :references Array (URLs, CWE/CVE/ATT&CK ids,
 # NIST 800-53 controls, docs) parsed from frontmatter `metadata.references`
@@ -44,22 +44,22 @@ PWN::AI::Agent::Registry.register(
   },
   check: -> { true },
   handler: lambda { |args|
-    return [] unless defined?(PWN::Skills) && PWN::Skills.is_a?(Hash)
+    return [] unless defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash)
 
     query = args[:query].to_s.downcase
     tokens = query.split(/\W+/).reject { |t| t.length < 3 }
     limit = (args[:limit] || 6).to_i
     limit = 6 if limit <= 0
     trunc = 400
-    catalog_names = if defined?(PWN::Config) && PWN::Config.respond_to?(:default_skill_names)
-                      Array(PWN::Config.default_skill_names)
+    catalog_names = if defined?(PWN::Config::Mgmt) && PWN::Config::Mgmt.respond_to?(:default_skill_names)
+                      Array(PWN::Config::Mgmt.default_skill_names)
                     else
                       []
                     end
     if query.empty? && tokens.empty?
       catalog = []
       other = 0
-      PWN::Skills.each do |name, meta|
+      PWN::AI::Skills.each do |name, meta|
         next unless meta.is_a?(Hash)
 
         key = name.to_s
@@ -76,7 +76,7 @@ PWN::AI::Agent::Registry.register(
       return { catalog: catalog, other_installed: other }
     end
     hits = []
-    PWN::Skills.each do |name, meta|
+    PWN::AI::Skills.each do |name, meta|
       next unless meta.is_a?(Hash)
 
       blob = [
@@ -126,9 +126,9 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Learning) && PWN::AI::Agent::Learning.respond_to?(:update_skill) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Learning) && PWN::AI::Agent::Learning::Learning.respond_to?(:update_skill) },
   handler: lambda { |args|
-    PWN::AI::Agent::Learning.update_skill(
+    PWN::AI::Agent::Learning::Learning.update_skill(
       name: args[:name],
       query: args[:query],
       lesson: args[:lesson],
@@ -147,9 +147,9 @@ PWN::AI::Agent::Registry.register(
     description: 'List available pwn-ai skills (name + description + reference count + format).',
     parameters: { type: 'object', properties: {}, required: [] }
   },
-  check: -> { defined?(PWN::Skills) && PWN::Skills.is_a?(Hash) },
+  check: -> { defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash) },
   handler: lambda { |_args|
-    PWN::Skills.map do |name, meta|
+    PWN::AI::Skills.map do |name, meta|
       {
         name: name,
         type: meta[:type],
@@ -173,10 +173,10 @@ PWN::AI::Agent::Registry.register(
       required: %w[name]
     }
   },
-  check: -> { defined?(PWN::Skills) && PWN::Skills.is_a?(Hash) },
+  check: -> { defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash) },
   handler: lambda { |args|
     key = args[:name].to_s.to_sym
-    meta = PWN::Skills[key] || PWN::Skills[PWN::Config.sanitize_skill_name(name: key).to_sym]
+    meta = PWN::AI::Skills[key] || PWN::AI::Skills[PWN::Config::Mgmt.sanitize_skill_name(name: key).to_sym]
     raise ArgumentError, "no such skill: #{key}" unless meta
 
     {
@@ -223,10 +223,10 @@ PWN::AI::Agent::Registry.register(
       required: %w[name content]
     }
   },
-  check: -> { defined?(PWN::Config) && PWN::Config.respond_to?(:write_skill) },
+  check: -> { defined?(PWN::Config::Mgmt) && PWN::Config::Mgmt.respond_to?(:write_skill) },
   handler: lambda { |args|
-    root = PWN::Config.pwn_skills_path
-    out  = PWN::Config.write_skill(
+    root = PWN::Config::Mgmt.pwn_skills_path
+    out  = PWN::Config::Mgmt.write_skill(
       name: args[:name],
       description: args[:description],
       content: args[:content],
@@ -236,8 +236,8 @@ PWN::AI::Agent::Registry.register(
       metadata: args[:metadata],
       pwn_skills_path: root
     )
-    PWN::Config.load_skills(pwn_skills_path: root)
-    out.merge(saved: true, total: PWN::Skills.keys.length)
+    PWN::Config::Mgmt.load_skills(pwn_skills_path: root)
+    out.merge(saved: true, total: PWN::AI::Skills.keys.length)
   }
 )
 
@@ -262,11 +262,11 @@ PWN::AI::Agent::Registry.register(
   handler: lambda { |args|
     raise ArgumentError, 'refusing to create a skill without confirm:true' unless args[:confirm] == true
 
-    PWN::Config.write_skill(
+    PWN::Config::Mgmt.write_skill(
       name: args[:name],
       description: args[:description],
       content: args[:sop_markdown] || args[:content] || args['sop_markdown'] || args['content'],
-      pwn_skills_path: PWN::Config.pwn_skills_path
+      pwn_skills_path: PWN::Config::Mgmt.pwn_skills_path
     ).merge(saved: true)
   }
 )
@@ -288,25 +288,25 @@ PWN::AI::Agent::Registry.register(
       required: %w[name references]
     }
   },
-  check: -> { defined?(PWN::Skills) && PWN::Skills.is_a?(Hash) },
+  check: -> { defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash) },
   handler: lambda { |args|
     key  = args[:name].to_s.to_sym
-    meta = PWN::Skills[key] || PWN::Skills[PWN::Config.sanitize_skill_name(name: key).to_sym]
+    meta = PWN::AI::Skills[key] || PWN::AI::Skills[PWN::Config::Mgmt.sanitize_skill_name(name: key).to_sym]
     raise ArgumentError, "no such skill: #{key}" unless meta
 
     new_refs = Array(args[:references]).map(&:to_s).map(&:strip).reject(&:empty?)
     raise ArgumentError, 'references must be a non-empty array' if new_refs.empty?
 
-    root     = PWN::Config.pwn_skills_path
+    root     = PWN::Config::Mgmt.pwn_skills_path
     existing = Array(meta[:references])
     combined = (existing + new_refs).uniq
     added    = combined - existing
 
     if meta[:format] == :agentskills
       # Rewrite via the canonical writer so frontmatter stays valid.
-      body = PWN::Config.parse_skill_frontmatter(content: meta[:content])[:body]
+      body = PWN::Config::Mgmt.parse_skill_frontmatter(content: meta[:content])[:body]
                         .to_s.sub(/^\#{1,3}\s*References\s*$.*\z/mi, '').rstrip
-      PWN::Config.write_skill(
+      PWN::Config::Mgmt.write_skill(
         name: key.to_s,
         description: meta[:description],
         content: body,
@@ -327,8 +327,8 @@ PWN::AI::Agent::Registry.register(
       File.write(meta[:path], body)
     end
 
-    PWN::Config.load_skills(pwn_skills_path: root)
-    reloaded = PWN::Skills[key] || PWN::Skills[PWN::Config.sanitize_skill_name(name: key).to_sym]
+    PWN::Config::Mgmt.load_skills(pwn_skills_path: root)
+    reloaded = PWN::AI::Skills[key] || PWN::AI::Skills[PWN::Config::Mgmt.sanitize_skill_name(name: key).to_sym]
     {
       saved: true,
       name: key,
@@ -357,21 +357,21 @@ PWN::AI::Agent::Registry.register(
       required: %w[name]
     }
   },
-  check: -> { defined?(PWN::Skills) && PWN::Skills.is_a?(Hash) },
+  check: -> { defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash) },
   handler: lambda { |args|
     key  = args[:name].to_s.to_sym
-    meta = PWN::Skills[key] || PWN::Skills[PWN::Config.sanitize_skill_name(name: key).to_sym]
+    meta = PWN::AI::Skills[key] || PWN::AI::Skills[PWN::Config::Mgmt.sanitize_skill_name(name: key).to_sym]
     raise ArgumentError, "no such skill: #{key}" unless meta
 
-    root = PWN::Config.pwn_skills_path
+    root = PWN::Config::Mgmt.pwn_skills_path
     path = meta[:path]
     if meta[:format] == :agentskills && meta[:dir] && File.basename(File.dirname(path)) == File.basename(meta[:dir])
       FileUtils.rm_rf(meta[:dir])
     else
       FileUtils.rm_f(path)
     end
-    PWN::Config.load_skills(pwn_skills_path: root)
-    { deleted: true, name: key, path: path, remaining: PWN::Skills.keys.length }
+    PWN::Config::Mgmt.load_skills(pwn_skills_path: root)
+    { deleted: true, name: key, path: path, remaining: PWN::AI::Skills.keys.length }
   }
 )
 
@@ -391,8 +391,8 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::Config) && PWN::Config.respond_to?(:migrate_legacy_skills) },
+  check: -> { defined?(PWN::Config::Mgmt) && PWN::Config::Mgmt.respond_to?(:migrate_legacy_skills) },
   handler: lambda { |args|
-    PWN::Config.migrate_legacy_skills(delete_legacy: args.fetch(:delete_legacy, true))
+    PWN::Config::Mgmt.migrate_legacy_skills(delete_legacy: args.fetch(:delete_legacy, true))
   }
 )

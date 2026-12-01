@@ -38,7 +38,7 @@ Use the exact persisted outcome ID, original request, and independently authored
 expected bytes (never derive gold from the failed answer):
 
 ```ruby
-recipe = PWN::AI::Agent::Learning.regression_task(
+recipe = PWN::AI::Agent::Learning::Learning.regression_task(
   outcome_id: failure_id,
   request: original_request,
   checks: [{ requirement: original_request, kind: :file,
@@ -87,7 +87,7 @@ arbitrary skills, model weights or external service changes.
 
 ## Deployment diagnosis
 
-`PWN::RuntimeFingerprint.report(expected_root: '/intended/gem/lib')` is read-only.
+`PWN::Runtime::Fingerprint.report(expected_root: '/intended/gem/lib')` is read-only.
 The existing pwn-ai `/status` prints the report. The observer starts from `pwn.rb`,
 before version/config loading. It reports PID, Linux boot ID/process start ticks
 (or unavailable), observer timestamp, loaded version, activated gem root, actual
@@ -156,7 +156,7 @@ outcomes are not evidence of live model competence.
 `cli_faults.rb` adds actual executable → Loop → runtime → real shell fault lanes:
 
 - **Compaction plus additive steering:** real writes/reads generate long context,
-  a small runtime window forces EngagementMemory, a public Steering submission
+  a small runtime window forces Engagement::Memory, a public Steering submission
   adds a second deliverable, and independent checks require both actual files.
 - **Provider retry after a successful effect:** the fake provider raises EOFError,
   the real retry path recovers, and the effect log must still contain one write.

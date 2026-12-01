@@ -17,7 +17,7 @@ describe 'PWN::AI::Agent::Tools sandbox strict' do
     marker = File.join(root, 'keep')
     File.write(marker, 'safe')
     begin
-      stub_const('PWN::Env', { ai_sandbox: 'strict' })
+      stub_const('PWN::Config::Env', { ai: { sandbox: 'strict' } })
       shell = PWN::AI::Agent::Dispatch.call(
         tool_call: { function: { name: 'shell', arguments: JSON.generate(command: 'rm -rf /tmp/fake_root') } },
         scope_path: File.join(Dir.tmpdir, 'absent.yaml')

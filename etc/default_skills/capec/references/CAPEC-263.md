@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-263 test. Co
 
 ## Tooling (PWN)
 
-PWN::SAST BannedFunctionCallsC / UseAfterFree, PWN::Plugins::Assembly; PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite
+PWN::SAST BannedFunctionCallsC / UseAfterFree, PWN::RE::Assembly; PWN::Scan::BurpSuite
 
 ## Procedure
 

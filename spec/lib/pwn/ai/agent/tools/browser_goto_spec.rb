@@ -17,8 +17,8 @@ describe 'PWN::AI::Agent::Tools browser_goto' do
   it 'records an auth-bypass finding with pixel and HAR proof in one Dispatch call' do
     Dir.mktmpdir('pwn-tb-tool-') do |dir|
       allow(Dir).to receive(:home).and_return(dir)
-      stub_const('PWN::Plugins::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
-      stub_const('PWN::Plugins::Findings::FILE', File.join(dir, 'findings.jsonl'))
+      stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(dir, 'artifacts'))
+      stub_const('PWN::Triage::Findings::FILE', File.join(dir, 'findings.jsonl'))
       har = JSON.generate(
         'log' => {
           'version' => '1.2',
@@ -50,7 +50,7 @@ describe 'PWN::AI::Agent::Tools browser_goto' do
       har_path = arts.find { |path| File.file?(path.to_s) && File.read(path).include?('/admin') }
       expect(shot).not_to be_nil
       expect(har_path).not_to be_nil
-      stored = PWN::Plugins::Findings.report
+      stored = PWN::Triage::Findings.report
       expect(stored.first[:title]).to match(/auth bypass/i)
     end
   end

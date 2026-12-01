@@ -12,9 +12,9 @@ digraph "PWN_BurpVsZap" {
 
   Need [label="Need web proxy /\nactive scanner?", shape=diamond,
         style=filled, fillcolor="#7dd3fc", height=1.1];
-  Burp [label="PWN::Plugins::BurpSuite\nheadless · REST · richer scanner\nBApp ecosystem",
+  Burp [label="PWN::Scan::BurpSuite\nheadless · REST · richer scanner\nBApp ecosystem",
         fillcolor="#6ee7b7", penwidth=2];
-  Zap  [label="PWN::Plugins::Zaproxy\nOSS fallback",
+  Zap  [label="PWN::Scan::Zaproxy\nOSS fallback",
         fillcolor="#fcd34d"];
   Both [label="Same downstream:\nTransparentBrowser proxy · Reports · DefectDojo",
         fillcolor="#c4b5fd"];

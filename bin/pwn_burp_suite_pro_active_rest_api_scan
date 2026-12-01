@@ -4,8 +4,8 @@
 require 'pwn'
 require 'uri'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-tTARGET', '--target_url=TARGET', '<Required - Target URI to Scan>') do |t|
     opts[:target_url] = t
   end
@@ -61,7 +61,7 @@ end.parse!
 
 begin
   timestamp = Time.now.strftime('%Y-%m-%d_%H-%M-%S%Z')
-  logger = PWN::Plugins::PWNLogger.create
+  logger = PWN::Log::PWNLogger.create
 
   target_url = opts[:target_url]
   raise 'ERROR: --target_url is required.' if target_url.nil?
@@ -86,7 +86,7 @@ begin
   openapi_spec_root = File.dirname(swagger_defs_arr.first)
   openapi_spec = "#{openapi_spec_root}/openapi_spec-#{target_host}-#{timestamp}.json"
 
-  PWN::Plugins::OpenAPI.generate_spec(
+  PWN::HTTP::OpenAPI.generate_spec(
     spec_paths: swagger_defs_arr,
     base_url: base_url,
     output_json_path: openapi_spec,
@@ -108,12 +108,12 @@ begin
   # ------
   # Open Burp
   if headless
-    burp_obj = PWN::Plugins::BurpSuite.start(
+    burp_obj = PWN::Scan::BurpSuite.start(
       burp_jar_path: burp_jar_path,
       headless: headless
     )
   else
-    burp_obj = PWN::Plugins::BurpSuite.start(
+    burp_obj = PWN::Scan::BurpSuite.start(
       burp_jar_path: burp_jar_path,
       browser_type: browser_type
     )
@@ -121,15 +121,15 @@ begin
 
   logger.info(burp_obj)
   # Disable Proxy Intercepting Capabilities for this Driver
-  PWN::Plugins::BurpSuite.disable_proxy(burp_obj: burp_obj)
+  PWN::Scan::BurpSuite.disable_proxy(burp_obj: burp_obj)
 
   # Add URL to Target >> Scope >> Inclue in scope
-  PWN::Plugins::BurpSuite.add_to_scope(
+  PWN::Scan::BurpSuite.add_to_scope(
     burp_obj: burp_obj,
     target_url: in_scope
   )
 
-  json_sitemap = PWN::Plugins::BurpSuite.import_openapi_to_sitemap(
+  json_sitemap = PWN::Scan::BurpSuite.import_openapi_to_sitemap(
     burp_obj: burp_obj,
     openapi_spec: openapi_spec,
     additional_http_headers: additional_http_headers,
@@ -140,20 +140,20 @@ begin
 
   raise "ERROR: Failed to import OpenAPI/Swagger spec #{openapi_spec} into Burp Suite Pro's Sitemap." if json_sitemap.nil? || json_sitemap.empty?
 
-  PWN::Plugins::BurpSuite.active_scan(
+  PWN::Scan::BurpSuite.active_scan(
     burp_obj: burp_obj,
     target_url: in_scope,
     exclude_paths: exlude_paths
   )
 
   # Dump a list of scan issues from Active Scan result
-  # scan_issues = PWN::Plugins::BurpSuite.get_scan_issues(burp_obj: burp_obj)
+  # scan_issues = PWN::Scan::BurpSuite.get_scan_issues(burp_obj: burp_obj)
   # puts scan_issues
 
   # Once DefectDojo begins to support XML report results
   report_types = %i[html xml]
   report_types.each do |report_type|
-    PWN::Plugins::BurpSuite.generate_scan_report(
+    PWN::Scan::BurpSuite.generate_scan_report(
       burp_obj: burp_obj,
       target_url: in_scope,
       report_type: report_type,
@@ -163,5 +163,5 @@ begin
 rescue StandardError => e
   raise e
 ensure
-  PWN::Plugins::BurpSuite.stop(burp_obj: burp_obj) unless burp_obj.nil?
+  PWN::Scan::BurpSuite.stop(burp_obj: burp_obj) unless burp_obj.nil?
 end

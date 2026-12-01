@@ -2,13 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe PWN::AI::Agent::Engagement, 'reviewed dispatch scope' do
+RSpec.describe PWN::Engagement, 'reviewed dispatch scope' do
   include_context 'pwn tmp sandbox'
 
   before do
     allow(Dir).to receive(:home).and_return(@tmp)
-    stub_const('PWN::AI::Agent::Engagement::ROOT', File.join(@tmp, 'engagements'))
-    stub_const('PWN::AI::Agent::Engagement::ACTIVE_FILE', File.join(@tmp, 'engagements', 'active'))
+    stub_const('PWN::Engagement::ROOT', File.join(@tmp, 'engagements'))
+    stub_const('PWN::Engagement::ACTIVE_FILE', File.join(@tmp, 'engagements', 'active'))
     @calls = []
     @registry_entries = PWN::AI::Agent::Registry.instance_variable_get(:@entries).dup
     PWN::AI::Agent::Registry.register(

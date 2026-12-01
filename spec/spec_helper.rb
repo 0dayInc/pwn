@@ -46,6 +46,9 @@ RSpec.configure do |config|
   config.before(:each) do
     Thread.current[:pwn_backup_real_home] = Dir.home
     Thread.current[:pwn_backup_root] = @pwn_spec_backup_root
+    # Loop.run appends a mission row on every exit path; no example may append
+    # to the operator's real ledger, sandboxed or not.
+    stub_const('PWN::AI::Agent::Metrics::MISSION_FILE', File.join(@pwn_spec_backup_root, 'mission_metrics.jsonl')) if defined?(PWN::AI::Agent::Metrics::MISSION_FILE)
   end
 
   config.after(:each) do

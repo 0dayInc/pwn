@@ -2,7 +2,7 @@
 
 require 'pwn/ai/agent/registry'
 
-# Thin wrappers around PWN::Memory so the model can WRITE to the durable
+# Thin wrappers around PWN::AI::Memory so the model can WRITE to the durable
 # store, not just read what PromptBuilder pasted in.
 
 PWN::AI::Agent::Registry.register(
@@ -23,7 +23,7 @@ PWN::AI::Agent::Registry.register(
       required: %w[key value]
     }
   },
-  check: -> { defined?(PWN::Memory) },
+  check: -> { defined?(PWN::AI::Memory) },
   # Dispatch owns the reviewed transaction. Never grant an isolated registry
   # handler direct access to the cross-session prompt store.
   handler: ->(_args) { { success: false, saved: false, execution_state: 'not_started', error: 'Memory save requires operator review.' } }
@@ -48,15 +48,15 @@ PWN::AI::Agent::Registry.register(
         limit: { type: 'integer', default: 20 },
         session_id: {
           type: 'string',
-          description: 'Optional session id (default: active PWN::Env / current session).'
+          description: 'Optional session id (default: active PWN::Config::Env / current session).'
         }
       },
       required: []
     }
   },
-  check: -> { defined?(PWN::Memory) },
+  check: -> { defined?(PWN::AI::Memory) },
   handler: lambda { |args|
-    PWN::Memory.recall(
+    PWN::AI::Memory.recall(
       query: args[:query],
       limit: args[:limit] || 20,
       session_id: args[:session_id]
@@ -79,9 +79,9 @@ PWN::AI::Agent::Registry.register(
       required: %w[key]
     }
   },
-  check: -> { defined?(PWN::Memory) },
+  check: -> { defined?(PWN::AI::Memory) },
   handler: lambda { |args|
-    PWN::Memory.forget(key: args[:key].to_s.to_sym, force: args[:force] == true)
+    PWN::AI::Memory.forget(key: args[:key].to_s.to_sym, force: args[:force] == true)
     { forgotten: args[:key] }
   }
 )
@@ -103,13 +103,13 @@ PWN::AI::Agent::Registry.register(
       required: %w[confirm]
     }
   },
-  check: -> { defined?(PWN::Memory) },
+  check: -> { defined?(PWN::AI::Memory) },
   handler: lambda { |args|
     raise ArgumentError, 'refusing to clear memory without confirm:true' unless args[:confirm] == true
 
-    before = PWN::Memory.load.keys.length
-    PWN::Memory.clear(force: true)
-    { cleared: true, entries_removed: before, file: PWN::Memory::MEMORY_FILE }
+    before = PWN::AI::Memory.load.keys.length
+    PWN::AI::Memory.clear(force: true)
+    { cleared: true, entries_removed: before, file: PWN::AI::Memory::MEMORY_FILE }
   }
 )
 
@@ -129,8 +129,8 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::Memory) && PWN::Memory.respond_to?(:lean!) },
+  check: -> { defined?(PWN::AI::Memory) && PWN::AI::Memory.respond_to?(:lean!) },
   handler: lambda { |args|
-    PWN::Memory.lean!(dry_run: args[:dry_run] ? true : false)
+    PWN::AI::Memory.lean!(dry_run: args[:dry_run] ? true : false)
   }
 )

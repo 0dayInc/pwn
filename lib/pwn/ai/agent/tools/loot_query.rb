@@ -42,13 +42,13 @@ PWN::AI::Agent::Registry.register(
     op = (args[:op] || 'query').to_s
     case op
     when 'offer'
-      PWN::Plugins::Vault.offer(args)
+      PWN::Vault.offer(args)
     when 'ingest'
-      PWN::Plugins::Vault.ingest(args.merge(source: args[:source] || 'recon'))
+      PWN::Vault.ingest(args.merge(source: args[:source] || 'recon'))
     when 'store'
-      PWN::Plugins::Vault.store(args)
+      PWN::Vault.store(args)
     else
-      { records: PWN::Plugins::Vault.query(args) }
+      { records: PWN::Vault.query(args) }
     end
   }
 )

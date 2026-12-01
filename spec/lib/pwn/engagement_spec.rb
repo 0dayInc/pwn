@@ -14,8 +14,8 @@ describe PWN::Engagement do
 
   it 'persists host state and requires override for out-of-scope targets' do
     Dir.mktmpdir('eng') do |dir|
-      stub_const('PWN::AI::Agent::Engagement::ROOT', dir)
-      stub_const('PWN::AI::Agent::Engagement::ACTIVE_FILE', File.join(dir, 'active'))
+      stub_const('PWN::Engagement::ROOT', dir)
+      stub_const('PWN::Engagement::ACTIVE_FILE', File.join(dir, 'active'))
       described_class.open(name: 'lab', scope_cidrs: ['10.0.0.0/8'])
       described_class.record_host(host: '10.1.2.3', ports: [22], notes: ['ssh'])
       expect(described_class.hosts.values.first[:ports]).to include(22)

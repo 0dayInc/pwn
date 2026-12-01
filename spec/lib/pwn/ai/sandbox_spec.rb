@@ -14,6 +14,15 @@ describe PWN::AI::Sandbox do
     expect(described_class).to respond_to :help
   end
 
+  it 'denies the moved learning and engagement stores without loading a missing Agent constant' do
+    roots = described_class.send(:controller_state_roots, library: '/tmp/pwn-sandbox-library-sentinel')
+    expect(roots).to include(PWN::AI::Agent::Learning::Learning::LEARNING_FILE)
+    expect(roots).to include(PWN::AI::Agent::Learning::Reward::PREFERENCES_FILE)
+    expect(roots).to include(PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE)
+    expect(roots).to include(PWN::AI::Agent::Learning::Curriculum::CURRICULUM_DIR)
+    expect(roots).to include(PWN::Engagement::ROOT)
+  end
+
   it 'enforces read-only roots in real workers while preserving outside writes and host cwd', :requires_landlock do
     Dir.mktmpdir('pwn-boundary') do |root|
       protected = File.join(root, 'source')
@@ -164,11 +173,11 @@ describe PWN::AI::Sandbox do
       path = File.join(source, 'protected')
       File.write(path, 'original')
       jobs = File.join(work, 'jobs')
-      stub_const('PWN::Plugins::Jobs::JOBS_DIR', jobs)
+      stub_const('PWN::Runtime::Jobs::JOBS_DIR', jobs)
       result = described_class.protect_call(roots: [source], workspace: work, write_roots: [work]) do
         PWN::AI::Agent::Registry.register(name: 'nested_boundary_fixture', toolset: 'test', schema: { name: 'nested_boundary_fixture', parameters: { type: 'object' } }, handler: ->(_args) { File.write(path, 'bad') })
         nested = JSON.parse(PWN::AI::Agent::Dispatch.call(tool_call: { function: { name: 'nested_boundary_fixture', arguments: '{}' } }))
-        job = PWN::Plugins::Jobs.start(command: "printf bad > #{path}; printf done > #{work}/done", max_runtime: 10)
+        job = PWN::Runtime::Jobs.start(command: "printf bad > #{path}; printf done > #{work}/done", max_runtime: 10)
         { nested: nested, job: job }
       end
       expect(result.dig(:nested, :success)).to be(false), result.inspect

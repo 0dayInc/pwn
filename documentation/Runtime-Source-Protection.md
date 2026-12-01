@@ -12,7 +12,7 @@
 > even if named. See [Mission-Cancellation](Mission-Cancellation.md).
 
 A pwn-ai RequestRuntime dispatch executes its registered handler in a `PWN::AI::Sandbox`
-worker. This boundary is mandatory even when the optional `ai_sandbox` profile
+worker. This boundary is mandatory even when the optional `ai.sandbox` profile
 is `off`. It covers shell, Ruby evaluation, other registered handlers, nested
 Dispatch calls, and fork/exec descendants including durable Jobs supervisors.
 Direct library calls made by an operator outside a RequestRuntime are not AI
@@ -116,7 +116,7 @@ through another otherwise writable directory.
 
 | Parent writer | Protected state |
 | --- | --- |
-| RequestRuntime checkpoints and EngagementMemory | Request-specific artifact root; checkpoint lock/temp/final persistence is also fd-relative/no-follow |
+| RequestRuntime checkpoints and Engagement::Memory | Request-specific artifact root; checkpoint lock/temp/final persistence is also fd-relative/no-follow |
 | Sessions and SessionTrace | Sessions root, including support, leases, traces and requests |
 | Loop transcript compaction, ArtifactRegistry, swarm bus spills | Default artifacts root and configured ArtifactRegistry root |
 | Learning, Policy, Metrics, Reward, Mistakes, ToolGuard | Declared files/directories, learning and metrics subtrees; absent sibling staging paths cannot be planted |

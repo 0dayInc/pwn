@@ -78,8 +78,8 @@ describe PWN::AI::Agent::TaskSummarizer do
 
     before do
       # Keep about_to / record! paths offline and deterministic.
-      allow(PWN::Env).to receive(:dig).and_call_original
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_llm).and_return(false)
+      allow(PWN::Config::Env).to receive(:dig).and_call_original
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_llm).and_return(false)
     end
 
     it 'summarizes a whole tool collection without dumping raw commands' do
@@ -110,7 +110,7 @@ describe PWN::AI::Agent::TaskSummarizer do
           {
             name: 'pwn_eval',
             args: {
-              'code' => "$browser_obj = PWN::Plugins::TransparentBrowser.open(browser_type: :chrome); $browser.goto('https://example.com')"
+              'code' => "$browser_obj = PWN::HTTP::TransparentBrowser.open(browser_type: :chrome); $browser.goto('https://example.com')"
             }
           }
         ],
@@ -184,10 +184,10 @@ describe PWN::AI::Agent::TaskSummarizer do
     end
 
     it 'record! stays free of tool-result spam (advancement brief ok)' do
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_every).and_return(1)
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_interval_s).and_return(9_999)
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary).and_return(true)
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_verbose).and_return(false)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_every).and_return(1)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_interval_s).and_return(9_999)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary).and_return(true)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_verbose).and_return(false)
 
       described_class.about_to(tools: [{ name: 'shell' }], state: state)
       line = described_class.record!(state: state, name: 'shell', args: 'rake', result: '{success:true}')
@@ -201,7 +201,7 @@ describe PWN::AI::Agent::TaskSummarizer do
     end
 
     it 'flush! closes with a plain-English done brief (still no raw result)' do
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_verbose).and_return(false)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_verbose).and_return(false)
 
       described_class.about_to(tools: [{ name: 'shell' }, { name: 'shell' }], state: state)
       described_class.record!(state: state, name: 'shell', args: 'rake', result: '{success:true}')
@@ -218,10 +218,10 @@ describe PWN::AI::Agent::TaskSummarizer do
     end
 
     it 'verbose progress may emit mid-flight but never embeds tool results' do
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_every).and_return(2)
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_interval_s).and_return(9_999)
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary).and_return(true)
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_verbose).and_return(true)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_every).and_return(2)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_interval_s).and_return(9_999)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary).and_return(true)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_verbose).and_return(true)
 
       expect(described_class.record!(state: state, name: 'shell', args: 'rake', result: '{success:true}')).to be_nil
       line = described_class.record!(state: state, name: 'memory_recall', args: 'task', result: '{success:true}')
@@ -430,8 +430,8 @@ describe PWN::AI::Agent::TaskSummarizer do
     end
 
     it 'how-to questions still get a task compass — there is no request type' do
-      allow(PWN::Env).to receive(:dig).and_call_original
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_llm).and_return(false)
+      allow(PWN::Config::Env).to receive(:dig).and_call_original
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_llm).and_return(false)
       req = 'how to do a ping sweep of a subnet using hping3?'
       expect(described_class.needs_task_breakdown?(request: req)).to eq(true)
       expect(described_class).not_to respond_to :request_kind
@@ -439,8 +439,8 @@ describe PWN::AI::Agent::TaskSummarizer do
     end
 
     it 'falls back generically when LLM is disabled (no static domain scripts)' do
-      allow(PWN::Env).to receive(:dig).and_call_original
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_llm).and_return(false)
+      allow(PWN::Config::Env).to receive(:dig).and_call_original
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_llm).and_return(false)
       # Must NOT call the LLM path.
       expect(described_class).not_to receive(:chat_for_plan)
       tasks = described_class.plan(request: subnet_req)
@@ -812,8 +812,8 @@ describe PWN::AI::Agent::TaskSummarizer do
 
   describe 'task compass (no request type)' do
     before do
-      allow(PWN::Env).to receive(:dig).and_call_original
-      allow(PWN::Env).to receive(:dig).with(:ai, :agent, :task_summary_llm).and_return(false)
+      allow(PWN::Config::Env).to receive(:dig).and_call_original
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :task_summary_llm).and_return(false)
     end
 
     it 'has no request_kind classifier' do

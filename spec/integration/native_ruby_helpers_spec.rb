@@ -17,7 +17,7 @@ describe 'Native Ruby helper runtime dependencies' do
   end
 
   it 'does not hide a Python interpreter behind the broker or sandbox Ruby entry points' do
-    %w[bin/pwn-capd lib/pwn/plugins/sandbox.rb].each do |relative|
+    %w[bin/pwn-capd lib/pwn/isolate/cleanroom.rb].each do |relative|
       source = File.read(File.join(root, relative))
       expect(source).not_to match(%r{(?:/usr/bin/|/usr/local/bin/)?python[23]?\b|(?:daemon|driver)\.py})
     end

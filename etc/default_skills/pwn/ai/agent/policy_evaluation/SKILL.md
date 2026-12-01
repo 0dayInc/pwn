@@ -34,6 +34,7 @@ PWN::AI::Agent::PolicyEvaluation.evaluate(opts)
 ## Public methods
 
 - `evaluate`
+- `export_training`
 - `authors`
 - `promote`
 - `rollback`

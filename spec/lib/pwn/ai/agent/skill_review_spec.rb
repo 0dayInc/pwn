@@ -11,7 +11,7 @@ describe PWN::AI::Agent::SkillReview do
   before do
     FileUtils.mkdir_p(File.dirname(skill_path))
     File.write(skill_path, "---\nname: osint\ndescription: Public source checks.\n---\n\n# OSINT\n\nUse public sources.\n")
-    stub_const('PWN::Skills', {
+    stub_const('PWN::AI::Skills', {
                  osint: {
                    description: 'Public source checks for domains and hosts.',
                    content: File.read(skill_path),
@@ -19,8 +19,8 @@ describe PWN::AI::Agent::SkillReview do
                  }
                })
     stub_const('PWN::AI::Agent::SkillReview::LEDGER', File.join(dir, 'skill_review.jsonl'))
-    allow(PWN::Config).to receive(:load_skills)
-    allow(PWN::AI::Agent::Learning).to receive(:update_skill).and_call_original
+    allow(PWN::Config::Mgmt).to receive(:load_skills)
+    allow(PWN::AI::Agent::Learning::Learning).to receive(:update_skill).and_call_original
   end
 
   after { FileUtils.remove_entry(dir) if dir && Dir.exist?(dir) }
@@ -65,7 +65,7 @@ describe PWN::AI::Agent::SkillReview do
   end
 
   it 'does not automatically trust self-reported execution metadata' do
-    allow(PWN::Config).to receive(:write_skill) do |opts|
+    allow(PWN::Config::Mgmt).to receive(:write_skill) do |opts|
       body = opts[:content]
       File.write(skill_path, body.include?('---') ? body : "---\nname: osint\ndescription: Public source checks.\n---\n\n#{body}")
       { name: 'osint', path: skill_path }
@@ -83,7 +83,7 @@ describe PWN::AI::Agent::SkillReview do
   end
 
   it 'refuses auto-safe creation, secrets, generated module skills, and model-only proof' do
-    stub_const('PWN::Skills', {})
+    stub_const('PWN::AI::Skills', {})
     created = described_class.review(request: 'new procedure', mode: 'auto-safe', procedure: procedure, evidence: evidence, name: 'fresh-check')
     expect(created[:action]).to eq('recommend')
     expect(created[:kind]).to eq('create')
@@ -99,7 +99,7 @@ describe PWN::AI::Agent::SkillReview do
     generated = described_class.review(
       request: 'nmap scan diff',
       mode: 'auto-safe',
-      name: 'pwn/plugins/nmap_it',
+      name: 'pwn/scan/nmap_it',
       procedure: procedure,
       evidence: evidence
     )
@@ -116,9 +116,9 @@ describe PWN::AI::Agent::SkillReview do
   end
 
   it 'recommends a correction without writing a transcript' do
-    stub_const('PWN::AI::Agent::Mistakes', Class.new)
-    allow(PWN::AI::Agent::Mistakes).to receive(:top).and_return([])
-    stub_const('PWN::AI::Agent::Mistakes::CORRECTION_RX', /wrong/i)
+    stub_const('PWN::AI::Agent::Learning::Mistakes', Class.new)
+    allow(PWN::AI::Agent::Learning::Mistakes).to receive(:top).and_return([])
+    stub_const('PWN::AI::Agent::Learning::Mistakes::CORRECTION_RX', /wrong/i)
     result = described_class.review_turn(request: 'no, that is wrong, save the public query order', success: false, mode: 'auto-safe')
     expect(result[:action]).to eq('recommend')
     expect(File.read(skill_path)).not_to include('wrong')

@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-467 test. Co
 
 ## Tooling (PWN)
 
-social-engineering skill, PWN::Plugins::MailAgent; PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite
+social-engineering skill, PWN::Comms::MailAgent; PWN::Scan::BurpSuite
 
 ## Procedure
 

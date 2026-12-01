@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-228 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::OpenAPI, crafted XML via RestClient / TransparentBrowser
+PWN::HTTP::OpenAPI, crafted XML via RestClient / TransparentBrowser
 
 ## Procedure
 

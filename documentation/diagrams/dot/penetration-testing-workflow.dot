@@ -15,32 +15,32 @@ digraph "PWN_Pentest" {
   subgraph cluster_recon {
     label="1 · Recon"; fontcolor="#a7f3d0"; style=rounded;
     color="#047857"; bgcolor="#022c22";
-    Shodan [label="Plugins::Shodan\nHunter · IPInfo", fillcolor="#6ee7b7"];
-    CrtSh  [label="bin/pwn_crt_sh\nWWW::WaybackMachine", fillcolor="#6ee7b7"];
+    Shodan [label="Recon::Shodan\nHunter · IPInfo", fillcolor="#6ee7b7"];
+    CrtSh  [label="bin/pwn_crt_sh\nRecon::WaybackMachine", fillcolor="#6ee7b7"];
   }
   subgraph cluster_enum {
     label="2 · Enumerate"; fontcolor="#a7f3d0"; style=rounded;
     color="#047857"; bgcolor="#022c22";
-    Nmap  [label="Plugins::NmapIt\nTCP/UDP discover", fillcolor="#6ee7b7"];
-    Spider[label="Plugins::Spider\nTransparentBrowser", fillcolor="#6ee7b7"];
+    Nmap  [label="Scan::NmapIt\nTCP/UDP discover", fillcolor="#6ee7b7"];
+    Spider[label="HTTP::Spider\nTransparentBrowser", fillcolor="#6ee7b7"];
   }
   subgraph cluster_vuln {
     label="3 · Vuln Scan"; fontcolor="#fde68a"; style=rounded;
     color="#a16207"; bgcolor="#422006";
-    Burp   [label="Plugins::BurpSuite\nactive scan", fillcolor="#fcd34d"];
+    Burp   [label="Scan::BurpSuite\nactive scan", fillcolor="#fcd34d"];
     Nessus [label="NessusCloud\nOpenVAS · Nexpose", fillcolor="#fcd34d"];
   }
   subgraph cluster_xpl {
     label="4 · Exploit"; fontcolor="#fecaca"; style=rounded;
     color="#b91c1c"; bgcolor="#450a0a";
-    MSF  [label="Plugins::Metasploit", fillcolor="#fda4af"];
-    Fuzz [label="Plugins::Fuzz\nPacket · Sock", fillcolor="#fda4af"];
+    MSF  [label="Exploit::Metasploit", fillcolor="#fda4af"];
+    Fuzz [label="Fuzz::Fuzz\nNet::Packet · Net::Sock", fillcolor="#fda4af"];
   }
   subgraph cluster_post {
     label="5 · Post-Ex"; fontcolor="#ddd6fe"; style=rounded;
     color="#6d28d9"; bgcolor="#2e1065";
-    Beef [label="Plugins::BeEF\nAndroid · Serial", fillcolor="#c4b5fd"];
-    Tor  [label="Plugins::Tor\npivot / exfil",     fillcolor="#c4b5fd"];
+    Beef [label="Exploit::BeEF\nHardware::Android · Serial", fillcolor="#c4b5fd"];
+    Tor  [label="Net::Tor\npivot / exfil",     fillcolor="#c4b5fd"];
   }
   Report [label="PWN::Reports\nHTML · JSON · DefectDojo", fillcolor="#7dd3fc"];
 

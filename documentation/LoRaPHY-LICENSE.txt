@@ -1,4 +1,4 @@
-LoRa PHY coding equations in lib/pwn/sdr/decoder/lora.rb are adapted from
+LoRa PHY coding equations in lib/pwn/hardware/sdr/decoder/lora.rb are adapted from
 https://github.com/jkadbear/LoRaPHY/blob/4fddd9a7b47682781c663608bfc4f196e4bf656d/LoRaPHY.m
 
 The MIT License (MIT)

@@ -21,7 +21,7 @@ crashes to `deep-exploitation`.
 
 - firmware dump, IoT, router image, MCU flash
 - UART / SPI / I2C / JTAG / SWD
-- RF / SDR path (`PWN::SDR`, `pwn_gqrx_scanner`)
+- RF / SDR path (`PWN::Hardware::SDR`, `pwn_gqrx_scanner`)
 
 ## Methodologies
 
@@ -48,12 +48,12 @@ Also:
 
 ## Tooling
 
-- Hardware: `PWN::Plugins::Serial`, `BusPirate`, `Android` (adb),
+- Hardware: `PWN::Hardware::Serial`, `BusPirate`, `Android` (adb),
   `MSR206` when magstripe is in the ask
-- RF: `PWN::SDR`, `pwn_gqrx_scanner`, Flipper helpers in SDR docs
+- RF: `PWN::Hardware::SDR`, `pwn_gqrx_scanner`, Flipper helpers in SDR docs
 - Extract: `binwalk`, `sasquatch`/`unsquashfs`, `firmware-mod-kit` if
   present
-- RE: `file`, `strings`, `radare2`, `PWN::Plugins::Assembly`
+- RE: `file`, `strings`, `radare2`, `PWN::RE::Assembly`
 - Emulate: QEMU user/system when the arch is known
 
 ## Procedure

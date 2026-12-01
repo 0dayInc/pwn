@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-88 test. Com
 
 ## Tooling (PWN)
 
-PWN::SAST command-exec modules, PWN::Plugins::PS
+PWN::SAST command-exec modules, PWN::Runtime::PS
 
 ## Procedure
 

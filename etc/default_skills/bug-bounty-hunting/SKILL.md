@@ -32,14 +32,14 @@ of `documentation/` or a green rspec run is not a program tested.
 
 ## Tooling
 
-- Programs: `PWN::WWW::HackerOne`, `PWN::WWW::BugCrowd`, `PWN::WWW::Synack`
-  and `PWN::Plugins::HackerOne` for the API.
-- Session + scan: `PWN::Plugins::BurpSuite` (preferred), ZAP as fallback.
-- Browser: `PWN::Plugins::TransparentBrowser` through the proxy
+- Programs: `PWN::Bounty::HackerOne`, `PWN::Bounty::BugCrowd`, `PWN::Bounty::Synack`
+  and `PWN::Bounty::HackerOne` for the API.
+- Session + scan: `PWN::Scan::BurpSuite` (preferred), ZAP as fallback.
+- Browser: `PWN::HTTP::TransparentBrowser` through the proxy
   (`devtools: true` when the ask needs DOM/network).
-- Authz: `PWN::Bounty::LifecycleAuthzReplay` on a captured HAR with a
+- Authz: `PWN::Scan::BurpSuite` on a captured HAR with a
   second principal.
-- Crawl / API: `PWN::Plugins::Spider`, `PWN::Plugins::OpenAPI`.
+- Crawl / API: `PWN::HTTP::Spider`, `PWN::HTTP::OpenAPI`.
 - Report: `PWN::Reports::*`, then the program API if asked to submit.
 
 ## Procedure
@@ -52,9 +52,9 @@ of `documentation/` or a green rspec run is not a program tested.
 4. Hunt the usual bounty classes: IDOR, authz, OAuth mix-ups, SSRF, stored
    XSS, cache deception, business logic. Prefer Burp active scan on the
    mapped site map, then manual replay.
-5. Authz pass: `LifecycleAuthzReplay.start(har_path:, replay_as:, proxy:)`.
+5. Authz pass: `a second principal through PWN::Scan::BurpSuite`.
 6. For each finding: minimal request/response pair, impact, CWE, fix hint.
-7. If asked to file: `PWN::Plugins::HackerOne` (or the program's form) with
+7. If asked to file: `PWN::Bounty::HackerOne` (or the program's form) with
    that evidence. Close the browser when done.
 
 ## Pitfalls

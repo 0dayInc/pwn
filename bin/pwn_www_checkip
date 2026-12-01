@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-pwn_driver = PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+pwn_driver = PWN::Runtime::Driver::Parser.new do |options|
   options.on('-tIP_HOST', '--target=IP_HOST', '<Optional - IP or Host to Check (Default - Your Public IP)>') do |t|
     opts[:target] = t
   end
@@ -34,7 +34,7 @@ proxy = opts[:proxy].to_s.scrub.strip.chomp unless opts[:proxy].nil?
 
 begin
   if proxy && opts[:target].nil?
-    browser_obj = PWN::Plugins::TransparentBrowser.open(
+    browser_obj = PWN::HTTP::TransparentBrowser.open(
       browser_type: :rest,
       proxy: proxy
     )
@@ -45,7 +45,7 @@ begin
       verify_ssl: false
     ).to_s.chomp
   elsif opts[:target].nil?
-    browser_obj = PWN::Plugins::TransparentBrowser.open(browser_type: :rest)
+    browser_obj = PWN::HTTP::TransparentBrowser.open(browser_type: :rest)
     browser = browser_obj[:browser]::Request
     target = browser.execute(
       method: :get,
@@ -57,7 +57,7 @@ begin
 
   ipinfo = true if ipinfo.nil? && opts[:target]
   if ipinfo
-    ip_info_obj = PWN::Plugins::IPInfo.get(
+    ip_info_obj = PWN::Recon::IPInfo.get(
       target: target,
       proxy: proxy,
       tls_port: tls_port
@@ -70,7 +70,7 @@ rescue StandardError => e
   raise e
 ensure
   if browser_obj
-    browser_obj = PWN::Plugins::TransparentBrowser.close(
+    browser_obj = PWN::HTTP::TransparentBrowser.close(
       browser_obj: browser_obj
     )
   end

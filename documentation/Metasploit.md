@@ -1,4 +1,4 @@
-# `PWN::Plugins::Metasploit`
+# `PWN::Exploit::Metasploit`
 
 RPC client for `msfrpcd` - search modules, set options, run exploits, interact
 with sessions, all from Ruby.
@@ -19,11 +19,11 @@ or credential enrollment is performed by this documentation check.
 ## Use
 
 ```ruby
-console = PWN::Plugins::Metasploit.connect(yaml_conf: '/path/to/metasploit.yaml')
-PWN::Plugins::Metasploit.console_exec(console_obj: console, cmd: 'search jenkins')
+console = PWN::Exploit::Metasploit.connect(yaml_conf: '/path/to/metasploit.yaml')
+PWN::Exploit::Metasploit.console_exec(console_obj: console, cmd: 'search jenkins')
 # Further commands use the same console_exec interface; inspect results before
 # executing a module. This example does not launch an exploit.
-PWN::Plugins::Metasploit.disconnect(console_obj: console)
+PWN::Exploit::Metasploit.disconnect(console_obj: console)
 ```
 
 CLI: `pwn_msf_postgres_login /path/to/private-msfrpcd.yaml 10.0.0.5 5432`

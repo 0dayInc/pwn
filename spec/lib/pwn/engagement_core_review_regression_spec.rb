@@ -7,8 +7,8 @@ RSpec.describe 'PWN::Engagement core review regressions' do
 
   before do
     allow(Dir).to receive(:home).and_return(@tmp)
-    stub_const('PWN::AI::Agent::Engagement::ROOT', File.join(@tmp, 'engagements'))
-    stub_const('PWN::AI::Agent::Engagement::ACTIVE_FILE', File.join(@tmp, 'engagements', 'active'))
+    stub_const('PWN::Engagement::ROOT', File.join(@tmp, 'engagements'))
+    stub_const('PWN::Engagement::ACTIVE_FILE', File.join(@tmp, 'engagements', 'active'))
   end
 
   describe 'E2 enumerates literal engagement scan directories' do
@@ -33,13 +33,13 @@ RSpec.describe 'PWN::Engagement core review regressions' do
     it 'persists the real no-active Nmap XML import in default host storage' do
       xml = File.join(@tmp, 'inventory.xml')
       File.write(xml, '<nmaprun><host><status state="up"/><address addr="192.0.2.1" addrtype="ipv4"/><ports><port protocol="tcp" portid="443"><state state="open"/><service name="https"/></port></ports></host></nmaprun>')
-      expect(PWN::AI::Agent::Engagement.current_name).to be_nil
+      expect(PWN::Engagement.current_name).to be_nil
       expect(PWN::Engagement.in_scope?(host: '192.0.2.1')).to be(true)
-      expect(PWN::Plugins::NmapIt).not_to receive(:port_scan)
-      result = PWN::Plugins::NmapIt.scan(targets: ['192.0.2.1'], xml_file: xml)
+      expect(PWN::Scan::NmapIt).not_to receive(:port_scan)
+      result = PWN::Scan::NmapIt.scan(targets: ['192.0.2.1'], xml_file: xml)
       expect(result[:hosts].first[:host]).to eq('192.0.2.1')
       expect(PWN::Engagement.hosts[:'192.0.2.1']).to include(host: '192.0.2.1', services: ['https'])
-      path = File.join(PWN::AI::Agent::Engagement::ROOT, 'default', 'hosts.json')
+      path = File.join(PWN::Engagement::ROOT, 'default', 'hosts.json')
       expect(JSON.parse(File.read(path)).keys).to eq(['192.0.2.1'])
       expect(PWN::Engagement.scans.length).to eq(1)
     end
@@ -56,11 +56,11 @@ RSpec.describe 'PWN::Engagement core review regressions' do
       %i[name engagement].each do |key|
         expect(PWN::Engagement.record_host(key => 'default', :host => '192.0.2.1')).to include(ok: false, recorded: false)
       end
-      FileUtils.mkdir_p(PWN::AI::Agent::Engagement::ROOT)
-      File.write(PWN::AI::Agent::Engagement::ACTIVE_FILE, 'missing')
+      FileUtils.mkdir_p(PWN::Engagement::ROOT)
+      File.write(PWN::Engagement::ACTIVE_FILE, 'missing')
       expect(PWN::Engagement.record_host(host: '192.0.2.1')).to include(ok: false, recorded: false)
-      expect(File).not_to exist(File.join(PWN::AI::Agent::Engagement::ROOT, 'default'))
-      expect(File).not_to exist(File.join(PWN::AI::Agent::Engagement::ROOT, 'missing'))
+      expect(File).not_to exist(File.join(PWN::Engagement::ROOT, 'default'))
+      expect(File).not_to exist(File.join(PWN::Engagement::ROOT, 'missing'))
     end
 
     it 'preserves active scope and literal override without alias bypasses' do

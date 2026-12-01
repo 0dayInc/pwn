@@ -228,6 +228,59 @@ module PWN
 
       # Display MCP backends and the pwn-ai session broker.
 
+      private_class_method def self.snake(opts = {})
+        opts[:name].to_s.gsub(/([a-z0-9])([A-Z])/, '\1_\2').downcase
+      end
+
+      private_class_method def self.session_id(opts = {})
+        return opts[:session_id].to_s unless opts[:session_id].to_s.empty?
+        return opts[:backend].to_s unless opts[:backend].to_s.empty?
+
+        resolve(opts)[:name]
+      end
+
+      private_class_method def self.ensure_session(opts = {})
+        ident = session_id(opts)
+        row = @mutex.synchronize { check_backend!(row: @sessions[ident], backend: opts[:backend]) }
+        return row if row
+
+        connect(opts)
+        @mutex.synchronize { check_backend!(row: @sessions[ident], backend: opts[:backend]) }
+      end
+
+      private_class_method def self.check_backend!(opts = {})
+        row = opts[:row]
+        backend = opts[:backend].to_s
+        raise ArgumentError, "MCP session #{row[:session_id]} belongs to #{row[:backend]}, not #{backend}" if row && !backend.empty? && row[:backend] != backend
+
+        row
+      end
+
+      private_class_method def self.summarize(opts = {})
+        row = opts[:row]
+        {
+          backend: row[:backend],
+          session_id: row[:session_id] || row[:backend],
+          constant: row[:constant],
+          allow_hardware: row[:allow_hardware]
+        }
+      end
+
+      private_class_method def self.stringify(opts = {})
+        value = opts[:value]
+        depth = opts.fetch(:depth, 0)
+        raise JSON::NestingError, 'MCP arguments exceed JSON nesting limit (100)' if depth >= 100 && (value.is_a?(Hash) || value.is_a?(Array))
+
+        case value
+        when Hash
+          value.to_h { |key, child| [key.to_s, stringify(value: child, depth: depth + 1)] }
+        when Array
+          value.map { |child| stringify(value: child, depth: depth + 1) }
+        else
+          value
+        end
+      end
+
       public_class_method def self.help
         puts "USAGE:
           # Display a List of Every PWN::AI::MCP Module
@@ -333,59 +386,6 @@ module PWN
           )
         "
         constants.sort
-      end
-
-      private_class_method def self.snake(opts = {})
-        opts[:name].to_s.gsub(/([a-z0-9])([A-Z])/, '\1_\2').downcase
-      end
-
-      private_class_method def self.session_id(opts = {})
-        return opts[:session_id].to_s unless opts[:session_id].to_s.empty?
-        return opts[:backend].to_s unless opts[:backend].to_s.empty?
-
-        resolve(opts)[:name]
-      end
-
-      private_class_method def self.ensure_session(opts = {})
-        ident = session_id(opts)
-        row = @mutex.synchronize { check_backend!(row: @sessions[ident], backend: opts[:backend]) }
-        return row if row
-
-        connect(opts)
-        @mutex.synchronize { check_backend!(row: @sessions[ident], backend: opts[:backend]) }
-      end
-
-      private_class_method def self.check_backend!(opts = {})
-        row = opts[:row]
-        backend = opts[:backend].to_s
-        raise ArgumentError, "MCP session #{row[:session_id]} belongs to #{row[:backend]}, not #{backend}" if row && !backend.empty? && row[:backend] != backend
-
-        row
-      end
-
-      private_class_method def self.summarize(opts = {})
-        row = opts[:row]
-        {
-          backend: row[:backend],
-          session_id: row[:session_id] || row[:backend],
-          constant: row[:constant],
-          allow_hardware: row[:allow_hardware]
-        }
-      end
-
-      private_class_method def self.stringify(opts = {})
-        value = opts[:value]
-        depth = opts.fetch(:depth, 0)
-        raise JSON::NestingError, 'MCP arguments exceed JSON nesting limit (100)' if depth >= 100 && (value.is_a?(Hash) || value.is_a?(Array))
-
-        case value
-        when Hash
-          value.to_h { |key, child| [key.to_s, stringify(value: child, depth: depth + 1)] }
-        when Array
-          value.map { |child| stringify(value: child, depth: depth + 1) }
-        else
-          value
-        end
       end
     end
   end

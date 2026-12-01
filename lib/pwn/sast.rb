@@ -60,6 +60,8 @@ module PWN
 
     # Display a List of Every PWN::SAST Module
 
+    autoload :Semgrep, 'pwn/sast/semgrep'
+
     # Author(s):: 0day Inc. <support@0dayinc.com>
 
     public_class_method def self.authors

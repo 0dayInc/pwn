@@ -12,7 +12,7 @@ metadata:
 
 # PWN::AI::Agent::TurnFinalizer
 
-agent-style post-reply learning. Loop.run returns the user-visible answer first; Reward / Policy / Curriculum keep running off that path. User-visible turn (Loop.run) tools, streaming, TaskSummarizer, final text After the reply is already decided TurnFinalizer.defer -> daemon thread re-attaches the R5 episode snapshot Learning.auto_introspect (critic, Reward.judge, PRM, HER, reflect) Default ON during Loop.run (PWN::Env[:ai][:agent][:defer_introspect]). Direct Learning.auto_introspect calls (specs, cron, tools) stay inline so existing ORM contracts still get a synchronous return value.
+agent-style post-reply learning. Loop.run returns the user-visible answer first; Reward / Policy / Curriculum keep running off that path. User-visible turn (Loop.run) tools, streaming, TaskSummarizer, final text After the reply is already decided TurnFinalizer.defer -> daemon thread re-attaches the R5 episode snapshot Learning.auto_introspect (critic, Reward.judge, PRM, HER, reflect) Default ON during Loop.run (PWN::Config::Env[:ai][:agent][:defer_introspect]). Direct Learning.auto_introspect calls (specs, cron, tools) stay inline so existing ORM contracts still get a synchronous return value.
 
 ## When to use
 
@@ -28,36 +28,32 @@ Class methods take `(opts = {})` and read `opts`.
 
 ```ruby
 PWN::AI::Agent::TurnFinalizer.help
-PWN::AI::Agent::TurnFinalizer.enter_user_path(opts)
+PWN::AI::Agent::TurnFinalizer.for_turn(opts)
 ```
 
 ## Public methods
 
-- `enter_user_path`
-- `leave_user_path`
-- `user_path`
-- `should_defer`
+- `for_turn`
+- `for_request`
+- `operands`
+- `enter_user_path!`
+- `leave_user_path!`
+- `user_path?`
+- `should_defer?`
 - `defer`
 - `finalize`
-- `join_all`
+- `join_all!`
 - `pending`
-- `commit_artifacts`
+- `commit_artifacts!`
 - `required_artifacts`
 - `output_paths`
 - `artifact_snapshot`
 - `observe_artifacts`
 - `arbitrate`
 - `evidence_ledger`
-- `evidence_satisfied`
+- `evidence_satisfied?`
 - `authors`
 - `help`
-- `commit_artifacts!`
-- `enter_user_path!`
-- `evidence_satisfied?`
-- `join_all!`
-- `leave_user_path!`
-- `should_defer?`
-- `user_path?`
 
 ## Source
 
@@ -65,5 +61,5 @@ PWN::AI::Agent::TurnFinalizer.enter_user_path(opts)
 
 ## Verification
 
-`PWN::AI::Agent::TurnFinalizer.respond_to?(:enter_user_path)` after the
+`PWN::AI::Agent::TurnFinalizer.respond_to?(:for_turn)` after the
 module is loaded. Read the source for parameter names.

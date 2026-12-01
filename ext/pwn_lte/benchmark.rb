@@ -26,14 +26,14 @@ results = { fixture_sha256: Digest::SHA256.file(path).hexdigest,
     end
     start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     if mode == :demod
-      demod = PWN::SDR::Decoder::LTE::AcquiredPBCHIQ.new
+      demod = PWN::Hardware::SDR::Decoder::LTE::AcquiredPBCHIQ.new
       demod.feed_iq(iq, &emit)
       demod.flush(&emit)
     else
-      result = PWN::SDR::Decoder::LTE.decode(mode: :pbch_iq, source: StringIO.new(raw),
-                                             iq_format: :cs16, chunk_bytes: 997,
-                                             interactive: false, output: StringIO.new,
-                                             log_file: false, on_frame: emit)
+      result = PWN::Hardware::SDR::Decoder::LTE.decode(mode: :pbch_iq, source: StringIO.new(raw),
+                                                       iq_format: :cs16, chunk_bytes: 997,
+                                                       interactive: false, output: StringIO.new,
+                                                       log_file: false, on_frame: emit)
       raise 'runner did not reach EOF' unless result[:reason] == :eof
     end
     elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start

@@ -22,17 +22,17 @@ RSpec.describe 'pwn_web_cache_deception lifecycle audit' do
 
   before do
     stub_const('ARGV', args.dup)
-    allow(PWN::Env).to receive(:[]).and_call_original
-    allow(PWN::Env).to receive(:[]).with(:driver_opts).and_return(driver_opts)
-    allow(PWN::Config).to receive(:refresh_env)
-    stub_const('PWN::WWW::GitHub', provider)
-    stub_const('PWN::Plugins::TransparentBrowser', double('offline browser boundary', open: browser_obj, close: nil))
-    allow(PWN::Plugins::AuthenticationHelper).to receive(:mask_password).and_raise('unexpected password prompt')
+    allow(PWN::Config::Env).to receive(:[]).and_call_original
+    allow(PWN::Config::Env).to receive(:[]).with(:driver_opts).and_return(driver_opts)
+    allow(PWN::Config::Mgmt).to receive(:refresh_env)
+    stub_const('PWN::SCM::Github', provider)
+    stub_const('PWN::HTTP::TransparentBrowser', double('offline browser boundary', open: browser_obj, close: nil))
+    allow(PWN::Auth::Prompt).to receive(:mask_password).and_raise('unexpected password prompt')
   end
 
   it 'does not request a password for unauthenticated scans' do
     ARGV.reject! { |arg| arg.start_with?('--pwn-www-mod=', '-pfixture') }
-    expect(PWN::Plugins::AuthenticationHelper).not_to receive(:mask_password)
+    expect(PWN::Auth::Prompt).not_to receive(:mask_password)
     load script, true
     expect(File.read(File.join(@directory, 'results.txt'))).to include('Potential Candidate')
   end
@@ -44,13 +44,13 @@ RSpec.describe 'pwn_web_cache_deception lifecycle audit' do
 
   it 'reports an invalid authentication module without a secondary NameError or browser close' do
     ARGV.map! { |arg| arg == '--pwn-www-mod=GitHub' ? '--pwn-www-mod=MissingFixtureModule' : arg }
-    expect(PWN::Plugins::TransparentBrowser).not_to receive(:close)
+    expect(PWN::HTTP::TransparentBrowser).not_to receive(:close)
     expect { load script, true }.to raise_error(ArgumentError, /Invalid module/)
   end
 
   it 'rejects an authentication adapter without a close operation before opening it' do
     incomplete = double('incomplete adapter', open: browser_obj, login: browser_obj, logout: browser_obj)
-    stub_const('PWN::WWW::GitHub', incomplete)
+    stub_const('PWN::SCM::Github', incomplete)
     expect(incomplete).not_to receive(:open)
     expect { load script, true }.to raise_error(ArgumentError, /close/)
   end

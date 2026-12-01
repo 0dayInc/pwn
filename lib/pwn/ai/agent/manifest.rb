@@ -36,7 +36,7 @@ module PWN
           entries = load(directory: opts[:directory] || DIRECTORY)
           entries.each_value do |entry|
             next unless entry['plugin']
-            raise ArgumentError, 'plugin must be a PWN::Plugins constant' unless entry['plugin'].match?(/\APWN::Plugins::[A-Z]\w*\z/)
+            raise ArgumentError, 'plugin must be a catalogued PWN constant' unless entry['plugin'].match?(/\APWN::(?:Vault|AI::Capability(?:::Broker)?|SAST::Semgrep|Cloud::AWS::[A-Z]\w*|Cloud::GCP::[A-Z]\w*|(?:Auth|Bounty|CICD|Cloud|Comms|DB|Doc|Exploit|Fuzz|Hardware|HTTP|Isolate|Log|Net|PII|Queue|RE|Recon|Runtime|SBOM|Scan|SCM|Triage|VM)::[A-Z]\w*)\z/)
             raise ArgumentError, 'invalid plugin method' unless entry['method'].to_s.match?(/\A[a-z]\w*[!?]?\z/)
 
             declaration = entry

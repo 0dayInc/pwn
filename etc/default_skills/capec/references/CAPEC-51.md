@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-51 test. Com
 
 ## Tooling (PWN)
 
-PWN::Plugins::TransparentBrowser, PWN::Plugins::URIScheme; social-engineering skill, PWN::Plugins::MailAgent
+PWN::HTTP::TransparentBrowser, PWN::HTTP::URIScheme; social-engineering skill, PWN::Comms::MailAgent
 
 ## Procedure
 

@@ -66,7 +66,7 @@ describe PWN::AI::Agent::RequestRuntime do
   it 'rejects simultaneous execution of the same session before creating a runtime' do
     sid = 'exclusive-fixture'
     allow(PWN::AI::Agent::Loop).to receive(:run_turn).and_return('fixture')
-    root = PWN::Sessions.sessions_dir
+    root = PWN::AI::Sessions.sessions_dir
     FileUtils.mkdir_p(root)
     File.open(File.join(root, ".#{Digest::SHA256.hexdigest(sid)}.execution.lock"), File::RDWR | File::CREAT, 0o600) do |lock|
       lock.flock(File::LOCK_EX | File::LOCK_NB)
@@ -302,8 +302,8 @@ describe PWN::AI::Agent::RequestRuntime do
     Thread.current[:pwn_request_runtime] = runtime
     allow(PWN::AI::Agent::Loop).to receive(:publish_usage)
     allow(PWN::AI::Agent::Loop).to receive(:active_engine).and_return(:openai)
-    allow(PWN::AI::OpenAI).to receive(:chat_with_tools).and_raise('profile routing was not applied')
-    expect(PWN::AI::Ollama).to receive(:chat_with_tools).with(hash_including(model: 'fixture-local', temp: 0.2)).and_return(
+    allow(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools).and_raise('profile routing was not applied')
+    expect(PWN::AI::Providers::Ollama).to receive(:chat_with_tools).with(hash_including(model: 'fixture-local', temp: 0.2)).and_return(
       choices: [{ message: { role: 'assistant', content: 'verified' } }]
     )
     result = PWN::AI::Agent::Loop.send(:call_engine, messages: [{ role: 'user', content: 'Check fixture' }], tools: [])
@@ -325,7 +325,7 @@ describe PWN::AI::Agent::RequestRuntime do
     end
     expect(seen.map { |row| row[:model] }).to eq(%w[first-model backup-model])
     expect(response[:content]).to eq('verified')
-    rows = PWN::SessionTrace.read(session_id: 'runtime')
+    rows = PWN::AI::Sessions::Trace.read(session_id: 'runtime')
     expect(rows.map { |row| row['event'] }).to eq(%w[request response])
     expect(rows.last['model']).to eq('backup-model')
   end
@@ -337,7 +337,7 @@ describe PWN::AI::Agent::RequestRuntime do
     compact = runtime.tool_result(call, 'x' * 9000)
     expect(compact.bytesize).to be <= 1024
     expect(compact).to include('Raw artifact:')
-    rows = PWN::SessionTrace.read(session_id: 'runtime')
+    rows = PWN::AI::Sessions::Trace.read(session_id: 'runtime')
     expect(rows.find { |row| row['event'] == 'tool_call' }.dig('data', 'arguments', 'command')).to eq('printf fixture')
     expect(rows.last.dig('data', 'content').length).to eq(9000)
   end
@@ -353,7 +353,7 @@ describe PWN::AI::Agent::RequestRuntime, 'skill document destinations' do
 
   after { ENV['HOME'] = @previous_home }
 
-  let(:library) { PWN::Config.pwn_skills_path }
+  let(:library) { PWN::Config::Mgmt.pwn_skills_path }
 
   def runtime_for(request)
     described_class.new(request: request, session_id: 'skill-documents', artifact_root: @tmp, trace: false, retrieve: false)

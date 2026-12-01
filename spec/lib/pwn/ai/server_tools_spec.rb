@@ -9,16 +9,16 @@ RSpec.describe PWN::AI::ServerTools do
   end
 
   it 'keeps Ask Jev on Open WebUI when another model is active' do
-    allow(PWN::Env).to receive(:dig).and_call_original
-    allow(PWN::Env).to receive(:dig).with(:ai, :openwebui).and_return({ base_uri: 'https://ow.example', key: 'token' })
-    allow(PWN::Env).to receive(:dig).with(:ai, :active).and_return(:grok)
-    allow(PWN::AI::OpenWebUI).to receive(:workspace_tools).and_return([{ id: 'ask_jev', name: 'Ask Jev' }])
-    allow(PWN::AI::OpenWebUI).to receive(:chat).and_return({ choices: [{ role: 'assistant', content: 'yes 0.8' }], sources: [{ name: 'Ask Jev' }] })
+    allow(PWN::Config::Env).to receive(:dig).and_call_original
+    allow(PWN::Config::Env).to receive(:dig).with(:ai, :providers, :openwebui).and_return({ base_uri: 'https://ow.example', key: 'token' })
+    allow(PWN::Config::Env).to receive(:dig).with(:ai, :active).and_return(:grok)
+    allow(PWN::AI::Providers::OpenWebUI).to receive(:workspace_tools).and_return([{ id: 'ask_jev', name: 'Ask Jev' }])
+    allow(PWN::AI::Providers::OpenWebUI).to receive(:chat).and_return({ choices: [{ role: 'assistant', content: 'yes 0.8' }], sources: [{ name: 'Ask Jev' }] })
 
     result = described_class.call(name: 'Ask Jev', request: 'Is the login bypassed?', engine: :grok)
 
     expect(result).to include(available: true, engine: :openwebui, content: 'yes 0.8')
-    expect(PWN::AI::OpenWebUI).to have_received(:chat).with(hash_including(server_tools: ['Ask Jev'], request: 'Is the login bypassed?'))
+    expect(PWN::AI::Providers::OpenWebUI).to have_received(:chat).with(hash_including(server_tools: ['Ask Jev'], request: 'Is the login bypassed?'))
   end
 
   it 'appends a hosted tool beside client function tools' do

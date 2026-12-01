@@ -13,10 +13,10 @@ self-improvement loop covers the whole swarm.
 |---|---|
 | `~/.pwn/agents.yml` | Persona registry (name → role/engine/model/toolsets/max_iters) |
 | `~/.pwn/swarm/<id>/bus.jsonl` | Append-only chat every persona reads/writes |
-| `~/.pwn/swarm/<id>/personas.json` | persona name → `PWN::Sessions` id |
+| `~/.pwn/swarm/<id>/personas.json` | persona name → `PWN::AI::Sessions` id |
 
 No daemon. Cross-session / cross-process communication == another `pwn-ai` (or
-a `PWN::Cron` job) calling `Swarm.ask` with the same `swarm_id`.
+a `PWN::AI::Cron` job) calling `Swarm.ask` with the same `swarm_id`.
 
 ## Run one mission with a built-in team
 
@@ -122,7 +122,7 @@ rejected, and input copies must retain their candidate hashes after a check.
 Files over 128 KiB cannot currently be passed to full-content review and produce
 an explicit incomplete result. A disposable directory is **not an OS sandbox**:
 test code can use absolute paths, network, installed dependencies and host resources.
-Existing Dispatch confirmation and `ai_sandbox` policies still apply. Use only
+Existing Dispatch confirmation and `ai.sandbox` policies still apply. Use only
 trusted test commands or supply external OS isolation when executing untrusted code.
 
 Requirement extraction and test relevance still require model judgment. Executed
@@ -188,7 +188,7 @@ agent_spawn(name: 'blue_team',
 
 > Omit `swarm` from a persona's toolsets to stop it recursively spawning
 > further sub-agents. Recursion is also hard-capped by
-> `PWN::Env[:ai][:agent][:max_depth]` (default 3).
+> `PWN::Config::Env[:ai][:agent][:max_depth]` (default 3).
 
 ## Verbs
 

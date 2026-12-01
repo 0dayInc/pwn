@@ -12,7 +12,7 @@ metadata:
 
 # PWN::AI::Agent::Result
 
-Conditioning applied to every tool result before it re-enters the conversation as a role:'tool' message: lossless paging + credential redaction. Keeps the context window bounded and avoids leaking PWN::Env credentials back into the model.
+Conditioning applied to every tool result before it re-enters the conversation as a role:'tool' message: lossless paging + credential redaction. Keeps the context window bounded and avoids leaking PWN::Config::Env credentials back into the model.
 
 ## When to use
 

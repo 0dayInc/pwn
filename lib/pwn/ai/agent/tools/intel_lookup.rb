@@ -23,6 +23,6 @@ PWN::AI::Agent::Registry.register(
   handler: lambda { |args|
     q = args[:query] || args['query'] || args[:cve] || args['cve'] || args[:cpe] || args['cpe'] || args[:binary] || args['binary']
     kind = args[:kind] || args['kind'] || 'cve'
-    PWN::Plugins::ExploitDB.lookup(kind: kind, query: q, binary: args[:binary] || args['binary'], technique: args[:technique] || args['technique'])
+    PWN::Exploit::ExploitDB.lookup(kind: kind, query: q, binary: args[:binary] || args['binary'], technique: args[:technique] || args['technique'])
   }
 )

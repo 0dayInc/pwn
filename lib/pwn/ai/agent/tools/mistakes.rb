@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'pwn/ai/agent/registry'
-require 'pwn/ai/agent/mistakes'
+require 'pwn/ai/agent/learning/mistakes'
 
 # Expose the negative-feedback ledger to the model so it can inspect its
 # own recurring failure patterns, RECORD mistakes it recognises
@@ -31,9 +31,9 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Mistakes) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Mistakes) },
   handler: lambda { |args|
-    PWN::AI::Agent::Mistakes.top(
+    PWN::AI::Agent::Learning::Mistakes.top(
       limit: args[:limit] || 20,
       unresolved_only: args.key?(:unresolved_only) ? args[:unresolved_only] : true
     )
@@ -65,10 +65,10 @@ PWN::AI::Agent::Registry.register(
       required: %w[tool error]
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Mistakes) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Mistakes) },
   handler: lambda { |args|
-    sid = (PWN::Env.dig(:ai, :session_id) if defined?(PWN::Env))
-    PWN::AI::Agent::Mistakes.record(
+    sid = (PWN::Config::Env.dig(:ai, :session_id) if defined?(PWN::Config::Env))
+    PWN::AI::Agent::Learning::Mistakes.record(
       tool: args[:tool], error: args[:error], args: args[:args],
       session_id: sid, source: :model
     )
@@ -82,7 +82,7 @@ PWN::AI::Agent::Registry.register(
     name: 'mistakes_resolve',
     description: 'Mark a recorded mistake as RESOLVED and attach the fix ' \
                  '(what to do INSTEAD). The fix is (a) promoted to a ' \
-                 'PWN::Memory :lesson so every future run sees "AVOID X — ' \
+                 'PWN::AI::Memory :lesson so every future run sees "AVOID X — ' \
                  'FIX: Y" in its system prompt, AND (b) handed straight back ' \
                  'inline via correction_hint the next time that signature ' \
                  'recurs. If the same signature recurs after resolution it is ' \
@@ -98,9 +98,9 @@ PWN::AI::Agent::Registry.register(
       required: %w[signature fix]
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Mistakes) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Mistakes) },
   handler: lambda { |args|
-    PWN::AI::Agent::Mistakes.resolve(signature: args[:signature], fix: args[:fix])
+    PWN::AI::Agent::Learning::Mistakes.resolve(signature: args[:signature], fix: args[:fix])
   }
 )
 
@@ -120,9 +120,9 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Mistakes) && PWN::AI::Agent::Mistakes.respond_to?(:lean!) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Mistakes) && PWN::AI::Agent::Learning::Mistakes.respond_to?(:lean!) },
   handler: lambda { |args|
-    PWN::AI::Agent::Mistakes.lean!(dry_run: args[:dry_run] ? true : false)
+    PWN::AI::Agent::Learning::Mistakes.lean!(dry_run: args[:dry_run] ? true : false)
   }
 )
 
@@ -143,12 +143,12 @@ PWN::AI::Agent::Registry.register(
       required: %w[confirm]
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Mistakes) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Mistakes) },
   handler: lambda { |args|
     raise ArgumentError, 'refusing to reset mistakes without confirm:true' unless args[:confirm] == true
 
-    before = PWN::AI::Agent::Mistakes.load.keys.length
-    PWN::AI::Agent::Mistakes.reset
-    { reset: true, mistakes_cleared: before, file: PWN::AI::Agent::Mistakes::MISTAKES_FILE }
+    before = PWN::AI::Agent::Learning::Mistakes.load.keys.length
+    PWN::AI::Agent::Learning::Mistakes.reset
+    { reset: true, mistakes_cleared: before, file: PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE }
   }
 )

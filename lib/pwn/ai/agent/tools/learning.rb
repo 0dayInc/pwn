@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'pwn/ai/agent/registry'
-require 'pwn/ai/agent/learning'
+require 'pwn/ai/agent/learning/learning'
 require 'pwn/ai/agent/metrics'
 
 # Expose the self-improvement engine to the model so it can actively
@@ -28,9 +28,9 @@ PWN::AI::Agent::Registry.register(
       required: %w[task success]
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Learning) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Learning) },
   handler: lambda { |args|
-    PWN::AI::Agent::Learning.note_outcome(
+    PWN::AI::Agent::Learning::Learning.note_outcome(
       task: args[:task],
       outcome: { score: nil, source: :self_report, confidence: 0.0, reported_success: args[:success] },
       details: "Self-reported claim (unverified): reported_success=#{args[:success]}. #{args[:details]}",
@@ -45,20 +45,20 @@ PWN::AI::Agent::Registry.register(
   schema: {
     name: 'learning_reflect',
     description: 'Analyse a completed session transcript and persist up to ' \
-                 '5 durable lessons into PWN::Memory. Uses LLM introspection ' \
+                 '5 durable lessons into PWN::AI::Memory. Uses LLM introspection ' \
                  'when enabled, otherwise a heuristic extractor.',
     parameters: {
       type: 'object',
       properties: {
-        session_id: { type: 'string', description: 'PWN::Sessions id to analyse.' },
+        session_id: { type: 'string', description: 'PWN::AI::Sessions id to analyse.' },
         dry_run: { type: 'boolean', default: false }
       },
       required: %w[session_id]
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Learning) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Learning) },
   handler: lambda { |args|
-    PWN::AI::Agent::Learning.reflect(
+    PWN::AI::Agent::Learning::Learning.reflect(
       session_id: args[:session_id],
       dry_run: args[:dry_run]
     )
@@ -83,9 +83,9 @@ PWN::AI::Agent::Registry.register(
       required: %w[name]
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Learning) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Learning) },
   handler: lambda { |args|
-    PWN::AI::Agent::Learning.distill_skill(
+    PWN::AI::Agent::Learning::Learning.distill_skill(
       name: args[:name],
       session_id: args[:session_id],
       content: args[:content],
@@ -103,9 +103,9 @@ PWN::AI::Agent::Registry.register(
                  'skills known, memory size, and per-tool telemetry.',
     parameters: { type: 'object', properties: {}, required: [] }
   },
-  check: -> { defined?(PWN::AI::Agent::Learning) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Learning) },
   handler: lambda { |_args|
-    PWN::AI::Agent::Learning.stats.merge(
+    PWN::AI::Agent::Learning::Learning.stats.merge(
       tool_metrics: PWN::AI::Agent::Metrics.summary(limit: 10)
     )
   }
@@ -129,12 +129,12 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Learning) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Learning) },
   handler: lambda { |args|
     o = { limit: args[:limit] || 50 }
     o[:success] = args[:success] if args.key?(:success)
     o[:tag]     = args[:tag]     if args.key?(:tag)
-    PWN::AI::Agent::Learning.outcomes(o)
+    PWN::AI::Agent::Learning::Learning.outcomes(o)
   }
 )
 
@@ -143,21 +143,21 @@ PWN::AI::Agent::Registry.register(
   toolset: 'learning',
   schema: {
     name: 'learning_consolidate',
-    description: 'Deduplicate near-identical PWN::Memory lesson entries and ' \
+    description: 'Deduplicate near-identical PWN::AI::Memory lesson entries and ' \
                  'prune the oldest ones once max_entries is exceeded, so the ' \
                  'injected MEMORY block in every system prompt stays ' \
                  'high-signal. Returns { removed:, remaining: }.',
     parameters: {
       type: 'object',
       properties: {
-        max_entries: { type: 'integer', default: 200, description: 'Hard cap on PWN::Memory size after consolidation.' }
+        max_entries: { type: 'integer', default: 200, description: 'Hard cap on PWN::AI::Memory size after consolidation.' }
       },
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Learning) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Learning) },
   handler: lambda { |args|
-    PWN::AI::Agent::Learning.consolidate(max_entries: args[:max_entries])
+    PWN::AI::Agent::Learning::Learning.consolidate(max_entries: args[:max_entries])
   }
 )
 
@@ -178,13 +178,13 @@ PWN::AI::Agent::Registry.register(
       required: %w[confirm]
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Learning) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Learning) },
   handler: lambda { |args|
     raise ArgumentError, 'refusing to reset learning without confirm:true' unless args[:confirm] == true
 
-    before = PWN::AI::Agent::Learning.outcomes(limit: 100_000).length
-    PWN::AI::Agent::Learning.reset
-    { reset: true, outcomes_cleared: before, file: PWN::AI::Agent::Learning::LEARNING_FILE }
+    before = PWN::AI::Agent::Learning::Learning.outcomes(limit: 100_000).length
+    PWN::AI::Agent::Learning::Learning.reset
+    { reset: true, outcomes_cleared: before, file: PWN::AI::Agent::Learning::Learning::LEARNING_FILE }
   }
 )
 
@@ -194,8 +194,8 @@ PWN::AI::Agent::Registry.register(
   schema: {
     name: 'learning_auto_introspect_toggle',
     description: 'Enable/disable end-of-run auto-reflection ' \
-                 '(PWN::Env[:ai][:agent][:auto_introspect]). When enabled, ' \
-                 'Loop.run calls Learning.auto_introspect on the session after ' \
+                 '(PWN::Config::Env[:ai][:agent][:auto_introspect]). When enabled, ' \
+                 'Loop.run calls Learning::Learning.auto_introspect on the session after ' \
                  'every final answer. Disable during noisy fuzzing loops; ' \
                  're-enable for the summary turn. Omit `enabled` to just ' \
                  'read the current state.',
@@ -207,10 +207,10 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::Env) && PWN::Env.is_a?(Hash) },
+  check: -> { defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash) },
   handler: lambda { |args|
-    ai = PWN::Env[:ai]
-    raise 'PWN::Env[:ai] is unavailable or immutable' unless ai.is_a?(Hash) && !ai.frozen?
+    ai = PWN::Config::Env[:ai]
+    raise 'PWN::Config::Env[:ai] is unavailable or immutable' unless ai.is_a?(Hash) && !ai.frozen?
 
     ai[:agent] = (ai[:agent] || {}).dup if ai[:agent].nil? || ai[:agent].frozen?
     prev = ai[:agent][:auto_introspect] ? true : false
@@ -239,19 +239,19 @@ PWN::AI::Agent::Registry.register(
       required: []
     }
   },
-  check: -> { defined?(PWN::AI::Agent::Learning) && PWN::AI::Agent::Learning.respond_to?(:gc_stores!) },
+  check: -> { defined?(PWN::AI::Agent::Learning::Learning) && PWN::AI::Agent::Learning::Learning.respond_to?(:gc_stores!) },
   handler: lambda { |args|
     case args[:operation].to_s
     when 'evidence_plan'
-      next PWN::AI::Agent::Learning.migrate_evidence(dry_run: true)
+      next PWN::AI::Agent::Learning::Learning.migrate_evidence(dry_run: true)
     when 'evidence_apply'
-      next PWN::AI::Agent::Learning.migrate_evidence(dry_run: args[:dry_run] == true)
+      next PWN::AI::Agent::Learning::Learning.migrate_evidence(dry_run: args[:dry_run] == true)
     when 'evidence_rollback'
       raise ArgumentError, 'Use evidence_plan for read-only inspection' if args[:dry_run]
 
-      next PWN::AI::Agent::Learning.rollback_evidence(migration: args[:migration])
+      next PWN::AI::Agent::Learning::Learning.rollback_evidence(migration: args[:migration])
     when '', 'gc'
-      next PWN::AI::Agent::Learning.gc_stores!(dry_run: args[:dry_run] ? true : false)
+      next PWN::AI::Agent::Learning::Learning.gc_stores!(dry_run: args[:dry_run] ? true : false)
     else
       raise ArgumentError, 'Unknown learning maintenance operation'
     end

@@ -13,7 +13,7 @@ PWN::AI::Agent::Swarm.define_singleton_method(:ask) do |opts|
     sleep 30
   end
 end
-controller = PWN::Plugins::REPL::AISwarm::Controller.new(session_id: 'fixture')
+controller = PWN::Runtime::REPL::AISwarm::Controller.new(session_id: 'fixture')
 controller.execute(line: '/swarm use fixture')
 controller.execute(line: '/swarm dm scout first')
 Timeout.timeout(10) { sleep 0.01 until File.exist?(File.join(work, 'ready')) }

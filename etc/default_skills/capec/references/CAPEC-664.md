@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-664 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::TransparentBrowser, PWN::Plugins::BurpSuite, PWN::Plugins::Sock; PWN::Plugins::BurpSuite, PWN::Plugins::TransparentBrowser; PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite; PWN::SDR, extro_rf_tune
+PWN::HTTP::TransparentBrowser, PWN::Scan::BurpSuite, PWN::Net::Sock; PWN::Scan::BurpSuite, PWN::HTTP::TransparentBrowser; PWN::Scan::BurpSuite; PWN::Hardware::SDR, extro_rf_tune
 
 ## Procedure
 

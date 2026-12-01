@@ -96,11 +96,11 @@ The bundled fixture tests need only Ruby, not this external reference tool.
 ## Local replay
 
 ```
-bundle exec rspec spec/lib/pwn/sdr/decoder/iridium_spec.rb
+bundle exec rspec spec/lib/pwn/hardware/sdr/decoder/iridium_spec.rb
 ```
 
 ```
-PWN::SDR::Decoder::Iridium.decode(
+PWN::Hardware::SDR::Decoder::Iridium.decode(
   mode: :ira_symbols_iq, source: :file,
   file: 'spec/fixtures/sdr/iridium/ira-row-5.cs16',
   iq_format: :cs16, sample_rate: 25_000,

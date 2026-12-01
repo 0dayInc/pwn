@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-159 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::TransparentBrowser, PWN::Plugins::URIScheme; PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite
+PWN::HTTP::TransparentBrowser, PWN::HTTP::URIScheme; PWN::Scan::BurpSuite
 
 ## Procedure
 

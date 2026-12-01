@@ -4,7 +4,7 @@ require 'spec_helper'
 require 'tmpdir'
 require 'fileutils'
 
-describe PWN::AI::Agent::Engagement do
+describe PWN::Engagement do
   it 'should display information for authors' do
     expect(described_class).to respond_to :authors
   end
@@ -16,8 +16,8 @@ describe PWN::AI::Agent::Engagement do
   it 'blocks out-of-scope IPs when a CIDR engagement is active' do
     Dir.mktmpdir do |dir|
       allow(Dir).to receive(:home).and_return(dir)
-      stub_const('PWN::AI::Agent::Engagement::ROOT', File.join(dir, '.pwn', 'engagements'))
-      stub_const('PWN::AI::Agent::Engagement::ACTIVE_FILE', File.join(dir, '.pwn', 'engagements', 'active'))
+      stub_const('PWN::Engagement::ROOT', File.join(dir, '.pwn', 'engagements'))
+      stub_const('PWN::Engagement::ACTIVE_FILE', File.join(dir, '.pwn', 'engagements', 'active'))
       described_class.open(name: 'lab', scope_cidrs: ['10.0.0.0/24'])
       deny = described_class.deny_if_out_of_scope(command: 'scan 8.8.8.8')
       expect(deny[:error]).to include('8.8.8.8')

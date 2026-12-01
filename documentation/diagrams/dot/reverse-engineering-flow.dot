@@ -16,19 +16,19 @@ digraph "PWN_RE" {
     label="Static"; fontcolor="#a7f3d0"; style=rounded;
     color="#047857"; bgcolor="#022c22";
     XXD  [label="XXD · REDB · Radare2\nhex / binary analysis", fillcolor="#6ee7b7"];
-    BDBA [label="BlackDuckBinaryAnalysis\nSBOM · CVE match", fillcolor="#6ee7b7"];
+    BDBA [label="SBOM::BlackDuckBinaryAnalysis\nSBOM · CVE match", fillcolor="#6ee7b7"];
   }
   subgraph cluster_disasm {
     label="Disassemble"; fontcolor="#fde68a"; style=rounded;
     color="#a16207"; bgcolor="#422006";
-    Asm    [label="Plugins::Assembly\nopcodes ↔ asm\nmulti-arch", fillcolor="#fcd34d"];
+    Asm    [label="RE::Assembly\nopcodes ↔ asm\nmulti-arch", fillcolor="#fcd34d"];
     PwnAsm [label="pwn-asm REPL\nmultiline shellcode",             fillcolor="#fcd34d"];
   }
   subgraph cluster_dyn {
     label="Dynamic"; fontcolor="#fecaca"; style=rounded;
     color="#b91c1c"; bgcolor="#450a0a";
     FFI  [label="GDBMI · ProcessTube\ndebug / process I/O",   fillcolor="#fda4af"];
-    Fuzz [label="Plugins::Fuzz\ntargeted crashes",  fillcolor="#fda4af"];
+    Fuzz [label="Fuzz::Fuzz\ntargeted crashes",  fillcolor="#fda4af"];
   }
   Xpl [label="Exploit PoC\nMetasploit module", fillcolor="#c4b5fd"];
 

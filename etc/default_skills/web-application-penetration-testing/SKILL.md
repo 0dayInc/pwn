@@ -40,10 +40,10 @@ the engagement is mixed hosts plus one web app.
 
 ## Tooling
 
-- `PWN::Plugins::BurpSuite` (preferred) or `Zaproxy`
-- `PWN::Plugins::TransparentBrowser` through the proxy
-- `PWN::Plugins::Spider`, `OpenAPI`, `Fuzz`
-- `PWN::Bounty::LifecycleAuthzReplay` for two-role authz
+- `PWN::Scan::BurpSuite` (preferred) or `Zaproxy`
+- `PWN::HTTP::TransparentBrowser` through the proxy
+- `PWN::HTTP::Spider`, `OpenAPI`, `Fuzz`
+- `PWN::Scan::BurpSuite` for two-role authz
 - `PWN::SAST` on the app repo when source is available
 
 ## Procedure

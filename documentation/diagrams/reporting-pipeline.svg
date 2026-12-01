@@ -46,8 +46,8 @@
 <!-- Fuzz -->
 <g id="node2" class="node">
 <title>Fuzz</title>
-<path fill="#6ee7b7" stroke="#334155" stroke-width="1.3" d="M91.25,-264C91.25,-264 39.25,-264 39.25,-264 33.25,-264 27.25,-258 27.25,-252 27.25,-252 27.25,-240 27.25,-240 27.25,-234 33.25,-228 39.25,-228 39.25,-228 91.25,-228 91.25,-228 97.25,-228 103.25,-234 103.25,-240 103.25,-240 103.25,-252 103.25,-252 103.25,-258 97.25,-264 91.25,-264"/>
-<text xml:space="preserve" text-anchor="middle" x="65.25" y="-242.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">Plugins::Fuzz</text>
+<path fill="#6ee7b7" stroke="#334155" stroke-width="1.3" d="M101,-264C101,-264 29.5,-264 29.5,-264 23.5,-264 17.5,-258 17.5,-252 17.5,-252 17.5,-240 17.5,-240 17.5,-234 23.5,-228 29.5,-228 29.5,-228 101,-228 101,-228 107,-228 113,-234 113,-240 113,-240 113,-252 113,-252 113,-258 107,-264 101,-264"/>
+<text xml:space="preserve" text-anchor="middle" x="65.25" y="-242.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">PWN::Fuzz::Fuzz</text>
 </g>
 <!-- Rfuzz -->
 <g id="node8" class="node">
@@ -58,8 +58,8 @@
 <!-- Fuzz&#45;&gt;Rfuzz -->
 <g id="edge2" class="edge">
 <title>Fuzz&#45;&gt;Rfuzz</title>
-<path fill="none" stroke="#f59e0b" stroke-width="1.3" d="M103.83,-258.46C152.98,-274.76 239.14,-303.34 292.87,-321.16"/>
-<polygon fill="#f59e0b" stroke="#f59e0b" stroke-width="1.3" points="291.84,-323.77 300.31,-323.63 293.6,-318.45 291.84,-323.77"/>
+<path fill="none" stroke="#f59e0b" stroke-width="1.3" d="M113.42,-261.64C163.51,-278.26 242.27,-304.38 292.66,-321.09"/>
+<polygon fill="#f59e0b" stroke="#f59e0b" stroke-width="1.3" points="291.69,-323.72 300.17,-323.58 293.46,-318.41 291.69,-323.72"/>
 </g>
 <!-- Uri -->
 <g id="node3" class="node">

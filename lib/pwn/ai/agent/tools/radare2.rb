@@ -21,8 +21,8 @@ PWN::AI::Agent::Registry.register(
   },
   handler: lambda { |args|
     args = args.transform_keys(&:to_sym)
-    session = args[:session] || PWN::Plugins::Radare2.open(args)
-    { session: session, command: 'aflj', functions: PWN::Plugins::Radare2.functions(session: session) }
+    session = args[:session] || PWN::RE::Radare2.open(args)
+    { session: session, command: 'aflj', functions: PWN::RE::Radare2.functions(session: session) }
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -46,10 +46,10 @@ PWN::AI::Agent::Registry.register(
   },
   handler: lambda { |args|
     args = args.transform_keys(&:to_sym)
-    session = args[:session] || PWN::Plugins::Radare2.open(args)
+    session = args[:session] || PWN::RE::Radare2.open(args)
     addr = args[:addr]
     addr = 'main' if addr.nil? || addr.to_s.empty?
     { session: session, command: args[:n] ? 'pdj' : 'pdfj', addr: addr,
-      disasm: PWN::Plugins::Radare2.disasm(args.merge(session: session, addr: addr)) }
+      disasm: PWN::RE::Radare2.disasm(args.merge(session: session, addr: addr)) }
   }
 )

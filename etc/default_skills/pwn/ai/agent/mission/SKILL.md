@@ -28,44 +28,32 @@ Class methods take `(opts = {})` and read `opts`.
 
 ```ruby
 PWN::AI::Agent::Mission.help
-PWN::AI::Agent::Mission.begin(opts)
+PWN::AI::Agent::Mission.begin!(opts)
 ```
 
 ## Public methods
 
-- `begin`
-- `plan`
+- `begin!`
+- `plan!`
 - `current`
 - `active`
 - `active_id`
-- `bind_run`
+- `bind_run!`
 - `resume_run`
-- `done`
-- `complete`
-- `note_finding`
-- `note_loot`
-- `note_technique`
-- `note_job`
-- `note_shell_exception`
+- `done?`
+- `complete!`
+- `note_finding!`
+- `note_loot!`
+- `note_technique!`
+- `note_job!`
+- `note_shell_exception!`
 - `record_lost`
-- `recover`
-- `busy`
+- `recover!`
+- `busy?`
 - `ledger_text`
 - `report_text`
 - `authors`
 - `help`
-- `begin!`
-- `bind_run!`
-- `busy?`
-- `complete!`
-- `done?`
-- `note_finding!`
-- `note_job!`
-- `note_loot!`
-- `note_shell_exception!`
-- `note_technique!`
-- `plan!`
-- `recover!`
 
 ## Source
 
@@ -73,5 +61,5 @@ PWN::AI::Agent::Mission.begin(opts)
 
 ## Verification
 
-`PWN::AI::Agent::Mission.respond_to?(:begin)` after the
+`PWN::AI::Agent::Mission.respond_to?(:begin!)` after the
 module is loaded. Read the source for parameter names.

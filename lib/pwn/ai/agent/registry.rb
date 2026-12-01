@@ -25,7 +25,7 @@ module PWN
       # ---------------------------------------------------
       # Shipping all ~47 tool schemas on every call overwhelms a 35B local
       # model — it mis-routes (extro_rf_tune for a git question) because the
-      # choice space is huge. When PWN::Env[:ai][:agent][:tool_router] is
+      # choice space is huge. When PWN::Config::Env[:ai][:agent][:tool_router] is
       # truthy (or nil while active==:ollama) AND definitions(relevance:)
       # is passed, the pool is
       # reduced to CORE_TOOLS + the top-K keyword-ranked matches. Routing
@@ -50,7 +50,7 @@ module PWN
 
         # Schema order = CORE_TOOLS. Current session is injected (RECENT TURNS).
         # Then memory / prior sessions / skills, then pwn_eval before shell.
-        # opts[:preference], or PWN::Env[:ai][:agent][:tool_preference].
+        # opts[:preference], or PWN::Config::Env[:ai][:agent][:tool_preference].
         # Explicit nil/empty order disables preference (no Env/DEFAULT fallback).
         DEFAULT_PREFERENCE = CORE_TOOLS
         DEFAULT_PREREQUISITES = { 'shell' => %w[shell].freeze, 'pwn_eval' => %w[ruby].freeze }.freeze
@@ -190,7 +190,7 @@ module PWN
           end
 
           raw = nil
-          raw = PWN::Env.dig(:ai, :agent, :tool_preference) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+          raw = PWN::Config::Env.dig(:ai, :agent, :tool_preference) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
           return Array(raw).map(&:to_s).reject(&:empty?) unless raw.nil? || (raw.respond_to?(:empty?) && raw.empty?)
 
           DEFAULT_PREFERENCE.dup
@@ -424,9 +424,9 @@ module PWN
         end
 
         private_class_method def self.router_enabled?
-          return false unless defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+          return false unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
 
-          v = PWN::Env.dig(:ai, :agent, :tool_router)
+          v = PWN::Config::Env.dig(:ai, :agent, :tool_router)
           # nil = auto ON for every engine: ~85 tools / ~50KB schemas bloat every
           # turn (esp. Grok). Opt out with tool_router: false.
           return !!v unless v.nil?

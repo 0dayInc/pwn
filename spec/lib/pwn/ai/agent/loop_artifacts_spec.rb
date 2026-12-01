@@ -19,7 +19,7 @@ RSpec.describe PWN::AI::Agent::Loop do
 
   before do
     allow(described_class).to receive(:call_engine).and_return('not valid JSON')
-    allow(PWN::AI::Agent::Mistakes).to receive(:record)
+    allow(PWN::AI::Agent::Learning::Mistakes).to receive(:record)
   end
 
   it 'never adopts cached model destinations absent from the original request' do
@@ -78,7 +78,7 @@ RSpec.describe PWN::AI::Agent::Loop do
       expect(described_class.send(:declared_deliverables, request: request)).to eq([path])
       expect(described_class.send(:completion_unmet, request: request, messages: messages)).to include("deliverable_missing:#{path}")
       expect(described_class.send(:may_finalize?, request: request, messages: messages, text: "Written #{path}")).to be false
-      expect(PWN::AI::Agent::Mistakes).to have_received(:record).with(hash_including(tool: 'artifact_contract'))
+      expect(PWN::AI::Agent::Learning::Mistakes).to have_received(:record).with(hash_including(tool: 'artifact_contract'))
       src = File.read(described_class.method(:run).source_location.first)
       expect(src).to include('artifact not written; write it now')
     end
@@ -91,26 +91,26 @@ RSpec.describe PWN::AI::Agent::Loop, 'local document inputs' do
   it 'does not mark an unread document complete just because the destination is chat' do
     allow(Dir).to receive(:home).and_return(@tmp)
     @agent_cfg.merge!(plan_first: false, task_summary_llm: false, auto_introspect: false)
-    sid = PWN::Sessions.create[:id]
+    sid = PWN::AI::Sessions.create[:id]
     claim = 'I read the document.'
-    expect(PWN::AI::OpenAI).to receive(:chat_with_tools).once.and_return(choices: [{ message: { role: 'assistant', content: claim } }])
+    expect(PWN::AI::Providers::OpenAI).to receive(:chat_with_tools).once.and_return(choices: [{ message: { role: 'assistant', content: claim } }])
     expect(PWN::AI::Agent::Dispatch).not_to receive(:call)
     outcome = nil
     answer = described_class.run(request: 'Read "notes.txt" and reply in chat.', session_id: sid, engine: :openai, enabled_toolsets: [],
                                  system_role_content: 'Read the supplied document.', on_outcome: ->(row) { outcome = row })
     expect(outcome).to include(status: 'blocked', unmet: include('no_available_tools'))
     expect(answer).to include('notes.txt', 'not fully read')
-    expect(PWN::Sessions.load(session_id: sid)).not_to include(hash_including(role: 'assistant', content: claim))
+    expect(PWN::AI::Sessions.load(session_id: sid)).not_to include(hash_including(role: 'assistant', content: claim))
   end
 
   it 'can finish from successive real reads without having to change either input', :requires_landlock do
     allow(Dir).to receive(:home).and_return(@tmp)
     @agent_cfg.merge!(plan_first: false, task_summary_llm: false, auto_introspect: false)
-    PWN::Env[:ai][:active] = :grok
-    PWN::Env[:ai][:grok] = { model: 'fixture-model' }
+    PWN::Config::Env[:ai][:active] = :grok
+    PWN::Config::Env[:ai][:providers][:grok] = { model: 'fixture-model' }
     paths = %w[first.txt second.txt].map { |name| File.join(@tmp, name) }
     values = paths.map { |path| SecureRandom.hex(5).tap { |text| File.write(path, text) } }
-    sid = PWN::Sessions.create[:id]
+    sid = PWN::AI::Sessions.create[:id]
     seen = []
     watched = []
     allow(File).to receive(:binread).and_call_original
@@ -118,7 +118,7 @@ RSpec.describe PWN::AI::Agent::Loop, 'local document inputs' do
       watched.concat(opts.fetch(:paths))
       original.call(opts)
     end
-    allow(PWN::AI::Grok).to receive(:grok_rest_call) do |call|
+    allow(PWN::AI::Providers::Grok).to receive(:grok_rest_call) do |call|
       wire = call.fetch(:http_body)
       names = Array(wire[:tools]).map { |tool| tool.dig(:function, :name) }
       expect(names).to include('artifact_read')
@@ -149,6 +149,6 @@ RSpec.describe PWN::AI::Agent::Loop, 'local document inputs' do
     expect(answer).to eq(values.join(' vs '))
     expect(outcome).to include(status: 'complete')
     expect(paths.map { |path| File.read(path) }).to eq(values)
-    expect(PWN::Sessions.load(session_id: sid).last).to include(role: 'assistant', content: answer)
+    expect(PWN::AI::Sessions.load(session_id: sid).last).to include(role: 'assistant', content: answer)
   end
 end

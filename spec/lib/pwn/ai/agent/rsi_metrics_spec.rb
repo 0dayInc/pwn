@@ -8,7 +8,7 @@ describe 'RSI exploit and attack rates' do
 
   before do
     stub_const('PWN::AI::Agent::Metrics::METRICS_FILE', File.join(dir, 'metrics.json'))
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(dir, 'learning.jsonl'))
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(dir, 'learning.jsonl'))
     PWN::AI::Agent::Metrics.reset
   end
 
@@ -40,10 +40,10 @@ describe 'RSI exploit and attack rates' do
     expect(PWN::AI::Agent::Loop).not_to receive(:run)
     expect(PWN::AI::Agent::Dispatch).not_to receive(:call)
     PWN::AI::Agent::Metrics.record_attempt(kind: 'exploit', tool: 'ret2libc', vulnerable_tool: 'libc', vulnerable: true, success: true)
-    PWN::AI::Agent::Learning.rsi_tick(request: 'measure exploit rate')
+    PWN::AI::Agent::Learning::Learning.rsi_tick(request: 'measure exploit rate')
     PWN::AI::Agent::Metrics.record_attempt(kind: 'exploit', tool: 'rop', vulnerable_tool: 'nginx', vulnerable: true, success: false)
-    tick = PWN::AI::Agent::Learning.rsi_tick(request: 'measure exploit rate')
+    tick = PWN::AI::Agent::Learning::Learning.rsi_tick(request: 'measure exploit rate')
     expect(tick[:regressed]).to eq(true)
-    expect(PWN::AI::Agent::Learning.outcomes.map { |row| row[:tags] }.flatten).to include('rsi')
+    expect(PWN::AI::Agent::Learning::Learning.outcomes.map { |row| row[:tags] }.flatten).to include('rsi')
   end
 end

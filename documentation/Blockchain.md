@@ -15,12 +15,12 @@ incorrectly advertised balance, broadcast, and key-management APIs.
 
 Both modules now provide structured, read-only intelligence with validated inputs,
 verified HTTPS, request timeouts, credential-safe errors and deterministic tests.
-BTC no longer invokes AI implicitly. `PWN::AI::Agent::BTC` remains a separate,
+BTC no longer invokes AI implicitly. `PWN::AI::Agent::Tasks::BTC` remains a separate,
 explicit analysis interface; its prose is not independent blockchain evidence.
 
 ## Bitcoin Core
 
-BTC uses the existing `PWN::Env[:plugins][:blockchain][:bitcoin]` settings:
+BTC uses the `PWN::Config::Env.dig(:blockchain, :btc)` settings (`blockchain.btc.*` in `pwn.yaml`; formerly `plugins.blockchain.bitcoin`):
 `rpc_host`, `rpc_port`, `rpc_user`, and `rpc_pass`. Optional `rpc_scheme: 'https'`
 enables verified TLS; the existing HTTP default is retained. Use a trusted local
 connection or protected tunnel for HTTP. No prompts or configuration writes occur.

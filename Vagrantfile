@@ -38,7 +38,7 @@ if pwn_provider == 'docker'
     docker_cmd = [
       '--login',
       '-c',
-      'echo PWN::Plugins::TransparentBrowser.help | pwn && pwn'
+      'echo PWN::HTTP::TransparentBrowser.help | pwn && pwn'
     ]
   when 'docker_pwn_sast'
     docker_container_image = '0dayinc/pwn_sast'

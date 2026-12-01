@@ -26,13 +26,13 @@ describe PWN::AI::Agent::PromptBuilder do
     it 'injects prior user/assistant pair for the active session' do
       sess_tmp = Dir.mktmpdir('pwn-pb-sess')
       mem_tmp = Dir.mktmpdir('pwn-pb-mem')
-      stub_const('PWN::Sessions::SESSIONS_DIR', sess_tmp)
-      stub_const('PWN::Memory::MEMORY_FILE', File.join(mem_tmp, 'memory.json'))
-      PWN::Memory.clear(force: true)
+      stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess_tmp)
+      stub_const('PWN::AI::Memory::MEMORY_FILE', File.join(mem_tmp, 'memory.json'))
+      PWN::AI::Memory.clear(force: true)
       sid = 'pb_recent'
-      PWN::Sessions.create(id: sid, title: 'pb-recent')
-      PWN::Sessions.append(session_id: sid, role: 'user', content: 'PRIOR USER MARKER 42')
-      PWN::Sessions.append(session_id: sid, role: 'assistant', content: 'prior assistant ack')
+      PWN::AI::Sessions.create(id: sid, title: 'pb-recent')
+      PWN::AI::Sessions.append(session_id: sid, role: 'user', content: 'PRIOR USER MARKER 42')
+      PWN::AI::Sessions.append(session_id: sid, role: 'assistant', content: 'prior assistant ack')
       prompt = described_class.build(session_id: sid, request: 'what did I just say?')
       expect(prompt).to include('RECENT TURNS')
       expect(prompt).to include('PRIOR USER MARKER 42')
@@ -45,13 +45,13 @@ describe PWN::AI::Agent::PromptBuilder do
     it 'injects last assistant turn for how-did-you-respond cues' do
       sess_tmp = Dir.mktmpdir('pwn-pb-asst')
       mem_tmp = Dir.mktmpdir('pwn-pb-mem2')
-      stub_const('PWN::Sessions::SESSIONS_DIR', sess_tmp)
-      stub_const('PWN::Memory::MEMORY_FILE', File.join(mem_tmp, 'memory.json'))
-      PWN::Memory.clear(force: true)
+      stub_const('PWN::AI::Sessions::SESSIONS_DIR', sess_tmp)
+      stub_const('PWN::AI::Memory::MEMORY_FILE', File.join(mem_tmp, 'memory.json'))
+      PWN::AI::Memory.clear(force: true)
       sid = 'pb_asst'
-      PWN::Sessions.create(id: sid, title: 'pb-asst')
-      PWN::Sessions.append(session_id: sid, role: 'user', content: 'ping')
-      PWN::Sessions.append(session_id: sid, role: 'assistant', content: 'ASSISTANT MARKER 99')
+      PWN::AI::Sessions.create(id: sid, title: 'pb-asst')
+      PWN::AI::Sessions.append(session_id: sid, role: 'user', content: 'ping')
+      PWN::AI::Sessions.append(session_id: sid, role: 'assistant', content: 'ASSISTANT MARKER 99')
       prompt = described_class.build(
         session_id: sid,
         request: 'how did you respond to what I just said?'

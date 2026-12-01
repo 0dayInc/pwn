@@ -181,8 +181,8 @@ module PWN
           text = +''
           response = nil
           Timeout.timeout(timeout) do
-            Net::HTTP.start(uri.host, uri.port, nil, use_ssl: uri.scheme == 'https', open_timeout: timeout, read_timeout: timeout) do |http|
-              http.request(Net::HTTP::Get.new(uri.request_uri)) do |res|
+            ::Net::HTTP.start(uri.host, uri.port, nil, use_ssl: uri.scheme == 'https', open_timeout: timeout, read_timeout: timeout) do |http|
+              http.request(::Net::HTTP::Get.new(uri.request_uri)) do |res|
                 response = res
                 res.read_body do |chunk|
                   text << chunk

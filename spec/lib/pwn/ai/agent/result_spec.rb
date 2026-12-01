@@ -8,7 +8,7 @@ describe PWN::AI::Agent::Result do
     env = { token: 'fixture-secret' }
     10_000.times { env = { nested: env } }
     env[:self] = env
-    stub_const('PWN::Env', env)
+    stub_const('PWN::Config::Env', env)
     expect(described_class.redact(content: 'fixture-secret')).to eq('<<<REDACTED>>>')
   end
 
@@ -75,7 +75,7 @@ describe PWN::AI::Agent::Result do
     end
   end
 
-  before { stub_const('PWN::Plugins::ArtifactRegistry::ROOT', @artifact_root) }
+  before { stub_const('PWN::Runtime::ArtifactRegistry::ROOT', @artifact_root) }
 
   it 'spills real Dispatch output before redaction while retaining failure status' do
     PWN::AI::Agent::Registry.discover
@@ -99,8 +99,8 @@ describe PWN::AI::Agent::Result do
 
   it 'pages and searches through actual tool schemas within the smallest inline budget' do
     PWN::AI::Agent::Registry.discover
-    allow(PWN::Env).to receive(:dig).and_call_original
-    allow(PWN::Env).to receive(:dig).with(:ai, :agent, :artifact_max_tokens).and_return(1024)
+    allow(PWN::Config::Env).to receive(:dig).and_call_original
+    allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :artifact_max_tokens).and_return(1024)
     raw = ("\x00\xff".b * 512) + "needle-at-end\n".b
     expect(raw.bytesize).to be > described_class.token_limit
     summary = JSON.parse(described_class.condition(content: raw, session_id: 'roundtrip'))
@@ -150,8 +150,8 @@ describe PWN::AI::Agent::Result do
   end
 
   it 'spills above the configured conservative token bound' do
-    allow(PWN::Env).to receive(:dig).and_call_original
-    allow(PWN::Env).to receive(:dig).with(:ai, :agent, :artifact_max_tokens).and_return(2048)
+    allow(PWN::Config::Env).to receive(:dig).and_call_original
+    allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :artifact_max_tokens).and_return(2048)
     expect(described_class.condition(content: 'x' * 2048)).to eq('x' * 2048)
     expect(JSON.parse(described_class.condition(content: 'x' * 2049))['artifact']['bytes']).to eq(2049)
   end
@@ -166,9 +166,9 @@ describe PWN::AI::Agent::Result do
   end
 
   it 'uses LOCAL_DEFAULT_MAX when active engine is ollama (0.3)' do
-    allow(PWN::Env).to receive(:dig).and_call_original
-    allow(PWN::Env).to receive(:dig).with(:ai, :active).and_return('ollama')
-    allow(PWN::Env).to receive(:dig).with(:ai, :ollama, :result_max).and_return(nil)
+    allow(PWN::Config::Env).to receive(:dig).and_call_original
+    allow(PWN::Config::Env).to receive(:dig).with(:ai, :active).and_return('ollama')
+    allow(PWN::Config::Env).to receive(:dig).with(:ai, :ollama, :result_max).and_return(nil)
     expect(described_class.default_max).to eq described_class::LOCAL_DEFAULT_MAX
     big = 'x' * 10_000
     out = described_class.condition(content: big)

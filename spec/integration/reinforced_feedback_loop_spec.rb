@@ -8,7 +8,7 @@ require 'fileutils'
 #  Reinforced-feedback-loop integration spec (documentation/Reinforcement-
 #  Learning.md). NON-BLOCKING by construction: every LLM / persona / browser /
 #  extrospection call-site is stubbed, every persistent path is redirected
-#  into a per-example Dir.mktmpdir, and PWN::Env[:ai][:module_reflection] is
+#  into a per-example Dir.mktmpdir, and PWN::Config::Env[:ai][:module_reflection] is
 #  forced OFF so Reward/Curriculum/Learning fall through to their calibrated
 #  heuristic branches. The suite therefore runs in < 1 s under `rake spec`
 #  with no engine, no ~/.pwn side-effects, and no external dependencies.
@@ -19,11 +19,11 @@ require 'fileutils'
 
 # rubocop:disable-next Metrics/BlockLength
 RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
-  let(:reward)     { PWN::AI::Agent::Reward     }
-  let(:curriculum) { PWN::AI::Agent::Curriculum }
-  let(:learning)   { PWN::AI::Agent::Learning   }
-  let(:metrics)    { PWN::AI::Agent::Metrics    }
-  let(:mistakes)   { PWN::AI::Agent::Mistakes   }
+  let(:reward)     { PWN::AI::Agent::Learning::Reward     }
+  let(:curriculum) { PWN::AI::Agent::Learning::Curriculum }
+  let(:learning)   { PWN::AI::Agent::Learning::Learning   }
+  let(:metrics)    { PWN::AI::Agent::Metrics }
+  let(:mistakes)   { PWN::AI::Agent::Learning::Mistakes }
   let(:loop_mod)   { PWN::AI::Agent::Loop       }
   let(:registry)   { PWN::AI::Agent::Registry   }
 
@@ -35,29 +35,29 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
   before do
     @tmp = Dir.mktmpdir('pwn_rl_spec')
     # every persistent artefact of the feedback loop → tmp
-    stub_const('PWN::AI::Agent::Learning::LEARNING_FILE',    File.join(@tmp, 'learning.jsonl'))
-    stub_const('PWN::AI::Agent::Learning::FINETUNE_DIR',     File.join(@tmp, 'finetune'))
-    stub_const('PWN::AI::Agent::Metrics::METRICS_FILE',      File.join(@tmp, 'metrics.json'))
-    stub_const('PWN::AI::Agent::Mistakes::MISTAKES_FILE',    File.join(@tmp, 'mistakes.json'))
-    stub_const('PWN::AI::Agent::Reward::PREFERENCES_FILE',   File.join(@tmp, 'preferences.jsonl'))
-    stub_const('PWN::AI::Agent::Reward::SENTINEL_FILE',      File.join(@tmp, 'sentinel.json'))
-    stub_const('PWN::AI::Agent::Reward::DPO_DIR',            File.join(@tmp, 'finetune'))
-    stub_const('PWN::AI::Agent::Curriculum::CURRICULUM_DIR', File.join(@tmp, 'curriculum'))
-    stub_const('PWN::AI::Agent::Curriculum::MODELS_FILE',    File.join(@tmp, 'curriculum', 'models.json'))
-    stub_const('PWN::AI::Agent::Curriculum::KPI_FILE',       File.join(@tmp, 'curriculum_kpi.jsonl'))
+    stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE',    File.join(@tmp, 'learning.jsonl'))
+    stub_const('PWN::AI::Agent::Learning::Learning::FINETUNE_DIR',     File.join(@tmp, 'finetune'))
+    stub_const('PWN::AI::Agent::Metrics::METRICS_FILE', File.join(@tmp, 'metrics.json'))
+    stub_const('PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE',    File.join(@tmp, 'mistakes.json'))
+    stub_const('PWN::AI::Agent::Learning::Reward::PREFERENCES_FILE',   File.join(@tmp, 'preferences.jsonl'))
+    stub_const('PWN::AI::Agent::Learning::Reward::SENTINEL_FILE',      File.join(@tmp, 'sentinel.json'))
+    stub_const('PWN::AI::Agent::Learning::Reward::DPO_DIR',            File.join(@tmp, 'finetune'))
+    stub_const('PWN::AI::Agent::Learning::Curriculum::CURRICULUM_DIR', File.join(@tmp, 'curriculum'))
+    stub_const('PWN::AI::Agent::Learning::Curriculum::MODELS_FILE',    File.join(@tmp, 'curriculum', 'models.json'))
+    stub_const('PWN::AI::Agent::Learning::Curriculum::KPI_FILE',       File.join(@tmp, 'curriculum_kpi.jsonl'))
     stub_const('PWN::AI::Agent::Policy::POLICY_FILE',        File.join(@tmp, 'policy.json')) if defined?(PWN::AI::Agent::Policy)
     stub_const('PWN::AI::Agent::Policy::TRAJECTORY_FILE',    File.join(@tmp, 'policy_traj.jsonl')) if defined?(PWN::AI::Agent::Policy)
-    stub_const('PWN::Sessions::SESSIONS_DIR',                File.join(@tmp, 'sessions'))
-    stub_const('PWN::Memory::MEMORY_FILE',                   File.join(@tmp, 'memory.json'))
-    stub_const('PWN::MemoryIndex::INDEX_FILE',               File.join(@tmp, 'memory.idx')) if defined?(PWN::MemoryIndex)
+    stub_const('PWN::AI::Sessions::SESSIONS_DIR',                File.join(@tmp, 'sessions'))
+    stub_const('PWN::AI::Memory::MEMORY_FILE',                   File.join(@tmp, 'memory.json'))
+    stub_const('PWN::AI::Memory::Index::INDEX_FILE', File.join(@tmp, 'memory.idx')) if defined?(PWN::AI::Memory::Index)
 
     # controllable env — agent flags start OFF; individual examples flip on
     @agent_cfg = {}
-    @env_prev  = PWN::Env[:ai]
-    PWN::Env[:ai] = { active: :ollama, module_reflection: false, agent: @agent_cfg }
+    @env_prev  = PWN::Config::Env[:ai]
+    PWN::Config::Env[:ai] = { active: :ollama, module_reflection: false, agent: @agent_cfg }
 
     # kill every side-channel that could block / touch the real host
-    allow(PWN::MemoryIndex).to receive(:available?).and_return(false) if defined?(PWN::MemoryIndex)
+    allow(PWN::AI::Memory::Index).to receive(:available?).and_return(false) if defined?(PWN::AI::Memory::Index)
     allow(PWN::AI::Agent::Extrospection).to receive(:auto_extrospect).and_return(nil)
     allow(PWN::AI::Agent::Extrospection).to receive(:drift).and_return(changed: [], added: [], removed: [])
 
@@ -67,7 +67,7 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
   end
 
   after do
-    PWN::Env[:ai] = @env_prev
+    PWN::Config::Env[:ai] = @env_prev
     Thread.current[:pwn_pending_pref] = nil
     Thread.current[:pwn_curriculum]   = nil
     FileUtils.remove_entry(@tmp) if @tmp && Dir.exist?(@tmp)
@@ -98,22 +98,22 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
 
   describe 'R2 · Reward.prm (Process Reward Model)' do
     it 'assigns per-step {-1,0,1} and annotates the session with :step_reward (C4 feed)' do
-      s = PWN::Sessions.create(title: 'prm')
-      PWN::Sessions.append(session_id: s[:id], role: 'user', content: 'scan')
-      PWN::Sessions.append(session_id: s[:id], role: 'tool', content: ok_trace)
-      PWN::Sessions.append(session_id: s[:id], role: 'tool', content: bad_trace)
+      s = PWN::AI::Sessions.create(title: 'prm')
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'user', content: 'scan')
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'tool', content: ok_trace)
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'tool', content: bad_trace)
 
       steps = reward.prm(request: 'scan', session_id: s[:id])
       expect(steps.map { |h| h[:reward] }).to eq [1, -1]
 
-      reloaded = PWN::Sessions.load(session_id: s[:id]).select { |e| e[:role] == 'tool' }
+      reloaded = PWN::AI::Sessions.load(session_id: s[:id]).select { |e| e[:role] == 'tool' }
       expect(reloaded.map { |e| e[:step_reward] }).to eq [1, -1]
     end
   end
 
   describe 'R3 · Reward.sentinel (reward-hacking guard)' do
     it 'flags proxy↔judge divergence >SENTINEL_GAP as a Mistake(tool: reward_signal)' do
-      stub_const('PWN::AI::Agent::Reward::SENTINEL_WINDOW', 5)
+      stub_const('PWN::AI::Agent::Learning::Reward::SENTINEL_WINDOW', 5)
       allow(reward).to receive(:llm_judge).and_return(score: 0.1, source: :llm_orm, rationale: 'independently judged failure')
       5.times do
         reward.judge(request: 'x', final: 'ok', trace: [bad_trace, bad_trace], proxy_ok: true)
@@ -169,14 +169,14 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
     end
   end
 
-  describe 'C2 · Learning.exemplars_for (prioritized replay)' do
+  describe 'C2 · Learning::Learning.exemplars_for (prioritized replay)' do
     it 'orders by judge_score × recency × keyword_sim' do
-      lo = PWN::Sessions.create(title: 'lo')
-      hi = PWN::Sessions.create(title: 'hi')
+      lo = PWN::AI::Sessions.create(title: 'lo')
+      hi = PWN::AI::Sessions.create(title: 'hi')
       [lo, hi].each do |s|
-        PWN::Sessions.append(session_id: s[:id], role: 'user',      content: 'nmap sweep the target')
-        PWN::Sessions.append(session_id: s[:id], role: 'tool',      content: ok_trace)
-        PWN::Sessions.append(session_id: s[:id], role: 'assistant', content: 'done')
+        PWN::AI::Sessions.append(session_id: s[:id], role: 'user',      content: 'nmap sweep the target')
+        PWN::AI::Sessions.append(session_id: s[:id], role: 'tool',      content: ok_trace)
+        PWN::AI::Sessions.append(session_id: s[:id], role: 'assistant', content: 'done')
       end
       learning.note_outcome(task: 'nmap sweep the target', success: true, score: 0.20, session_id: lo[:id])
       learning.note_outcome(task: 'nmap sweep the target', success: true, score: 0.95, session_id: hi[:id])
@@ -189,8 +189,8 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
 
   describe 'C3 · Curriculum.hindsight (HER)' do
     it 'relabels a failed trajectory as a success under the achieved-goal' do
-      PWN::Env[:ai][:module_reflection] = true
-      allow(PWN::AI::Agent::Reflect).to receive(:on).and_return('enumerated open ports on 10.0.0.1')
+      PWN::Config::Env[:ai][:module_reflection] = true
+      allow(PWN::AI::Agent::Learning::Reflect).to receive(:on).and_return('enumerated open ports on 10.0.0.1')
 
       r = curriculum.hindsight(request: 'get root on 10.0.0.1', final: 'ports 22,80,443 open',
                                session_id: 'sid_her')
@@ -205,11 +205,11 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
 
   describe 'C4 · minimal sufficient trace' do
     it 'compress_exemplar keeps only step_reward > 0 tool steps' do
-      s = PWN::Sessions.create(title: 'c4')
-      PWN::Sessions.append(session_id: s[:id], role: 'user',      content: 'scan')
-      PWN::Sessions.append(session_id: s[:id], role: 'tool',      content: ok_trace)
-      PWN::Sessions.append(session_id: s[:id], role: 'tool',      content: bad_trace)
-      PWN::Sessions.append(session_id: s[:id], role: 'assistant', content: 'done')
+      s = PWN::AI::Sessions.create(title: 'c4')
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'user',      content: 'scan')
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'tool',      content: ok_trace)
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'tool',      content: bad_trace)
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'assistant', content: 'done')
       reward.prm(request: 'scan', session_id: s[:id]) # writes :step_reward
 
       # C4 contract: single user/assistant pair (no consecutive assistant
@@ -248,24 +248,24 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
         drop_b: { value: 'noise b', category: 'lesson', timestamp: old,
                   importance: 0.10, confidence: 0.10, source: 'heuristic' }
       }
-      PWN::Memory.save(mem: mem)
+      PWN::AI::Memory.save(mem: mem)
       learning.consolidate(max_entries: 1)
-      expect(PWN::Memory.load.keys).to eq [:keep_me]
+      expect(PWN::AI::Memory.load.keys).to eq [:keep_me]
     end
   end
 
-  describe 'M4 · note_outcome does NOT pollute PWN::Memory' do
+  describe 'M4 · note_outcome does NOT pollute PWN::AI::Memory' do
     it 'writes learning.jsonl only; :lesson entries are reserved for reflect/resolve/human' do
       learning.note_outcome(task: 'probe', success: true, details: 'x')
       expect(File.exist?(learning::LEARNING_FILE)).to be true
-      expect(PWN::Memory.load).to be_empty
+      expect(PWN::AI::Memory.load).to be_empty
     end
   end
 
   # ═══════════════════════════════════════════════════════════════════════
-  describe 'M1 · Learning.consolidate → semantic_merge' do
+  describe 'M1 · Learning::Learning.consolidate → semantic_merge' do
     it 'greedy-clusters :lesson embeddings at cosine ≥0.92 and merges each cluster to one entry' do
-      skip 'PWN::MemoryIndex unavailable' unless defined?(PWN::MemoryIndex)
+      skip 'PWN::AI::Memory::Index unavailable' unless defined?(PWN::AI::Memory::Index)
       now = Time.now.utc.iso8601
       mem = {
         a: { value: 'use nmap -sV for service detection', category: 'lesson', timestamp: now, importance: 0.5 },
@@ -273,8 +273,8 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
         c: { value: 'nmap -sV is best for service versions', category: 'lesson', timestamp: now, importance: 0.5 },
         d: { value: 'unrelated: rotate api keys quarterly',  category: 'lesson', timestamp: now, importance: 0.5 }
       }
-      allow(PWN::MemoryIndex).to receive(:available?).and_return(true)
-      allow(PWN::MemoryIndex).to receive(:refresh).and_return(
+      allow(PWN::AI::Memory::Index).to receive(:available?).and_return(true)
+      allow(PWN::AI::Memory::Index).to receive(:refresh).and_return(
         a: { vec: [1.0, 0.0, 0.0] }, b: { vec: [0.99, 0.14, 0.0] },
         c: { vec: [0.98, 0.19, 0.0] }, d: { vec: [0.0, 0.0, 1.0] }
       )
@@ -287,19 +287,19 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
 
   describe 'M2 · MemoryIndex.recall_semantic (sim × recency × importance)' do
     it 'ranks by 0.6·sim + 0.25·recency + 0.15·importance so a fresh important fact outranks a stale similar one' do
-      skip 'PWN::MemoryIndex unavailable' unless defined?(PWN::MemoryIndex)
+      skip 'PWN::AI::Memory::Index unavailable' unless defined?(PWN::AI::Memory::Index)
       old = (Time.now.utc - (60 * 86_400)).iso8601
       now = Time.now.utc.iso8601
       mem = {
         stale: { value: 'nmap notes', category: 'lesson', timestamp: old, importance: 0.1 },
         fresh: { value: 'nmap notes', category: 'fact',   timestamp: now, importance: 0.9 }
       }
-      allow(PWN::Memory).to receive(:load).and_return(mem)
-      allow(PWN::MemoryIndex).to receive(:embed).and_return([[1.0, 0.0]])
-      allow(PWN::MemoryIndex).to receive(:refresh).and_return(
+      allow(PWN::AI::Memory).to receive(:load).and_return(mem)
+      allow(PWN::AI::Memory::Index).to receive(:embed).and_return([[1.0, 0.0]])
+      allow(PWN::AI::Memory::Index).to receive(:refresh).and_return(
         stale: { vec: [1.0, 0.0] }, fresh: { vec: [0.95, 0.31] }
       )
-      hits = PWN::MemoryIndex.recall_semantic(query: 'nmap', limit: 2)
+      hits = PWN::AI::Memory::Index.recall_semantic(query: 'nmap', limit: 2)
       expect(hits.first[:key]).to eq :fresh
       expect(hits.first[:score]).to be > hits.last[:score]
     end
@@ -376,7 +376,7 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
     it 'forks an alt-persona branch, judges both, and emits a (loser,winner) DPO pair' do
       @agent_cfg[:counterfactual] = true
       allow(curriculum).to receive(:ensure_persona).and_return(nil)
-      allow(curriculum).to receive(:ask_persona).and_return('pwn_eval(code: "PWN::Plugins::NmapIt.scan(...)")')
+      allow(curriculum).to receive(:ask_persona).and_return('pwn_eval(code: "PWN::Scan::NmapIt.scan(...)")')
       # P9 — counterfactual scores via score_branch_detailed
       allow(curriculum).to receive(:score_branch_detailed) do |o|
         if o[:branch].to_s.include?('pwn_eval')
@@ -451,14 +451,14 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
       expect(pair).not_to be_nil
       expect(pair[:chosen]).to include('nmap')
       expect(pair[:shape].to_s).to eq 'winning_trace'
-      expect(PWN::Memory.load.keys.map(&:to_s)).to include("mistake_fix_#{m[:signature]}")
+      expect(PWN::AI::Memory.load.keys.map(&:to_s)).to include("mistake_fix_#{m[:signature]}")
     end
 
     it 'user-correction: check_user_correction flips the last outcome, stashes the pref, ' \
        'and auto_introspect completes it on the next final' do
-      s = PWN::Sessions.create(title: 'w1')
-      PWN::Sessions.append(session_id: s[:id], role: 'user',      content: 'what version is nmap?')
-      PWN::Sessions.append(session_id: s[:id], role: 'assistant', content: 'nmap is v9.99')
+      s = PWN::AI::Sessions.create(title: 'w1')
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'user',      content: 'what version is nmap?')
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'assistant', content: 'nmap is v9.99')
       learning.note_outcome(task: 'what version is nmap?', success: true, session_id: s[:id])
 
       mistakes.check_user_correction(request: "no that's wrong, it is 7.95", session_id: s[:id])
@@ -609,9 +609,9 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
   describe 'auto_introspect end-to-end (non-blocking)' do
     it 'drives judge→outcome→prm→sentinel→calibrate→extrospect on a solved turn' do
       @agent_cfg[:auto_introspect] = true
-      s = PWN::Sessions.create(title: 'e2e')
-      PWN::Sessions.append(session_id: s[:id], role: 'user', content: 'enumerate hosts')
-      PWN::Sessions.append(session_id: s[:id], role: 'tool', content: "shell → #{ok_trace}")
+      s = PWN::AI::Sessions.create(title: 'e2e')
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'user', content: 'enumerate hosts')
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'tool', content: "shell → #{ok_trace}")
 
       allow(reward).to receive(:llm_judge).and_return(score: 0.8, source: :llm_orm, verdict: :solved, rationale: 'request covered')
       expect(reward).to receive(:judge).and_call_original
@@ -639,7 +639,7 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
       allow(reward).to receive(:sentinel).and_return(status: :insufficient)
       expect(curriculum).to receive(:hindsight)
 
-      s = PWN::Sessions.create(title: 'e2e_flaw')
+      s = PWN::AI::Sessions.create(title: 'e2e_flaw')
       learning.auto_introspect(session_id: s[:id], request: 'x', final: 'CVE-2099-0001')
       row = learning.outcomes.first
       expect(row[:success]).to be false
@@ -654,7 +654,7 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
       allow(reward).to receive(:sentinel).and_return(status: :insufficient)
       allow(curriculum).to receive(:hindsight)
 
-      s = PWN::Sessions.create(title: 'e2e_critic_keep')
+      s = PWN::AI::Sessions.create(title: 'e2e_critic_keep')
       learning.auto_introspect(session_id: s[:id], request: 'x', final: 'path-backed complete answer')
       row = learning.outcomes.first
       expect(row[:success]).to be_nil
@@ -803,12 +803,12 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
 
   describe 'P12 · export_finetune quality gate' do
     it 'drops low-score gold and compresses trajectories' do
-      good = PWN::Sessions.create(title: 'sft-good')
-      bad  = PWN::Sessions.create(title: 'sft-bad')
+      good = PWN::AI::Sessions.create(title: 'sft-good')
+      bad  = PWN::AI::Sessions.create(title: 'sft-bad')
       [good, bad].each do |s|
-        PWN::Sessions.append(session_id: s[:id], role: 'user', content: 'scan lab')
-        PWN::Sessions.append(session_id: s[:id], role: 'tool', content: ok_trace)
-        PWN::Sessions.append(session_id: s[:id], role: 'assistant', content: '3 hosts up')
+        PWN::AI::Sessions.append(session_id: s[:id], role: 'user', content: 'scan lab')
+        PWN::AI::Sessions.append(session_id: s[:id], role: 'tool', content: ok_trace)
+        PWN::AI::Sessions.append(session_id: s[:id], role: 'assistant', content: '3 hosts up')
       end
       learning.note_outcome(task: 'scan lab', success: true, score: 0.9, session_id: good[:id])
       learning.note_outcome(task: 'scan lab', success: true, score: 0.2, session_id: bad[:id])
@@ -855,11 +855,11 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
 
   describe 'P3 · Curriculum.offline_judge' do
     it 'scores recent sessions, writes offline_judge outcomes, and feeds W3 calibration from PLAN p(success)=' do
-      s = PWN::Sessions.create(title: 'oj')
-      PWN::Sessions.append(session_id: s[:id], role: 'user', content: 'scan the lab net')
-      PWN::Sessions.append(session_id: s[:id], role: 'assistant', content: "PLAN:\n1. shell nmap\np(success)=0.7")
-      PWN::Sessions.append(session_id: s[:id], role: 'tool', content: ok_trace)
-      PWN::Sessions.append(session_id: s[:id], role: 'assistant', content: '3 hosts up')
+      s = PWN::AI::Sessions.create(title: 'oj')
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'user', content: 'scan the lab net')
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'assistant', content: "PLAN:\n1. shell nmap\np(success)=0.7")
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'tool', content: ok_trace)
+      PWN::AI::Sessions.append(session_id: s[:id], role: 'assistant', content: '3 hosts up')
 
       allow(reward).to receive(:llm_judge).and_return(score: 0.8, source: :llm_orm, verdict: :solved, rationale: 'trace matches request')
       r = curriculum.offline_judge(since_hours: 24, limit: 10, prm: true, commit: true)
@@ -873,12 +873,12 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
 
   describe 'C2 · HER samples never dominate exemplars_for' do
     it 'down-weights hindsight-tagged outcomes so soft successes cannot outrank real gold' do
-      gold = PWN::Sessions.create(title: 'gold')
-      her  = PWN::Sessions.create(title: 'her')
+      gold = PWN::AI::Sessions.create(title: 'gold')
+      her  = PWN::AI::Sessions.create(title: 'her')
       [gold, her].each do |s|
-        PWN::Sessions.append(session_id: s[:id], role: 'user', content: 'nmap the target')
-        PWN::Sessions.append(session_id: s[:id], role: 'tool', content: ok_trace)
-        PWN::Sessions.append(session_id: s[:id], role: 'assistant', content: 'open 22/80')
+        PWN::AI::Sessions.append(session_id: s[:id], role: 'user', content: 'nmap the target')
+        PWN::AI::Sessions.append(session_id: s[:id], role: 'tool', content: ok_trace)
+        PWN::AI::Sessions.append(session_id: s[:id], role: 'assistant', content: 'open 22/80')
       end
       learning.note_outcome(task: 'nmap the target', success: true, score: 0.55, session_id: gold[:id])
       learning.note_outcome(task: 'nmap the target', success: true, score: 0.95,
@@ -896,18 +896,18 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
 
   describe 'S2/S3 remote defaults (enabled? auto)' do
     it 'defaults critic/counterfactual ON for non-ollama engines when flag is unset' do
-      PWN::Env[:ai][:active] = :grok
+      PWN::Config::Env[:ai][:active] = :grok
       @agent_cfg.delete(:critic)
       @agent_cfg.delete(:counterfactual)
       expect(curriculum.send(:enabled?, key: :critic)).to be true
       expect(curriculum.send(:enabled?, key: :counterfactual)).to be true
       expect(curriculum.send(:enabled?, key: :red_team_plan)).to be true
       # ollama stays off
-      PWN::Env[:ai][:active] = :ollama
+      PWN::Config::Env[:ai][:active] = :ollama
       expect(curriculum.send(:enabled?, key: :critic)).to be false
       # explicit false always wins
       @agent_cfg[:critic] = false
-      PWN::Env[:ai][:active] = :grok
+      PWN::Config::Env[:ai][:active] = :grok
       expect(curriculum.send(:enabled?, key: :critic)).to be false
     end
   end
@@ -1308,8 +1308,8 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
     it 'auto_introspect returns stages_skipped and respects hard budget' do
       @agent_cfg[:auto_introspect] = true
       # Force over_hard by collapsing thresholds
-      stub_const('PWN::AI::Agent::Learning::INTROSPECT_SOFT_MS', 0)
-      stub_const('PWN::AI::Agent::Learning::INTROSPECT_HARD_MS', 0)
+      stub_const('PWN::AI::Agent::Learning::Learning::INTROSPECT_SOFT_MS', 0)
+      stub_const('PWN::AI::Agent::Learning::Learning::INTROSPECT_HARD_MS', 0)
       allow(loop_mod).to receive(:budget_exhaustion_hot?).and_return(false)
 
       sid = 'spec_budget_introspect'
@@ -1473,7 +1473,7 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
       src = begin
         File.read(curriculum.instance_method(:offline_judge).source_location.first)
       rescue StandardError
-        File.read('lib/pwn/ai/agent/curriculum.rb')
+        File.read('lib/pwn/ai/agent/learning/curriculum.rb')
       end
       expect(src).to match(/scrub_preferences/)
       expect(src).to match(/generator_mix/)

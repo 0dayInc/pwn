@@ -12,7 +12,7 @@ metadata:
 
 # PWN::AI::Agent::Metrics
 
-PWN::AI::Agent::Metrics is the telemetry layer of the pwn-ai learning loop. Every tool dispatch performed by PWN::AI::Agent::Loop is recorded here (name, success, duration, last error) and persisted to ~/.pwn/metrics.json. PromptBuilder re-injects a compact effectiveness summary into the system prompt on every turn, so the model gains awareness of which tools historically succeed vs. fail on THIS host and can adapt its tool selection accordingly. This is one half of the closed feedback loop that lets pwn-ai continuously make itself smarter (the other half is PWN::AI::Agent::Learning). PER-ENGINE SEGMENTATION ----------------------- A local Ollama model and a frontier model do NOT have the same per-tool success rate — blending them mis-advises the local model about itself. Every record now also increments an :engines[<engine>] sub-bucket; summary/to_context accept engine: to surface only that engine's telemetry so the TOOL EFFECTIVENESS block becomes a genuine per-engine learned policy.
+PWN::AI::Agent::Metrics is the telemetry layer of the pwn-ai learning loop. Every tool dispatch performed by PWN::AI::Agent::Loop is recorded here (name, success, duration, last error) and persisted to ~/.pwn/metrics.json. PromptBuilder re-injects a compact effectiveness summary into the system prompt on every turn, so the model gains awareness of which tools historically succeed vs. fail on THIS host and can adapt its tool selection accordingly. This is one half of the closed feedback loop that lets pwn-ai continuously make itself smarter (the other half is PWN::AI::Agent::Learning::Learning). PER-ENGINE SEGMENTATION ----------------------- A local Ollama model and a frontier model do NOT have the same per-tool success rate — blending them mis-advises the local model about itself. Every record now also increments an :engines[<engine>] sub-bucket; summary/to_context accept engine: to surface only that engine's telemetry so the TOOL EFFECTIVENESS block becomes a genuine per-engine learned policy.
 
 ## When to use
 
@@ -57,7 +57,7 @@ PWN::AI::Agent::Metrics.load(opts)
 - `changepoints`
 - `record_calibration`
 - `calibration`
-- `calibration_green`
+- `calibration_green?`
 - `scale_prediction`
 - `record_attempt`
 - `esr`
@@ -66,10 +66,18 @@ PWN::AI::Agent::Metrics.load(opts)
 - `previous_rates`
 - `scoreboard`
 - `health_line`
+- `request_class`
+- `mission_begin!`
+- `mission_count!`
+- `current_mission_class`
+- `mission_close!`
+- `record_mission`
+- `missions`
+- `mission_trend`
+- `mission_priors`
 - `reset`
 - `authors`
 - `help`
-- `calibration_green?`
 
 ## Source
 

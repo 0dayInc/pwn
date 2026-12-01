@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-pwn_driver = PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+pwn_driver = PWN::Runtime::Driver::Parser.new do |options|
   options.on('-dDEV', '--block-dev=DEV', '<Optional - MSR206 block device path (defaults to /dev/ttyUSB0)>') do |d|
     opts[:block_dev] = d
   end
@@ -40,7 +40,7 @@ begin
   parity = opts[:parity]
   flow_control = opts[:flow_control]
 
-  msr206_obj = PWN::Plugins::MSR206.connect(
+  msr206_obj = PWN::Hardware::MSR206.connect(
     block_dev: block_dev,
     baud: baud,
     data_bits: data_bits,
@@ -50,24 +50,24 @@ begin
   )
 
   puts "- Welcome to #{File.basename($PROGRAM_NAME)} -"
-  exec_resp = PWN::Plugins::MSR206.exec(
+  exec_resp = PWN::Hardware::MSR206.exec(
     msr206_obj: msr206_obj,
     cmd: :simulate_power_cycle_warm_reset
   )
 
   # Unsure if this switches the protocol from USI0 to USI1
-  # exec_resp = PWN::Plugins::MSR206.exec(
+  # exec_resp = PWN::Hardware::MSR206.exec(
   #   msr206_obj: msr206_obj,
   #   cmd: :proto_usi1
   # )
   # puts exec_resp.inspect
 
-  config_hash = PWN::Plugins::MSR206.get_config(
+  config_hash = PWN::Hardware::MSR206.get_config(
     msr206_obj: msr206_obj
   )
   puts "Configuration: #{config_hash.inspect}"
 
-  exec_resp = PWN::Plugins::MSR206.exec(
+  exec_resp = PWN::Hardware::MSR206.exec(
     msr206_obj: msr206_obj,
     cmd: :version_report
   )
@@ -77,7 +77,7 @@ begin
   menu_msg = ''
   loop do
     unless menu_msg.include?('ERROR')
-      exec_resp = PWN::Plugins::MSR206.exec(
+      exec_resp = PWN::Hardware::MSR206.exec(
         msr206_obj: msr206_obj,
         cmd: :green_flash
       )
@@ -99,32 +99,32 @@ begin
     case option
     when :R
       menu_msg = 'READ CARD'
-      track_data = PWN::Plugins::MSR206.read_card(
+      track_data = PWN::Hardware::MSR206.read_card(
         msr206_obj: msr206_obj
       )
     when :B
       menu_msg = 'BACKUP CARD TO FILE'
-      track_data = PWN::Plugins::MSR206.backup_card(
+      track_data = PWN::Hardware::MSR206.backup_card(
         msr206_obj: msr206_obj
       )
     when :C
       menu_msg = 'CLONE CARD'
-      track_data = PWN::Plugins::MSR206.clone_card(
+      track_data = PWN::Hardware::MSR206.clone_card(
         msr206_obj: msr206_obj
       )
     when :L
       menu_msg = 'LOAD DATA FROM FILE AND WRITE TO CARD'
-      track_data = PWN::Plugins::MSR206.load_card_from_file(
+      track_data = PWN::Hardware::MSR206.load_card_from_file(
         msr206_obj: msr206_obj
       )
     when :U
       menu_msg = 'UPDATE CARD'
-      track_data = PWN::Plugins::MSR206.update_card(
+      track_data = PWN::Hardware::MSR206.update_card(
         msr206_obj: msr206_obj
       )
     when :W
       menu_msg = 'WARM RESET'
-      exec_resp = PWN::Plugins::MSR206.exec(
+      exec_resp = PWN::Hardware::MSR206.exec(
         msr206_obj: msr206_obj,
         cmd: :simulate_power_cycle_warm_reset
       )
@@ -132,12 +132,12 @@ begin
       exit
     else
       menu_msg = '****** ERROR: Invalid Menu Option Selected ******'
-      exec_resp = PWN::Plugins::MSR206.exec(
+      exec_resp = PWN::Hardware::MSR206.exec(
         msr206_obj: msr206_obj,
         cmd: :green_off
       )
 
-      exec_resp = PWN::Plugins::MSR206.exec(
+      exec_resp = PWN::Hardware::MSR206.exec(
         msr206_obj: msr206_obj,
         cmd: :yellow_flash
       )
@@ -149,20 +149,20 @@ rescue SystemExit, Interrupt
   puts "\nGoodbye."
 ensure
   # Lights Off
-  exec_resp = PWN::Plugins::MSR206.exec(
+  exec_resp = PWN::Hardware::MSR206.exec(
     msr206_obj: msr206_obj,
     cmd: :green_off
   )
 
-  exec_resp = PWN::Plugins::MSR206.exec(
+  exec_resp = PWN::Hardware::MSR206.exec(
     msr206_obj: msr206_obj,
     cmd: :yellow_off
   )
 
-  exec_resp = PWN::Plugins::MSR206.exec(
+  exec_resp = PWN::Hardware::MSR206.exec(
     msr206_obj: msr206_obj,
     cmd: :red_off
   )
 
-  msr206_obj = PWN::Plugins::MSR206.disconnect(msr206_obj: msr206_obj) if msr206_obj
+  msr206_obj = PWN::Hardware::MSR206.disconnect(msr206_obj: msr206_obj) if msr206_obj
 end

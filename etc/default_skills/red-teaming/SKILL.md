@@ -39,7 +39,7 @@ engagement wrapper when the customer named it.
 
 ## Tooling
 
-- Intel: `PWN::Plugins::Shodan`, `Hunter`, `Github`, `IPInfo`
+- Intel: `PWN::Recon::Shodan`, `Hunter`, `Github`, `IPInfo`
 - Access: `NmapIt`, Burp, `TransparentBrowser`, `Metasploit`
 - C2 / sessions: Metasploit sessions when asked; stay reversible
 - Evidence: `PWN::Reports::*`, session JSONL, packet captures via

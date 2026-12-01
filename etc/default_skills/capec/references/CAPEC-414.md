@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-414 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::Fuzz, PWN::Plugins::AuthenticationHelper, hydra/ncrack via shell; social-engineering skill, PWN::Plugins::MailAgent
+PWN::Fuzz::Fuzz, PWN::Auth::Prompt, hydra/ncrack via shell; social-engineering skill, PWN::Comms::MailAgent
 
 ## Procedure
 

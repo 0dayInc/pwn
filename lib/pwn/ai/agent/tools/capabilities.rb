@@ -14,6 +14,6 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::PreflightChecker.manifest(refresh: args[:refresh] || args['refresh'])
+    PWN::Runtime::PreflightChecker.manifest(refresh: args[:refresh] || args['refresh'])
   }
 )

@@ -1,122 +1,167 @@
 # Configuration - `~/.pwn/pwn.yaml`
 
-Provider and plugin configuration lives in **one encrypted YAML file**, loaded by
-`PWN::Config.refresh_env` at driver startup and exposed in-process as the
-constant **`PWN::Env`** (whose nested settings are mutable) (a redacted copy is available as
-`PWN::EnvRedacted`).
+Provider and module configuration lives in **one encrypted YAML file**, loaded by
+`PWN::Config::Mgmt.refresh_env` at driver startup and exposed in-process as the
+module **`PWN::Config::Env`** (it answers Hash calls such as `[]`, `dig` and `fetch`;
+nested settings are mutable) with a redacted copy at `PWN::Config::Env::Redacted`.
+`PWN::Config::Mgmt` is configuration management (template, load, relocate, redact);
+`PWN::Vault` is only the encryption. Vault keys follow the module namespace with
+the `PWN::` root dropped: `PWN::AI::Providers::Grok` reads `ai.providers.grok`,
+`PWN::Bounty::HackerOne` reads `bounty.hackerone`, `PWN::SCM::Github` reads
+`scm.github`, `PWN::Runtime::REPL::Mesh` reads `runtime.repl.mesh`. `pwn setup
+--migrate --fix` (schema 24) moves older `ai.<engine>`, `plugins.*`, `ai.tui`,
+`ai_sandbox`, `memory` / `sessions` / `cron` keys onto those paths without
+changing their values.
 
-The file is **AES-encrypted at rest** by `PWN::Plugins::Vault`. Legacy CBC key/IV
+The file is **AES-encrypted at rest** by `PWN::Vault`. Legacy CBC key/IV
 values live in a sibling **`~/.pwn/pwn.yaml.decryptor`** file (or in
 `PWN_DECRYPTOR_KEY` / `PWN_DECRYPTOR_IV` env vars). Explicitly selected
 [YubiKey vaults](YubiKey-Vaults.md) instead use an authenticated hardware-derived
 AES-GCM envelope and need no software decryptor. Never edit ciphertext by hand;
 use the **`pwn-vault`** REPL command, which edits a private temporary copy,
-re-encrypts before replacing the original, and reloads `PWN::Env`. If `PWN::Config` rejects the
+re-encrypts before replacing the original, and reloads `PWN::Config::Env`. If `PWN::Config::Mgmt` rejects the
 edited file, the editor reopens until the vault loads cleanly, so you do not
 leave the REPL stuck on a decrypt / re-edit / encrypt loop.
 
-If `~/.pwn/pwn.yaml` does not exist on first run, `PWN::Config.default_env`
-writes a fully-commented template with every key below (values set to
-`'optional - ...'` / `'required - ...'` placeholder strings), encrypts it, and
-generates the legacy decryptor. `default_env(yubikey: { slot: 2 })` explicitly
+If `~/.pwn/pwn.yaml` does not exist on first run, `PWN::Config::Mgmt.default_env`
+writes the configuration template, encrypts it, and generates the legacy
+decryptor. Its `'optional - ...'` / `'required - ...'` strings are placeholders,
+not credentials. New vaults do not request provider enrollment.
+`default_env(yubikey: { slot: 2 })` explicitly
 selects hardware protection for a new vault and omits that sidecar; it does not
 provision the device slot or silently convert an existing file.
 
 > **Before configuring**, run `pwn setup` - the
-> [doctor](Installation.md#pwn-setup--the-post-install-doctor--provisioner)
-> reports whether `~/.pwn/`, `pwn.yaml`, its decryptor, and an AI-engine key
-> are present, and exits non-zero for CI if any are missing.
-> After `gem update pwn`, run `pwn setup --migrate --fix` - `PWN::Migrate`
-> deep-merges any keys the new `PWN::Config.env_template` added into your
+> [doctor](Installation.md#read-only-doctor-default)
+> reports local vault and active-engine credential status, not live provider
+> authorization. Gemini and Open WebUI OAuth credentials are labeled **model
+> catalog only**; a pending sign-in is not a credential. Direct Ollama cloud
+> access needs a key even though stock local Ollama does not. Use the
+> [catalog check](AI-Integration.md#test-model-catalog-access)
+> to test the configured route without sending a prompt to a model.
+> After `gem update pwn`, run `pwn setup --migrate --fix` - `PWN::Config::Migrate`
+> deep-merges any keys the new `PWN::Config::Mgmt.env_template` added into your
 > encrypted `pwn.yaml` **without overwriting your values**.
 
 ---
 
 ## Full annotated example
 
+Edit the existing provider block through `pwn-vault`. `~` below means unset.
+For device login, Google desktop consent or gateway token exchange, change only
+the intended provider's `oauth.enroll` to the YAML boolean `true` and supply
+its prerequisites. A client ID or a blank API key does not opt in.
+`enroll: false` prevents a catalog call from starting a new sign-in; it does
+not revoke or suppress an already cached grant. Anthropic and Ollama do not enroll.
+
 ```yaml
 # ~/.pwn/pwn.yaml  (shown DECRYPTED - file is AES-encrypted on disk)
 
 ai:
-  active: grok                     # Which engine backs `pwn-ai`. One of: openai | anthropic | grok | gemini | ollama | openwebui.
+  active: grok                     # Which engine backs `pwn-ai`. One of: openai | anthropic | grok | gemini | ollama | openwebui. Its settings live under ai.providers.<engine>.
   module_reflection: false         # Master gate for LLM self-analysis (SAST triage, Burp enrichment, Learning.llm_reflect).
 
-  grok:
-    base_uri: https://api.x.ai/v1  # xAI API base URL. Override for a self-hosted proxy / private endpoint.
-    key: xai-...                     # xAI API key. If blank AND no oauth.* below, PWN prompts interactively at load.
-    model: <model-id>              # Model id sent on every chat / tool-loop request. See provider docs / API for currently-supported ids.
-    system_role_content: 'You are an ethically hacking xAI Grok agent.'   # Base system prompt (MEMORY/SKILLS/LEARNING/EXTROSPECTION blocks are appended to this).
-    temp: 1.0                      # Sampling temperature passed to the chat endpoint.
-    max_prompt_length: 256000      # Soft input-context ceiling (chars) used for prompt truncation / chunking.
-    oauth:                         # RFC-8628 device-flow (SuperGrok subscription) - public client, no client_secret.
-      refresh_token: ~             # Durable OAuth refresh token; enables silent re-auth without an API key.
-      bearer_token: ~              # Short-lived OAuth access JWT; auto-refreshed each run when refresh_token is set.
-      client_id: b1a00492-073a-47ea-816f-4c329264a828   # xAI's PUBLIC OAuth client id for the "Grok CLI" application (not sensitive).
-      client_secret: ~             # Only for confidential-client OAuth flows; unused by the public Grok-CLI client.
-      scope: 'openid profile email offline_access grok-cli:access api:access'   # OAuth scope string requested during device-flow enrollment.
-      token_uri: https://auth.x.ai/oauth2/token          # OAuth token endpoint (override for enterprise IdP).
-      enroll: false                # true → force RFC-8628 device-flow enrollment on load even when `key:` is set.
+  sandbox: off                     # pwn-ai capability sandbox for shell / pwn_eval: off | permissive | strict (strict/permissive run isolated workers under PWN::AI::Sandbox).
+  providers:                       # One mapping per engine. Vault key = ai.providers.<engine>.<setting>; /vault edit ai providers <engine> opens it.
+    grok:
+      base_uri: https://api.x.ai/v1  # Use the official API for account testing.
+      key: ~                         # Independent xAI API key; leave unset for an account-only test.
+      model: <model-id>              # Model id sent on every chat / tool-loop request. See provider docs / API for currently-supported ids.
+      system_role_content: 'You are an ethically hacking xAI Grok agent.'   # Base system prompt (MEMORY/SKILLS/LEARNING/EXTROSPECTION blocks are appended to this).
+      temp: 1.0                      # Sampling temperature passed to the chat endpoint.
+      max_prompt_length: 256000      # Soft input-context ceiling (chars) used for prompt truncation / chunking.
+      oauth:                         # RFC 8628 public client; no client_secret.
+        enroll: false                # Set true to allow device login if a grant cannot be reused.
+        client_id: ~                 # Built-in public client unless explicitly overridden.
+        scope: 'openid profile email offline_access grok-cli:access api:access'
+        token_uri: https://auth.x.ai/oauth2/token
+        bearer_token: ~              # Filled by a successful grant; reused while usable.
+        refresh_token: ~             # Used for silent refresh when needed.
 
-  openai:
-    base_uri: https://api.openai.com/v1   # OpenAI API base URL. Override for Azure OpenAI / VPC gateway / local proxy.
-    key: sk-...                             # OpenAI API key (`sk-...`). Prompted interactively if blank.
-    model: <model-id>                     # Model id sent on every chat / tool-loop request. See provider docs / API for currently-supported ids.
-    system_role_content: 'You are an ethically hacking OpenAI agent.'   # Base system prompt for this engine.
-    temp: 1.0                             # Sampling temperature.
-    max_prompt_length: 128000             # Soft input-context ceiling (chars) for truncation / chunking.
-    max_tokens: 16384                     # Max OUTPUT tokens per response. Mapped to OpenAI wire param `max_completion_tokens`.
+    openai:
+      base_uri: https://api.openai.com/v1   # Built-in routing selects the account backend when OAuth is used.
+      key: ~                                # Independent Platform API key; leave unset for an account-only test.
+      oauth:
+        enroll: false                       # Set true to allow foreground device login if needed.
+        client_id: ~                        # Built-in public client; no client_secret needed.
+        account_id: ~                       # Optional account/workspace selection for the grant.
+        issuer: ~                           # Default: https://auth.openai.com
+        token_uri: ~                        # Default: https://auth.openai.com/oauth/token
+        bearer_token: ~                     # Cached grant; not a Platform API key.
+        refresh_token: ~
+      model: <model-id>                     # Model id sent on every chat / tool-loop request. See provider docs / API for currently-supported ids.
+      system_role_content: 'You are an ethically hacking OpenAI agent.'   # Base system prompt for this engine.
+      temp: 1.0                             # Sampling temperature.
+      max_prompt_length: 128000             # Soft input-context ceiling (chars) for truncation / chunking.
+      max_tokens: 16384                     # Max OUTPUT tokens per response. Mapped to OpenAI wire param `max_completion_tokens`.
 
-  anthropic:
-    base_uri: https://api.anthropic.com/v1   # Anthropic API base URL. Override for Bedrock / private gateway.
-    key: sk-ant-...                            # Anthropic API key (`sk-ant-...`). Prompted interactively if blank.
-    model: <model-id>                        # Model id sent on every chat / tool-loop request. See provider docs / API for currently-supported ids.
-    system_role_content: 'You are an ethically hacking Anthropic agent.'   # Base system prompt for this engine.
-    temp: 1.0                                # Sampling temperature.
-    max_tokens: 8192                         # Max OUTPUT tokens per response. Raise if tool-call JSON truncates.
-    max_prompt_length: 200000                # Soft input-context ceiling (chars) for truncation / chunking.
+    anthropic:
+      base_uri: https://api.anthropic.com/v1   # Required destination when a Platform access token is selected.
+      key: ~                                   # Independent Console API key, used when no Platform token is selected.
+      oauth:
+        platform_access_token: ~               # Optional short-lived Claude API workspace token. Obtain and renew outside PWN.
+      model: <model-id>                        # Model id sent on every chat / tool-loop request. See provider docs / API for currently-supported ids.
+      system_role_content: 'You are an ethically hacking Anthropic agent.'   # Base system prompt for this engine.
+      temp: 1.0                                # Sampling temperature.
+      max_tokens: 8192                         # Max OUTPUT tokens per response. Raise if tool-call JSON truncates.
+      max_prompt_length: 200000                # Soft input-context ceiling (chars) for truncation / chunking.
 
-  gemini:
-    base_uri: https://generativelanguage.googleapis.com/v1beta   # Google Generative Language API base URL.
-    key: AIza...                               # Google AI Studio API key (`AIza...`). Prompted interactively if blank.
-    model: <model-id>                        # Model id sent on every chat / tool-loop request. See provider docs / API for currently-supported ids.
-    system_role_content: 'You are an ethically hacking Gemini agent.'   # Base system prompt for this engine.
-    temp: 1.0                                # Sampling temperature.
-    max_prompt_length: 1000000               # Soft input-context ceiling (chars) - Gemini supports very large contexts.
+    gemini:
+      base_uri: https://generativelanguage.googleapis.com/v1beta   # Google Generative Language API base URL.
+      key: ~                                   # Gemini API key; required for noncatalog calls.
+      oauth:                                   # Optional desktop grant for get_models / get_model only.
+        enroll: false                          # Set true for foreground consent with your own Desktop app client.
+        client_id: ~                           # From your Google Cloud project with the Generative Language API enabled.
+        client_secret: ~                       # Matching Desktop app client secret, not a Workspace credential.
+        quota_project: ~                       # Optional project ID sent as x-goog-user-project on OAuth catalog reads.
+        bearer_token: ~                        # These three fields are filled by a successful grant.
+        refresh_token: ~
+        expires_at: ~
+      model: <model-id>                        # Model id sent on every chat / tool-loop request. See provider docs / API for currently-supported ids.
+      system_role_content: 'You are an ethically hacking Gemini agent.'   # Base system prompt for this engine.
+      temp: 1.0                                # Sampling temperature.
+      max_prompt_length: 1000000               # Soft input-context ceiling (chars) - Gemini supports very large contexts.
 
-  ollama:
-    base_uri: http://127.0.0.1:11434         # Direct Ollama server. Optional; this is the stock default. No vendor key.
-    key: ~                                   # Only if a reverse-proxy sits in front of Ollama. Stock ollama needs none.
-    model: <local-model-tag>                 # Local model tag exactly as `ollama list` shows it.
-    embed_model: nomic-embed-text            # Embedding model for PWN::MemoryIndex (relevance-ranked MEMORY). Must be pulled locally.
-    system_role_content: 'You are an ethically hacking Ollama agent.'   # Base system prompt for this engine.
-    temp: 1.0                                # Sampling temperature (used on the FINAL text-only turn - tool-bearing turns are pinned low for deterministic routing).
-    tool_temp: 0.1                           # Lower temperature on tool-bearing turns for stable routing.
-    num_ctx: 32768                           # Context window passed to /api/chat options.num_ctx. Ollama's default (2048) is too small for the pwn-ai system prompt.
-    num_predict: 4096                        # Decode-length cap so a thinking model cannot stream forever.
-    keep_alive: 30m                          # How long ollama keeps the model resident between iterations (avoids reload latency mid-turn).
-    result_max: 4000                         # Tool-result cap for local models (frontier keeps Result::DEFAULT_MAX).
-    prompt_budget:                           # Per-block caps applied by PromptBuilder.budget so a small model spends attention on the request, not the harness.
-      memory: 6                              # Max MEMORY entries injected (relevance-ranked via PWN::MemoryIndex when available).
-      metrics: 3                             # Max TOOL EFFECTIVENESS rows.
-      mistakes: 3                            # Max KNOWN MISTAKES / FIXES rows.
-      learning: 2                            # Max recent LEARNING outcomes shown.
-      extro: false                           # Gate the (heaviest) EXTROSPECTION block entirely for local models.
-    max_prompt_length: 32000                 # Soft input-context ceiling (chars) - tune per local model's real context window.
+    ollama:
+      base_uri: http://127.0.0.1:11434         # Stock local default; use https://ollama.com for direct cloud access.
+      key: ~                                   # No key for stock local. Direct cloud requires an Ollama API key; a protected proxy needs its own key.
+      model: <local-model-tag>                 # Local model tag exactly as `ollama list` shows it.
+      embed_model: nomic-embed-text            # Embedding model for PWN::AI::Memory::Index (relevance-ranked MEMORY). Must be pulled locally.
+      system_role_content: 'You are an ethically hacking Ollama agent.'   # Base system prompt for this engine.
+      temp: 1.0                                # Sampling temperature (used on the FINAL text-only turn - tool-bearing turns are pinned low for deterministic routing).
+      tool_temp: 0.1                           # Lower temperature on tool-bearing turns for stable routing.
+      num_ctx: 32768                           # Context window passed to /api/chat options.num_ctx. Ollama's default (2048) is too small for the pwn-ai system prompt.
+      num_predict: 4096                        # Decode-length cap so a thinking model cannot stream forever.
+      keep_alive: 30m                          # How long ollama keeps the model resident between iterations (avoids reload latency mid-turn).
+      result_max: 4000                         # Tool-result cap for local models (frontier keeps Result::DEFAULT_MAX).
+      prompt_budget:                           # Per-block caps applied by PromptBuilder.budget so a small model spends attention on the request, not the harness.
+        memory: 6                              # Max MEMORY entries injected (relevance-ranked via PWN::AI::Memory::Index when available).
+        metrics: 3                             # Max TOOL EFFECTIVENESS rows.
+        mistakes: 3                            # Max KNOWN MISTAKES / FIXES rows.
+        learning: 2                            # Max recent LEARNING outcomes shown.
+        extro: false                           # Gate the (heaviest) EXTROSPECTION block entirely for local models.
+      max_prompt_length: 32000                 # Soft input-context ceiling (chars) - tune per local model's real context window.
 
-  openwebui:
-    base_uri: https://openwebui.local        # REQUIRED - Open WebUI gateway (separate provider from ollama).
-    key: eyJ...                                # REQUIRED - Open WebUI JWT (Settings -> Account -> API Key).
-    model: <model-id-or-tag>                 # Model id / tag Open WebUI exposes.
-    embed_model: nomic-embed-text            # Used when a direct ollama embed_model is unset.
-    system_role_content: 'You are an ethically hacking Open WebUI agent.'
-    temp: 1.0
-    tool_temp: 0.1
-    num_ctx: 32768
-    num_predict: 4096
-    keep_alive: 30m
-    result_max: 4000
-    prompt_budget: { memory: 6, metrics: 3, mistakes: 3, learning: 2, extro: false }
-    max_prompt_length: 32000
+    openwebui:
+      base_uri: https://openwebui.local        # REQUIRED - Open WebUI gateway (separate provider from ollama).
+      key: ~                                   # Gateway API key or JWT; required outside catalog reads.
+      oauth:                                   # Exchanged session for get_models and get_model only.
+        enroll: false                          # Set true only with admin-confirmed exchange and explicit client trust.
+        provider: ~                            # Gateway's configured identity-provider ID, not a client ID or a URL.
+        bearer_token: ~                        # Returned gateway session, never the upstream IdP token.
+        expires_at: ~                          # Gateway-issued finite future expiry (Unix seconds).
+        gateway_uri: ~                         # Saved binding to the exact HTTPS gateway, including any base path.
+      model: <model-id-or-tag>                 # Model id / tag Open WebUI exposes.
+      embed_model: nomic-embed-text            # Used when a direct ollama embed_model is unset.
+      system_role_content: 'You are an ethically hacking Open WebUI agent.'
+      temp: 1.0
+      tool_temp: 0.1
+      num_ctx: 32768
+      num_predict: 4096
+      keep_alive: 30m
+      result_max: 4000
+      prompt_budget: { memory: 6, metrics: 3, mistakes: 3, learning: 2, extro: false }
+      max_prompt_length: 32000
 
   reflect_engine: ~                # Teacher-student reflection: EXECUTE on ai.active, but write durable lessons via THIS engine (nil = same as active). Lets a local model act while a frontier model authors the Memory :lesson entries it reads back.
 
@@ -129,10 +174,12 @@ ai:
     task_summary_verbose: false    # Mid-flight Progress/Finished lines (default: only plan + about_to).
     task_summary_llm: true         # LLM tangible-task decompose (default on). false = offline fallback.
     max_depth: 3                   # Recursion guard: how many levels deep agent_ask/agent_debate sub-agents may spawn sub-agents.
-    auto_introspect: true          # Run Learning.auto_introspect (outcome logging + lesson mining) after every final answer.
+    auto_introspect: true          # Run Learning::Learning.auto_introspect (outcome logging + lesson mining) after every final answer.
     auto_extrospect: true          # Ambient baseline after every final answer (host/repo/env ONLY - never launches burpsuite/zaproxy/msf/gqrx). Sense tools stay on-demand.
     defer_introspect: true         # Run auto_introspect on a background thread AFTER the user-visible reply (default on). Specs/cron stay inline.
     prompt_cache: true             # Engine-native prefix cache. Anthropic cache_control, OpenAI prompt_cache_key, Grok x-grok-conv-id, Gemini systemInstruction split. Ollama / Open WebUI have none.
+    mission_ledger: true           # One JSON row per top-level MISSION CONTROL request in ~/.pwn/logs/mission_metrics.jsonl (Metrics.record_mission). false disables the ledger.
+    mission_priors: true           # Inject the MISSION PRIORS block (cost / proven tools of host-verified completions of this request class) into act/recon prompts once 3 completions exist.
     shell_bash: false              # true -> run shell via bash -lc. Default is /bin/sh.
     plan_first: ~                  # Plan-then-act pre-pass. nil = auto (true when ai.active is ollama or openwebui).
     tool_router: ~                 # Dynamic tool-set slimming. nil = auto (true for ollama / openwebui).
@@ -150,6 +197,7 @@ ai:
     escalation_persona: escalator  # Swarm persona for a 3-line corrective hint after enough in-turn failures. nil = disabled.
     local_introspect: failure_only # End-of-turn auto_introspect policy for local engines: always | failure_only | every_n.
     policy: true                   # Live tabular Q / REINFORCE. Advisory only; never replaces TaskSummarizer / plan_first. false disables.
+    skill_review: recommend        # SkillReview mode after introspection: off | recommend | auto-safe. A routine success never creates a skill.
     toolsets: ~                    # Allow-list of toolsets exposed to the agent. nil = all. Valid: cron, curriculum, extrospection, http, learning, manifest, mcp, memory, metrics, policy, pwn, reward, sessions, skills, swarm, terminal.
     extrospection:
       web:
@@ -190,75 +238,139 @@ ai:
           spiderfoot_modules: sfp_dnsresolve,sfp_crt,sfp_hackertarget,sfp_dnsdumpster,sfp_wayback,sfp_social
           amass_passive: true      # false → active enum (touches target DNS - OPSEC).
 
-plugins:
-  asm:
-    arch: x86_64                   # Target architecture for `pwn-asm` inline assembler/disassembler. Default: PWN::Plugins::DetectOS.arch.
-    endian: little                 # Endianness for `pwn-asm` (little | big). Default: PWN::Plugins::DetectOS.endian.
-  blockchain:
-    bitcoin:
-      rpc_host: localhost          # bitcoind JSON-RPC host for PWN::Blockchain::BTC.
-      rpc_port: 8332               # bitcoind JSON-RPC port.
-      rpc_user: ...                  # bitcoind RPC username (rpcauth / rpcuser in bitcoin.conf).
-      rpc_pass: ...                  # bitcoind RPC password. Redacted in PWN::EnvRedacted.
+  memory:
+    enabled: true                  # Reserve - persistent-memory subsystem on/off (currently always active; future gate).
+    provider: file                 # Storage backend for PWN::AI::Memory: file (~/.pwn/memory.json). `sqlite` reserved.
+  sessions:
+    enabled: true                  # Reserve - transcript recording on/off (currently always active; future gate).
+    provider: jsonl                # Transcript format under ~/.pwn/sessions/ (one .jsonl per session).
+  cron:
+    enabled: true                  # Reserve - scheduled-job subsystem on/off (currently always active; future gate).
+    provider: yaml                 # Job store format for PWN::AI::Cron (~/.pwn/cron/jobs.yml).
+
+runtime:
+  repl:
+    asm:                           # `pwn-asm` inline assembler / disassembler.
+      arch: x86_64                 # Target architecture. Default: PWN::Runtime::DetectOS.arch.
+      endian: little               # little | big. Default: PWN::Runtime::DetectOS.endian.
+      theme: { prompt: white, marker: green, input: yellow, splat: yellow }   # pwn-asm colors (schema 23 defaults).
+    mesh:                          # `pwn-mesh` Meshtastic REPL (formerly plugins.meshtastic).
+      admin_key: ...                   # Public key authorised to send admin messages to mesh nodes via `pwn-mesh`.
+      transport: auto                  # auto | serial | bluetooth | tcp | mqtt — `auto` probes serial → bluetooth → tcp → mqtt; `/transport` pins one.
+      dispatch_to_pwn_ai: false        # `/toggle-dispatch-to-pwn-ai` — encrypted + ai_whitelist + `@ai` prefix → pwn-ai via Env ai.active; DMs if the channel is on ai_whitelist.
+      ai_whitelist: []                 # Channel names pwn-ai may answer on (e.g. LongFast). Empty = none.
+      serial:
+        port: /dev/ttyACM0           # Serial device path (`Meshtastic::Serial.connect` block_dev).
+        baud: 115200                 # Serial baud rate.
+        bits: 8                      # Serial data bits (`data_bits`).
+        stop: 1                      # Serial stop bits (`stop_bits`).
+        parity: none                 # Serial parity (none | even | odd).
+      bluetooth:
+        address: AA:BB:CC:DD:EE:FF   # BLE MAC/address for `Meshtastic::Bluetooth.connect`.
+      tcp:
+        host: 127.0.0.1              # IP/hostname for `Meshtastic::TCP.connect`.
+        port: 4403                   # TCP port for a Meshtastic node (default 4403).
+      mqtt:
+        host: mqtt.meshtastic.org    # MQTT broker hostname for Meshtastic-over-MQTT.
+        port: 1883                   # MQTT broker port (8883 for TLS).
+        tls: false                   # Use TLS to the MQTT broker.
+        user: meshdev                # MQTT username (public Meshtastic broker default shown).
+        pass: large4cats             # MQTT password (public Meshtastic broker default shown). Redacted.
+        client_id:                   # Optional MQTT client id (`Meshtastic::MQTT.connect`).
+        keep_alive: 60               # Optional MQTT keep-alive seconds.
+        ack_timeout: 5               # Optional MQTT ack timeout seconds.
+      channel:
+        active: LongFast             # Which named channel block below `pwn-mesh` uses for TX/RX.
+        LongFast:                    # Channel definition - name is arbitrary, referenced by `active:` above.
+          psk: 'AQ=='                # Channel pre-shared key (base64). 'AQ==' = Meshtastic default public key. Redacted.
+          region: US/UT              # Opaque MQTT topic prefix, NOT a firmware regulatory-band selector.
+          topic: 2/e/#               # MQTT topic filter to subscribe/publish for this channel.
+          channel_num: 8             # Legacy channel metadata, NOT a radio slot.
+          radio_index: 0            # Explicit enabled radio slot when needed; verify device configuration.
+          from: '!deadbeef'          # Sender node id used on outbound packets. Optional - defaults to !<mqtt client_id>.
+          short_name:                # Optional display name for that from node. When set, it replaces the last four bytes of from.
+        PWN:                         # Example second (private) channel definition.
+          psk: ...                     # Private channel pre-shared key (base64). Redacted.
+          region: US/UT              # Opaque MQTT topic prefix for this channel.
+          topic: 2/e/PWN/#           # MQTT topic filter for this channel.
+          channel_num: 99            # Legacy metadata; use radio_index for an explicit enabled device slot.
+      theme:                       # pwn-mesh TUI colors (schema 23/24 defaults). local / peer color RX lines by sender.
+        border: cyan
+        title: cyan
+        header: cyan
+        compose: cyan
+        selection: cyan
+        status: green
+        category: white
+        value: white
+        notice: cyan
+        footer: white
+        warning: red
+        local: green               # Lines sent by this node.
+        peer: yellow               # Lines received from other nodes.
+    aiconsole:
+      theme:                       # pwn-ai curses console colors (formerly ai.tui.theme). See pwn-ai-Agent.md for the role table.
+        border: black
+        title: red
+        operator: red
+        request: white
+        assistant: white
+        task: green
+        tool: cyan
+        result: yellow
+        notice: cyan
+        warning: red
+        category: yellow
+        value: white
+        composer: white
+        header: white
+        footer: white
+        prompt: red
+        selection: red
+        status: yellow
+
+blockchain:
+  btc:                             # formerly plugins.blockchain.bitcoin
+    rpc_host: localhost            # bitcoind JSON-RPC host for PWN::Blockchain::BTC.
+    rpc_port: 8332                 # bitcoind JSON-RPC port.
+    rpc_user: ...                  # bitcoind RPC username (rpcauth / rpcuser in bitcoin.conf).
+    rpc_pass: ...                  # bitcoind RPC password. Redacted in PWN::Config::Env::Redacted.
+
+recon:
   hunter:
-    api_key: ...                     # hunter.how API key - passed as api_key: to PWN::Plugins::Hunter.search.
-  jira_data_center:
-    base_uri: https://jira.company.com/rest/api/latest   # Jira Data Center REST base URL.
-    token: ...                       # Jira Personal Access Token for PWN::Plugins::JiraDataCenter. Redacted.
-  meshtastic:
-    admin_key: ...                   # Public key authorised to send admin messages to mesh nodes via `pwn-mesh`.
-    transport: auto                  # auto | serial | bluetooth | tcp | mqtt — `auto` probes serial → bluetooth → tcp → mqtt; `/transport` pins one.
-    dispatch_to_pwn_ai: false        # `/toggle-dispatch-to-pwn-ai` — encrypted + ai_whitelist + `@ai` prefix → pwn-ai via Env ai.active; DMs if the channel is on ai_whitelist.
-    ai_whitelist: []                 # Channel names pwn-ai may answer on (e.g. LongFast). Empty = none.
-    serial:
-      port: /dev/ttyACM0           # Serial device path (`Meshtastic::Serial.connect` block_dev).
-      baud: 115200                 # Serial baud rate.
-      bits: 8                      # Serial data bits (`data_bits`).
-      stop: 1                      # Serial stop bits (`stop_bits`).
-      parity: none                 # Serial parity (none | even | odd).
-    bluetooth:
-      address: AA:BB:CC:DD:EE:FF   # BLE MAC/address for `Meshtastic::Bluetooth.connect`.
-    tcp:
-      host: 127.0.0.1              # IP/hostname for `Meshtastic::TCP.connect`.
-      port: 4403                   # TCP port for a Meshtastic node (default 4403).
-    mqtt:
-      host: mqtt.meshtastic.org    # MQTT broker hostname for Meshtastic-over-MQTT.
-      port: 1883                   # MQTT broker port (8883 for TLS).
-      tls: false                   # Use TLS to the MQTT broker.
-      user: meshdev                # MQTT username (public Meshtastic broker default shown).
-      pass: large4cats             # MQTT password (public Meshtastic broker default shown). Redacted.
-      client_id:                   # Optional MQTT client id (`Meshtastic::MQTT.connect`).
-      keep_alive: 60               # Optional MQTT keep-alive seconds.
-      ack_timeout: 5               # Optional MQTT ack timeout seconds.
-    channel:
-      active: LongFast             # Which named channel block below `pwn-mesh` uses for TX/RX.
-      LongFast:                    # Channel definition - name is arbitrary, referenced by `active:` above.
-        psk: 'AQ=='                # Channel pre-shared key (base64). 'AQ==' = Meshtastic default public key. Redacted.
-        region: US/UT              # Opaque MQTT topic prefix, NOT a firmware regulatory-band selector.
-        topic: 2/e/#               # MQTT topic filter to subscribe/publish for this channel.
-        channel_num: 8             # Legacy channel metadata, NOT a radio slot.
-        radio_index: 0            # Explicit enabled radio slot when needed; verify device configuration.
-        from: '!deadbeef'          # Sender node id used on outbound packets. Optional - defaults to !<mqtt client_id>.
-        short_name:                # Optional display name for that from node. When set, it replaces the last four bytes of from.
-      PWN:                         # Example second (private) channel definition.
-        psk: ...                     # Private channel pre-shared key (base64). Redacted.
-        region: US/UT              # Opaque MQTT topic prefix for this channel.
-        topic: 2/e/PWN/#           # MQTT topic filter for this channel.
-        channel_num: 99            # Legacy metadata; use radio_index for an explicit enabled device slot.
+    api_key: ...                   # hunter.how API key - passed as api_key: to PWN::Recon::Hunter.search.
   shodan:
-    api_key: ...                     # Shodan API key - passed as api_key: to PWN::Plugins::Shodan.*. Redacted.
+    api_key: ...                   # Shodan API key - PWN::Recon::Shodan.* and the extro_osint shodan feed. Redacted.
 
-memory:
-  enabled: true                    # Reserve - persistent-memory subsystem on/off (currently always active; future gate).
-  provider: file                   # Storage backend for PWN::Memory: file (~/.pwn/memory.json). `sqlite` reserved.
+triage:
+  jiradatacenter:                  # formerly plugins.jira_data_center
+    base_uri: https://jira.company.com/rest/api/latest   # Jira Data Center REST base URL.
+    token: ...                     # Jira Personal Access Token for PWN::Triage::JiraDataCenter. Redacted.
 
-sessions:
-  enabled: true                    # Reserve - transcript recording on/off (currently always active; future gate).
-  provider: jsonl                  # Transcript format under ~/.pwn/sessions/ (one .jsonl per session).
+bounty:
+  hackerone:                       # PWN::Bounty::HackerOne Hacker API (ENV HACKERONE_USERNAME / HACKERONE_API_TOKEN also honored).
+    username: ...                  # HackerOne username.
+    api_key: ...                   # HackerOne API token (`token:` is accepted as an alias). Redacted.
 
-cron:
-  enabled: true                    # Reserve - scheduled-job subsystem on/off (currently always active; future gate).
-  provider: yaml                   # Job store format for PWN::Cron (~/.pwn/cron/jobs.yml).
+scm:
+  github:
+    personal_access_token: ...     # PWN::SCM::Github REST calls (`ghp_...`). Redacted.
+
+cloud:
+  gcp:
+    googleworkspace:               # PWN::Cloud::GCP::GoogleWorkspace loopback OAuth (formerly plugins.google_workspace).
+      oauth:
+        client_id: ...             # Google Cloud OAuth 2.0 client id (Desktop app).
+        client_secret: ...         # Matching client secret. Redacted.
+        refresh_token: ~           # Durable refresh token; filled by a successful consent.
+        bearer_token: ~            # Short-lived access token; auto-refreshed.
+        expires_at: ~              # Unix epoch seconds when bearer_token expires.
+        redirect_uri: ~            # Loopback listener (default http://127.0.0.1:<ephemeral>).
+        scope: ~                   # Optional space-delimited scope override.
+        services: ~                # email,calendar,drive,docs,sheets or all.
+
+engagement:
+  enforce: block                   # PWN::Engagement scope check for scans and pwn-ai tools: block (default) or off. Hosts outside an active engagement's scope are refused unless off.
 
 targets:                           # Optional - engagement-scope URLs/hosts. Merged into :web snapshot anchors
   - https://target.example.com     #   ONLY when ai.agent.extrospection.web.allow_targets: true.
@@ -269,15 +381,16 @@ targets:                           # Optional - engagement-scope URLs/hosts. Mer
 ## Reading / writing at runtime
 
 ```ruby
-PWN::Env[:ai][:active]                          # => :grok
-PWN::Env.dig(:ai, :agent, :max_iters)           # => 777
-PWN::EnvRedacted[:ai][:grok][:key]              # => ">>> REDACTED >>> ..."
+PWN::Config::Env[:ai][:active]                          # => :grok
+PWN::Config::Env.dig(:ai, :agent, :max_iters)           # => 777
+PWN::Config::Env.dig(:ai, :providers, :grok, :model)      # active engine settings live under ai.providers
+PWN::Config::Env::Redacted[:ai][:providers][:grok][:key]  # => ">>> REDACTED >>> ..."
 
 # Edit + re-encrypt + reload without leaving the REPL:
 pwn-vault
 
 # Force a reload from disk (e.g. after pwn-vault in another shell):
-PWN::Config.refresh_env
+PWN::Config::Mgmt.refresh_env
 ```
 
 ---
@@ -287,46 +400,51 @@ PWN::Config.refresh_env
 The Consumed by column includes private implementation helpers (for example
 Loop `plan_first`/`escalate` and Extrospection probes), not only public APIs.
 Use module `.help` for callable entry points. This annotated example is not a
-verbatim copy of every runtime default; the installed `Config.env_template` is
-the default schema, and migrations preserve existing operator values.
+verbatim copy of every runtime default; the installed `PWN::Config::Mgmt.env_template`
+is the default schema, and migrations preserve existing operator values.
 
 
 ### `ai` - AI engines & agent loop
 
 | Key path | Type | Default | Consumed by | Purpose |
 |---|---|---|---|---|
-| `ai.active` | String | `grok` | `PWN::Config.refresh_env`, `PWN::AI::Agent::Loop`, `PWN::Plugins::REPL`, `PWN::Cron` | Which AI engine backs `pwn-ai`. One of `openai` · `anthropic` · `grok` · `gemini` · `ollama` · `openwebui`. |
-| `ai.module_reflection` | Boolean | `false` | `PWN::AI::Agent::Reflect`, `PWN::SAST::*`, `PWN::Plugins::BurpSuite` | Master gate for LLM-driven self-analysis (SAST triage, Burp finding enrichment, `Learning.llm_reflect`). |
-| `ai.<engine>.base_uri` | String | provider default | `PWN::AI::<Engine>.rest_call` | Override the API base URL (self-hosted proxy, private endpoint, Azure/VPC gateway). Optional for stock `ollama` (`http://127.0.0.1:11434`). **Required** for `openwebui`. |
-| `ai.<engine>.key` | String | - | `PWN::AI::<Engine>` | API key / bearer token. Stock `ollama` needs none. `openwebui` requires a JWT. If blank AND no OAuth is configured on a key-backed engine, PWN prompts interactively at load. |
-| `ai.<engine>.model` | String | provider default | `PWN::AI::<Engine>.chat` / `.chat_tool_loop` | Model id sent on every request. Use whatever id the provider / `ollama list` currently exposes - PWN never hard-codes a specific model. |
-| `ai.<engine>.system_role_content` | String | ethical-hacker persona | `PWN::AI::Agent::PromptBuilder`, `PWN::Plugins::REPL` | Base system prompt prepended to MEMORY / SKILLS / LEARNING / EXTROSPECTION blocks. |
-| `ai.<engine>.temp` | Float | `1.0` | `PWN::AI::<Engine>.chat` | Sampling temperature. |
-| `ai.<engine>.max_prompt_length` | Integer | per-engine | `PWN::AI::<Engine>`, `PWN::Plugins::REPL` | Soft input-context ceiling used for prompt truncation / chunking. |
-| `ai.anthropic.max_tokens` | Integer | `8192` | `PWN::AI::Anthropic.chat_with_tools` | Max **output** tokens per response. Raise if tool-call JSON truncates. |
-| `ai.openai.max_tokens` | Integer | `16384` | `PWN::AI::OpenAI.chat` | Max **output** tokens per response. Mapped to OpenAI's wire param `max_completion_tokens` (legacy env key `max_completion_tokens` still accepted). |
-| `ai.ollama.embed_model` | String | provider default | `PWN::MemoryIndex` | Local embedding model tag used to build `~/.pwn/memory.idx` for **relevance-ranked** MEMORY injection. Falls back to substring recall when unset / unreachable. |
-| `ai.ollama.num_ctx` | Integer | `32768` | `PWN::AI::Ollama.chat_with_tools` | Context window sent as `options.num_ctx` on the native `/api/chat` call. Ollama's own default (2048) truncates the pwn-ai system prompt. |
-| `ai.ollama.keep_alive` | String | `30m` | `PWN::AI::Ollama.chat_with_tools` | How long the model stays resident in ollama between iterations of a single turn. |
-| `ai.ollama.num_predict` | Integer | `4096` | `PWN::AI::Ollama.chat_with_tools` | Decode-length cap so a thinking model cannot stream forever. |
-| `ai.ollama.tool_temp` | Float | `0.1` | `PWN::AI::Ollama.chat_with_tools` | Sampling temperature on tool-bearing turns (final text-only turn uses `temp`). |
-| `ai.ollama.result_max` | Integer | `4000` | `PWN::AI::Agent::Result` | Tool-result cap for local models. |
-| `ai.openwebui.*` | (same shape as `ollama`) | JWT + `base_uri` required | `PWN::AI::OpenWebUI` | Separate provider from `ollama`. OpenAI-compatible `/api/v1/chat/completions` plus proxied `/ollama/api/*` (including embed). |
-| `ai.ollama.prompt_budget` | Hash | `{memory:6, metrics:3, mistakes:3, learning:2, extro:false}` | `PWN::AI::Agent::PromptBuilder.budget` | Per-block caps on injected context so a small local model spends its attention on the request, not the harness. Any engine may set this. |
-| `ai.reflect_engine` | Symbol \| `nil` | `nil` (= `ai.active`) | `PWN::AI::Agent::Reflect.on`, `Learning.reflect` | **Teacher-student** override: run the task on `ai.active`, but generate durable lessons via *this* engine. Lets a local model execute while a frontier model writes the Memory it reads back. |
-| `ai.grok.oauth.refresh_token` | String | - | `PWN::AI::Grok.resolve_auth` | Durable OAuth refresh token (from `PWN::AI::Grok.obtain_oauth_bearer_token` device flow). Enables silent re-auth without an API key. |
-| `ai.grok.oauth.bearer_token` | String | - | `PWN::AI::Grok.resolve_auth` | Short-lived OAuth access JWT. Auto-refreshed each run when `refresh_token` is present; live-cached back into this hash. |
-| `ai.grok.oauth.client_id` | String | Grok-CLI public id | `PWN::AI::Grok` | Override the public OAuth client id used for device-flow / refresh. |
-| `ai.grok.oauth.client_secret` | String | - | `PWN::Config.refresh_env`, `PWN::AI::Grok` | Only for confidential-client OAuth flows. Unused by the default public Grok-CLI client. |
-| `ai.grok.oauth.scope` | String | see example | `PWN::AI::Grok` | OAuth scope string requested during device-flow enrollment. |
-| `ai.grok.oauth.token_uri` | String | `https://auth.x.ai/oauth2/token` | `PWN::AI::Grok` | OAuth token endpoint (override for enterprise IdP). |
-| `ai.grok.oauth.enroll` | Boolean | `false` | `PWN::AI::Grok` | `true` → always run RFC-8628 device-flow enrollment on load, even when `ai.grok.key` is set. |
+| `ai.active` | String | `grok` | `PWN::Config::Mgmt.refresh_env`, `PWN::AI::Agent::Loop`, `PWN::Runtime::REPL`, `PWN::AI::Cron` | Which AI engine backs `pwn-ai`. One of `openai` · `anthropic` · `grok` · `gemini` · `ollama` · `openwebui`. |
+| `ai.module_reflection` | Boolean | `false` | `PWN::AI::Agent::Learning::Reflect`, `PWN::SAST::*`, `PWN::Scan::BurpSuite` | Master gate for LLM-driven self-analysis (SAST triage, Burp finding enrichment, `Learning.llm_reflect`). |
+| `ai.sandbox` | String | `off` | `PWN::AI::Sandbox` | pwn-ai capability sandbox for `shell` / `pwn_eval`: `off`, `permissive` or `strict` (isolated workers, Landlock on Linux). Formerly top-level `ai_sandbox`. See [Capability Broker Sandbox](Capability-Broker-Sandbox.md). |
+| `ai.router.<route>.{engine,model,fallbacks,allow_frontier}` | Hash | `summarize`, `plan`, `exploit_dev`, `triage` default to `ollama` with `openwebui` / `openai` fallbacks | `PWN::AI::Router` | Per-purpose engine routing for side work; `ai.agent.model_routes.<route>` (also `judge`, `act`, `sensitive`) pins a model id. Formerly top-level `ai_router` / `model_routes`. |
+| `ai.providers.<engine>` | Hash | one mapping per engine | every provider adapter, `PWN::Runtime::REPL.pwn_ai_provider_config` | The engine's settings and credentials. `/model <engine>` sets `ai.active` and reads this slot; a legacy `ai.<engine>` mapping is hoisted into `providers` on first use and relocated by schema 19. |
+| `ai.providers.<engine>.base_uri` | String | provider default | Provider adapter | Send credentials only to their intended endpoint. Stock `ollama` defaults to `http://127.0.0.1:11434`. `openwebui` requires its gateway URL. Anthropic and Gemini Platform/catalog bearers require their official API bases. |
+| `ai.providers.<engine>.key` | String | - | Provider adapter | Independent provider API key (or an Open WebUI gateway JWT). Stock local Ollama needs none; direct Ollama cloud access requires one. A foreground terminal may prompt for a missing API key; a missing key is never consent to enroll. |
+| `ai.providers.<engine>.model` | String | provider default | `PWN::AI::Providers::<Engine>.chat` | Model id sent on every request. Use whatever id the provider / `ollama list` currently exposes - PWN never hard-codes a specific model. |
+| `ai.providers.<engine>.system_role_content` | String | ethical-hacker persona | `PWN::AI::Agent::PromptBuilder`, `PWN::Runtime::REPL` | Base system prompt prepended to MEMORY / SKILLS / LEARNING / EXTROSPECTION blocks. |
+| `ai.providers.<engine>.temp` | Float | `1.0` | `PWN::AI::Providers::<Engine>.chat` | Sampling temperature. |
+| `ai.providers.<engine>.max_prompt_length` | Integer | per-engine | `PWN::AI::Providers::<Engine>`, `PWN::Runtime::REPL` | Soft input-context ceiling used for prompt truncation / chunking. |
+| `ai.providers.anthropic.max_tokens` | Integer | `8192` | `PWN::AI::Providers::Anthropic.chat_with_tools` | Max **output** tokens per response. Raise if tool-call JSON truncates. |
+| `ai.providers.openai.max_tokens` | Integer | `16384` | `PWN::AI::Providers::OpenAI.chat` | Max **output** tokens per response. Mapped to OpenAI's wire param `max_completion_tokens` (legacy env key `max_completion_tokens` still accepted). |
+| `ai.providers.ollama.embed_model` | String | provider default | `PWN::AI::Memory::Index` | Local embedding model tag used to build `~/.pwn/memory.idx` for **relevance-ranked** MEMORY injection. Falls back to substring recall when unset / unreachable. |
+| `ai.providers.ollama.num_ctx` | Integer | `32768` | `PWN::AI::Providers::Ollama.chat_with_tools` | Context window sent as `options.num_ctx` on the native `/api/chat` call. Ollama's own default (2048) truncates the pwn-ai system prompt. |
+| `ai.providers.ollama.keep_alive` | String | `30m` | `PWN::AI::Providers::Ollama.chat_with_tools` | How long the model stays resident in ollama between iterations of a single turn. |
+| `ai.providers.ollama.num_predict` | Integer | `4096` | `PWN::AI::Providers::Ollama.chat_with_tools` | Decode-length cap so a thinking model cannot stream forever. |
+| `ai.providers.ollama.tool_temp` | Float | `0.1` | `PWN::AI::Providers::Ollama.chat_with_tools` | Sampling temperature on tool-bearing turns (final text-only turn uses `temp`). |
+| `ai.providers.ollama.result_max` | Integer | `4000` | `PWN::AI::Agent::Result` | Tool-result cap for local models. |
+| `ai.providers.openwebui.*` | Hash | gateway `base_uri` required | `PWN::AI::Providers::OpenWebUI` | Sampling settings resemble Ollama's, but authentication is separate. Only `get_models` and `get_model` use an exchanged session. Other calls use a gateway API key/JWT. |
+| `ai.providers.ollama.prompt_budget` | Hash | `{memory:6, metrics:3, mistakes:3, learning:2, extro:false}` | `PWN::AI::Agent::PromptBuilder.budget` | Per-block caps on injected context so a small local model spends its attention on the request, not the harness. Any engine may set this. |
+| `ai.reflect_engine` / `ai.reflect_model` | Symbol \| `nil` | `nil` (= `ai.active`) | `PWN::AI::Agent::Learning::Reflect.on`, `Learning.reflect` | **Teacher-student** override: run the task on `ai.active`, but generate durable lessons via *this* engine. Lets a local model execute while a frontier model writes the Memory it reads back. |
+| `ai.providers.openai.oauth.enroll`, `ai.providers.grok.oauth.enroll` | Boolean | `false` | OpenAI, Grok | `true` permits an interactive device grant when no usable saved bearer or refresh is available. `oauth: true` is shorthand. The config loader does not enroll. |
+| `ai.providers.openai.oauth`, `ai.providers.grok.oauth` | Hash | see example | OpenAI, Grok | `bearer_token` / `refresh_token` cache an account grant; `expires_at` may be recorded when issued. `client_id` selects a public client, not a billing account or consent. |
+| `ai.providers.openai.oauth.account_id`, `ai.providers.openai.oauth.issuer`, `ai.providers.openai.oauth.token_uri` | String | see example | `PWN::AI::Providers::OpenAI` | Optional account selection and OAuth endpoints; leave endpoint defaults for ordinary account sign-in. |
+| `ai.providers.grok.oauth.scope`, `ai.providers.grok.oauth.token_uri` | String | see example | `PWN::AI::Providers::Grok` | Scopes requested for the device grant and HTTPS token endpoint. The grant does not use a client secret. |
+| `ai.providers.anthropic.oauth.platform_access_token` | String | unset | `PWN::AI::Providers::Anthropic` | Externally obtained Claude API access token, sent as a bearer to the official API; takes priority over `key:`. No subscription enrollment, refresh or migration of old client grants. |
+| `ai.providers.gemini.oauth.enroll`, `ai.providers.gemini.oauth.client_id`, `ai.providers.gemini.oauth.client_secret` | Boolean; strings | `false`; unset | `PWN::AI::Providers::Gemini` | Explicit consent uses your own Desktop app and the fixed `https://www.googleapis.com/auth/generative-language.retriever` scope. No `scope:` override or Workspace/client imports. |
+| `ai.providers.gemini.oauth.quota_project` | String | unset | `PWN::AI::Providers::Gemini` | Optional quota project for the catalog. `bearer_token`, `refresh_token` and `expires_at` in the same mapping hold the grant; other calls do not use it. |
+| `ai.providers.openwebui.oauth.enroll`, `ai.providers.openwebui.oauth.provider` | Boolean; string | `false`; unset | `PWN::AI::Providers::OpenWebUI` | Set both only for an authorized exchange over direct TLS. The gateway administrator must have enabled exchange and explicitly trusted the OAuth client. An IdP label alone does not request sign-in. |
+| `ai.providers.openwebui.oauth.bearer_token`, `ai.providers.openwebui.oauth.expires_at`, `ai.providers.openwebui.oauth.gateway_uri` | String; integer; string | unset | `PWN::AI::Providers::OpenWebUI` catalog reads | Cached gateway-issued session, finite expiry and bound gateway URI. Do not populate them with an upstream IdP token. A denied exchange, expired session or MFA challenge does not fall back to `key:`. |
 
 ### `ai.agent` - pwn-ai autonomous loop
 
 | Key path | Type | Default | Consumed by | Purpose |
 |---|---|---|---|---|
-| `ai.agent.native_tools` | Boolean | `true` | `PWN::Plugins::REPL` (`pwn-ai` cmd) | Use provider-native `tool_calls` / function-calling. `false` falls back to the legacy text-parsed tool protocol. |
+| `ai.agent.native_tools` | Boolean | `true` | `PWN::Runtime::REPL` (`pwn-ai` cmd) | Use provider-native `tool_calls` / function-calling. `false` falls back to the legacy text-parsed tool protocol. |
 | `ai.agent.max_iters` | Integer | `777` | `PWN::AI::Agent::Swarm` | Advisory. `Loop.run` does not abort a live goal on this counter. |
 | `ai.agent.task_summary` | Boolean | `true` | `PWN::AI::Agent::TaskSummarizer`, `Loop` | Master switch for executive task briefs (`emit_plan!` / `about_to`). |
 | `ai.agent.task_summary_every` | Integer | `5` | `TaskSummarizer.every_n` | Verbose progress cadence (tools). |
@@ -334,28 +452,33 @@ the default schema, and migrations preserve existing operator values.
 | `ai.agent.task_summary_verbose` | Boolean | `false` | `TaskSummarizer.verbose?` | Emit mid-flight `Progress:` / `Finished:` lines; default keeps only plan + about_to. |
 | `ai.agent.task_summary_llm` | Boolean \| `nil` | `nil` (on) | `TaskSummarizer.llm_plan_enabled?` | LLM tangible-task decomposition. `false` forces offline generic fallback (tests / air-gap). |
 | `ai.agent.max_depth` | Integer | `3` | `PWN::AI::Agent::Swarm` | Recursion guard for `agent_ask` / `agent_debate` sub-agents spawning sub-agents. |
-| `ai.agent.auto_introspect` | Boolean | `true` | `PWN::AI::Agent::Learning.auto_introspect` | Run outcome logging + lesson mining after every final answer. Toggle live via `learning_auto_introspect_toggle`. |
+| `ai.agent.auto_introspect` | Boolean | `true` | `PWN::AI::Agent::Learning::Learning.auto_introspect` | Run outcome logging + lesson mining after every final answer. Toggle live via `learning_auto_introspect_toggle`. |
 | `ai.agent.auto_extrospect` | Boolean | `true` | `PWN::AI::Agent::Extrospection.auto_extrospect` | Ambient baseline after every final answer (`AUTO_SECTIONS` = host/repo/env only; never spawns GUI/JVM tools). Sense tools (`intel`/`verify`/`watch`/`rf_tune`/`observe`) stay on-demand. Toggle live via `extro_auto_toggle`. |
-| `ai.agent.toolsets` | Array\<String\> \| `nil` | `nil` (all) | `bin/pwn`, `PWN::Plugins::REPL`, `PWN::AI::Agent::Registry` | Allow-list of toolsets exposed to the agent. Valid: `cron`, `curriculum`, `extrospection`, `http`, `manifest`, `mcp`, `learning`, `memory`, `metrics`, `policy`, `pwn`, `reward`, `sessions`, `skills`, `swarm`, `terminal`. |
+| `ai.agent.toolsets` | Array\<String\> \| `nil` | `nil` (all) | `bin/pwn`, `PWN::Runtime::REPL`, `PWN::AI::Agent::Registry` | Allow-list of toolsets exposed to the agent. Valid: `cron`, `curriculum`, `extrospection`, `http`, `manifest`, `mcp`, `learning`, `memory`, `metrics`, `policy`, `pwn`, `reward`, `sessions`, `skills`, `swarm`, `terminal`. |
 | `ai.agent.shell_bash` | Boolean | `false` | `PWN::AI::Agent::ToolGuard.shell_bash?` | When true, `shell` runs via `bash -lc` so bash-only syntax is allowed. Default is POSIX `/bin/sh` and bashisms are rejected with a rewrite hint. |
 | `ai.agent.plan_first` | Boolean \| `nil` | `nil` (auto: `true` when `ai.active` is `ollama` or `openwebui`) | `PWN::AI::Agent::Loop.plan_first` | Plan-then-act pre-pass: the model must emit a numbered tool plan (as an assistant message) *before* it may dispatch anything. Cheap chain-of-thought scaffolding for local models. |
 | `ai.agent.tool_router` | Boolean \| `nil` | `nil` (auto: `true` for `ollama` / `openwebui`) | `PWN::AI::Agent::Registry.definitions` | Dynamic tool-set slimming: expose only `Registry::CORE_TOOLS` + the top-K keyword-relevant schemas for *this* request. Ties break on historical `Metrics` success rate, then `ai.agent.tool_preference`. |
 | `ai.agent.tool_preference` | Array\<String\> | `memory_recall`, `session_recall`, `skills_recall`, `pwn_eval`, `shell`, `mistakes_record`, `mistakes_resolve`, `learning_note_outcome`, `memory_remember`, `skills_update` | `PWN::AI::Agent::Registry.preference_order` / `.rank` / `.apply_preference`, `Policy` | Same order as `CORE_TOOLS`. Current session is injected as RECENT TURNS. Explicit empty list disables preference. |
-| `ai.agent.defer_introspect` | Boolean | `true` | `PWN::AI::Agent::TurnFinalizer` | Run `Learning.auto_introspect` on a background thread after the user-visible reply. Specs and cron stay inline. |
+| `ai.agent.defer_introspect` | Boolean | `true` | `PWN::AI::Agent::TurnFinalizer` | Run `Learning::Learning.auto_introspect` on a background thread after the user-visible reply. Specs and cron stay inline. |
 | `ai.agent.prompt_cache` | Boolean | `true` | `PWN::AI::Agent::PromptCache` | Engine-native prefix cache. Anthropic uses `cache_control`; OpenAI uses `prompt_cache_key`; Grok uses `x-grok-conv-id`; Gemini splits `systemInstruction`. Ollama and Open WebUI have no native prefix-cache field. |
-| `ai.agent.local_introspect` | Symbol | `failure_only` | `PWN::AI::Agent::Learning.auto_introspect` | End-of-turn introspect policy for local engines: `always` · `failure_only` · `every_n` (with `introspect_every_n`). |
+| `ai.agent.mission_ledger` | Boolean | `true` | `PWN::AI::Agent::Loop.run` → `Metrics.mission_begin!` / `mission_close!` | Append one JSON row per top-level MISSION CONTROL request to `~/.pwn/logs/mission_metrics.jsonl` (elapsed, hops, tool calls, tokens, tools, status, host-verified success). Nested critic / Swarm loops add to the parent's counters. |
+| `ai.agent.mission_priors` | Boolean | `true` | `PWN::AI::Agent::PromptBuilder` → `Metrics.mission_priors` | Inject the `MISSION PRIORS` block (typical cost, proven tools, weakest tool of this request class) into act/recon prompts once 3 host-verified completions exist. Advisory evidence, uncached. |
+| `ai.agent.skill_review` | String | `recommend` | `PWN::AI::Agent::SkillReview` | `off`, `recommend` (proposals wait in `/learning inbox`) or `auto-safe` (small verified additions to an existing non-generated skill). |
+| `ai.agent.sessions_keep_days` / `artifacts_keep_days` / `max_total_mb` | Integer | `90` / `90` / `512` | `PWN::AI::Sessions::Cleanup` | Retention inputs for the seeded `session_cleanup` coordinator. See [Backup Retention](Backup-Retention.md). |
+| `ai.agent.history_keep_tool_pairs` / `history_tool_max_chars` | Integer | `6` / `2000` | `PWN::AI::Agent::Loop.compact_history!` | How many recent tool call/result pairs stay verbatim and how long a spilled tool body may be. |
+| `ai.agent.local_introspect` | Symbol | `failure_only` | `PWN::AI::Agent::Learning::Learning.auto_introspect` | End-of-turn introspect policy for local engines: `always` · `failure_only` · `every_n` (with `introspect_every_n`). |
 | `ai.agent.escalation_persona` | String \| `nil` | `escalator` | `PWN::AI::Agent::Loop.escalate` -> `Swarm.ask` | Circuit-breaker: once a local model accumulates enough in-turn failures, ask this Swarm persona for a 3-line corrective hint (injected as a synthetic tool result). The local model still authors the final answer so Learning/Metrics stay attributed. |
-| `ai.agent.critic` | Boolean \| `nil` | `nil` (auto: on for remote, off for ollama) | `PWN::AI::Agent::Curriculum.critic` | Tool-armed constitutional self-critic reviews (and may `shell`/`extro_verify`) every final answer before it is returned. |
-| `ai.agent.red_team_plan` | Boolean \| `nil` | `nil` (auto: on for remote, off for ollama) | `PWN::AI::Agent::Curriculum.red_team_plan` | Adversarial review of the `plan_first` numbered plan, grounded in Metrics/Mistakes/`extro_drift` telemetry, before the first dispatch. |
-| `ai.agent.counterfactual` | Boolean \| `nil` | `nil` (auto: on for remote, off for ollama) | `PWN::AI::Agent::Curriculum.counterfactual` | On `[REPEATING]`, fork an alt-persona branch, judge both, and record the `(loser, winner)` DPO preference pair. |
-| `ai.agent.hindsight` | Boolean | `true` | `PWN::AI::Agent::Curriculum.hindsight` | Hindsight Experience Replay - record what a failed trajectory did accomplish as `success: 'soft'`; excluded from hard supervised success export. |
+| `ai.agent.critic` | Boolean \| `nil` | `nil` (auto: on for remote, off for ollama) | `PWN::AI::Agent::Learning::Curriculum.critic` | Tool-armed constitutional self-critic reviews (and may `shell`/`extro_verify`) every final answer before it is returned. |
+| `ai.agent.red_team_plan` | Boolean \| `nil` | `nil` (auto: on for remote, off for ollama) | `PWN::AI::Agent::Learning::Curriculum.red_team_plan` | Adversarial review of the `plan_first` numbered plan, grounded in Metrics/Mistakes/`extro_drift` telemetry, before the first dispatch. |
+| `ai.agent.counterfactual` | Boolean \| `nil` | `nil` (auto: on for remote, off for ollama) | `PWN::AI::Agent::Learning::Curriculum.counterfactual` | On `[REPEATING]`, fork an alt-persona branch, judge both, and record the `(loser, winner)` DPO preference pair. |
+| `ai.agent.hindsight` | Boolean | `true` | `PWN::AI::Agent::Learning::Curriculum.hindsight` | Hindsight Experience Replay - record what a failed trajectory did accomplish as `success: 'soft'`; excluded from hard supervised success export. |
 | `ai.agent.policy` | Boolean | `true` | `PWN::AI::Agent::Policy` | Live tabular Q-learning + REINFORCE. Records `(s,a,r,s')` per tool step, trains on `Reward.judge` at episode end, and adds a small Q-advantage term to `Registry.rank`. Advisory only: never replaces TaskSummarizer or plan_first. |
-| `ai.agent.reward_llm` | Boolean \| `nil` | `nil` (auto: on for remote, off for ollama) | `PWN::AI::Agent::Reward.judge` / `.prm` | Use a cheap LLM teacher for outcome/process judges even when `module_reflection` is false. Local ollama stays heuristic unless this is `true`. |
+| `ai.agent.reward_llm` | Boolean \| `nil` | `nil` (auto: on for remote, off for ollama) | `PWN::AI::Agent::Learning::Reward.judge` / `.prm` | Use a cheap LLM teacher for outcome/process judges even when `module_reflection` is false. Local ollama stays heuristic unless this is `true`. |
 | `ai.agent.reward_model` | String \| `nil` | `nil` | `Reward.judge` / `.prm` | Optional cheaper model id for the ORM/PRM chat. Falls back to `ai.reflect_model`, then the active engine default. |
 | `ai.agent.reward_llm_timeout` | Integer | `12` | `Reward.judge` / `.prm` | Seconds for the cheap ORM chat (clamped 2..30). Fail fast to the overlap heuristic rather than a 900s hang. |
-| `ai.agent.verify_as_reward` | Boolean \| `nil` | `nil` (auto: ~10% local / always frontier when a claim matches) | `PWN::AI::Agent::Reward.verify_as_reward` | Ground the LLM judge score by browser-verifying any checkable claim in the final via `extro_verify`; refutation can cap the judge; one confirmed claim cannot establish whole-request completion. |
+| `ai.agent.verify_as_reward` | Boolean \| `nil` | `nil` (auto: ~10% local / always frontier when a claim matches) | `PWN::AI::Agent::Learning::Reward.verify_as_reward` | Ground the LLM judge score by browser-verifying any checkable claim in the final via `extro_verify`; refutation can cap the judge; one confirmed claim cannot establish whole-request completion. |
 | `ai.agent.extrospection.web.anchors` | Array\<String\> | `DEFAULT_WEB_ANCHORS` | `PWN::AI::Agent::Extrospection.probe_web` | URLs the headless browser fingerprints on `extro_snapshot(sections:[:web])`. Alias: `web_anchors`. |
-| `ai.agent.extrospection.web.proxy` | String | - | `Extrospection.probe_web` / `.verify` / `.watch` | Upstream proxy for `PWN::Plugins::TransparentBrowser` (e.g. `tor`, `http://127.0.0.1:8080`). |
+| `ai.agent.extrospection.web.proxy` | String | - | `Extrospection.probe_web` / `.verify` / `.watch` | Upstream proxy for `PWN::HTTP::TransparentBrowser` (e.g. `tor`, `http://127.0.0.1:8080`). |
 | `ai.agent.extrospection.web.max_anchors` | Integer | `8` | `Extrospection.probe_web` | Cap on anchors rendered per snapshot. |
 | `ai.agent.extrospection.web.per_page_timeout` | Integer | `15` | `Extrospection` (headless browser) | Seconds before a page render is abandoned. |
 | `ai.agent.extrospection.web.screenshot` | Boolean | `false` | `Extrospection.probe_web` / `.watch` | Persist a PNG per anchor to `~/.pwn/extrospection/web/`. |
@@ -377,58 +500,70 @@ the default schema, and migrations preserve existing operator values.
 | `ai.agent.extrospection.osint.bridges.spiderfoot_modules` | String | passive set | `Extrospection.osint_spiderfoot` | Comma-separated `-m` modules for the headless SpiderFoot CLI (`-o json -q`; web UI never launched). |
 | `ai.agent.extrospection.osint.bridges.amass_passive` | Boolean | `true` | `Extrospection.osint_amass` | `false` → active enumeration (touches target DNS - OPSEC-sensitive). |
 
-### `plugins` - module credentials & wiring
+### Module keys - credentials & wiring
+
+There is no `plugins` mapping any more. Each module reads the path that matches
+its constant with `PWN::` dropped (`PWN::Config::Mgmt.align_namespaces!` moves the
+old `plugins.*` keys there during `pwn setup --migrate --fix`).
 
 | Key path | Type | Default | Consumed by | Purpose |
 |---|---|---|---|---|
-| `plugins.asm.arch` | String | `DetectOS.arch` | `PWN::Plugins::REPL` (`pwn-asm`) | Target architecture for the inline assembler / disassembler prompt (`x86_64`, `arm64`, ...). |
-| `plugins.asm.endian` | String | `DetectOS.endian` | `PWN::Plugins::REPL` (`pwn-asm`) | Endianness for the inline assembler (`little` / `big`). |
-| `plugins.blockchain.bitcoin.rpc_host` | String | `localhost` | `PWN::Blockchain::BTC` | bitcoind JSON-RPC host. |
-| `plugins.blockchain.bitcoin.rpc_port` | Integer | `8332` | `PWN::Blockchain::BTC` | bitcoind JSON-RPC port. |
-| `plugins.blockchain.bitcoin.rpc_user` | String | - | `PWN::Blockchain::BTC` | bitcoind RPC username. |
-| `plugins.blockchain.bitcoin.rpc_pass` | String | - | `PWN::Blockchain::BTC` | bitcoind RPC password. |
-| `plugins.hunter.api_key` | String | - | `PWN::Plugins::Hunter` | hunter.how API key (passed as `api_key:` to `Hunter.search`). |
-| `plugins.jira_data_center.base_uri` | String | - | `PWN::Plugins::JiraDataCenter` | Jira DC REST base (e.g. `https://jira.company.com/rest/api/latest`). |
-| `plugins.jira_data_center.token` | String | - | `PWN::Plugins::JiraDataCenter` | Jira Personal Access Token. |
-| `plugins.meshtastic.admin_key` | String | - | `PWN::Plugins::REPL` (`pwn-mesh`) | Public key authorised to send admin messages to mesh nodes. |
-| `plugins.meshtastic.transport` | String | `auto` | `pwn-mesh` | `auto` probes serial → bluetooth → tcp → mqtt. Pin with `/transport <kind>`. |
-| `plugins.meshtastic.dispatch_to_pwn_ai` | Boolean | `false` | `pwn-mesh` `/toggle-dispatch-to-pwn-ai` | When true, pwn-ai may answer TEXT_MESSAGE_APP on a securely encrypted channel that is listed in `ai_whitelist` and whose text begins with `@ai`. DMs are allowed when they reside on a whitelisted channel. |
-| `plugins.meshtastic.ai_whitelist` | Array | `[]` | `pwn-mesh` dispatch | Channel names pwn-ai is allowed to answer on. Empty means none. |
-| `plugins.meshtastic.serial.port` | String | `/dev/ttyACM0` | `pwn-mesh` → `Meshtastic::Serial.connect` `block_dev` | Serial device path. |
-| `plugins.meshtastic.serial.baud` | Integer | `115200` | `pwn-mesh` (serial) | Serial baud rate. |
-| `plugins.meshtastic.serial.bits` | Integer | `8` | `pwn-mesh` (serial) `data_bits` | Serial data bits. |
-| `plugins.meshtastic.serial.stop` | Integer | `1` | `pwn-mesh` (serial) `stop_bits` | Serial stop bits. |
-| `plugins.meshtastic.serial.parity` | Symbol | `:none` | `pwn-mesh` (serial) | Serial parity. |
-| `plugins.meshtastic.bluetooth.address` | String | - | `pwn-mesh` → `Meshtastic::Bluetooth.connect` | BLE MAC/address of the node. |
-| `plugins.meshtastic.tcp.host` | String | `127.0.0.1` | `pwn-mesh` → `Meshtastic::TCP.connect` | TCP host of the node. |
-| `plugins.meshtastic.tcp.port` | Integer | `4403` | `pwn-mesh` (tcp) | TCP port of the node. |
-| `plugins.meshtastic.mqtt.host` | String | `mqtt.meshtastic.org` | `pwn-mesh` → `Meshtastic::MQTT.connect` | MQTT broker hostname. |
-| `plugins.meshtastic.mqtt.port` | Integer | `1883` | `pwn-mesh` | MQTT broker port. |
-| `plugins.meshtastic.mqtt.tls` | Boolean | `false` | `pwn-mesh` | Use TLS to the MQTT broker. |
-| `plugins.meshtastic.mqtt.user` | String | `meshdev` | `pwn-mesh` | MQTT username. |
-| `plugins.meshtastic.mqtt.pass` | String | `large4cats` | `pwn-mesh` | MQTT password. |
-| `plugins.meshtastic.mqtt.client_id` | String | - | `pwn-mesh` | Optional MQTT client id. |
-| `plugins.meshtastic.mqtt.keep_alive` | Integer | `60` | `pwn-mesh` | Optional MQTT keep-alive seconds. |
-| `plugins.meshtastic.mqtt.ack_timeout` | Integer | `5` | `pwn-mesh` | Optional MQTT ack timeout seconds. |
-| `plugins.meshtastic.channel.active` | String | `LongFast` | `pwn-mesh` | Which named channel block below is used for TX/RX. |
-| `plugins.meshtastic.channel.<NAME>.psk` | String (b64) | `AQ==` | `pwn-mesh` | Channel pre-shared key. |
-| `plugins.meshtastic.channel.<NAME>.region` | String | - | `pwn-mesh` | Complete opaque MQTT prefix (e.g. `US/UT`), not the firmware regulatory region. |
-| `plugins.meshtastic.channel.<NAME>.topic` | String | - | `pwn-mesh` | MQTT topic filter to subscribe/publish (e.g. `2/e/#`). |
-| `plugins.meshtastic.channel.<NAME>.channel_num` | Integer | - | `pwn-mesh` | Legacy channel metadata, not a radio slot; use `radio_index` or resolved device channel metadata. |
-| `plugins.meshtastic.channel.<NAME>.from` | String | `!<mqtt client_id>` | `pwn-mesh` | Sender node id used on outbound packets. |
-| `plugins.meshtastic.channel.<NAME>.short_name` | String | - | `pwn-mesh` | Optional short name for that `from` node. A non-empty value is shown instead of the last four bytes of `from`. |
-| `plugins.shodan.api_key` | String | - | `PWN::Plugins::Shodan` | Shodan API key (passed as `api_key:` to `Shodan.*`). |
+| `runtime.repl.asm.arch` | String | `DetectOS.arch` | `PWN::Runtime::REPL::ASM` (`pwn-asm`) | Target architecture for the inline assembler / disassembler prompt (`x86_64`, `arm64`, ...). |
+| `runtime.repl.asm.endian` | String | `DetectOS.endian` | `PWN::Runtime::REPL::ASM` (`pwn-asm`) | Endianness for the inline assembler (`little` / `big`). |
+| `runtime.repl.asm.theme.<role>` | String | `prompt: white`, `marker: green`, `input: yellow`, `splat: yellow` | `PWN::Runtime::REPL::ASM.theme` | Named curses colors for the `pwn-asm` prompt (schema 23). |
+| `blockchain.btc.rpc_host` | String | `localhost` | `PWN::Blockchain::BTC` | bitcoind JSON-RPC host. |
+| `blockchain.btc.rpc_port` | Integer | `8332` | `PWN::Blockchain::BTC` | bitcoind JSON-RPC port. |
+| `blockchain.btc.rpc_user` | String | - | `PWN::Blockchain::BTC` | bitcoind RPC username. |
+| `blockchain.btc.rpc_pass` | String | - | `PWN::Blockchain::BTC` | bitcoind RPC password. |
+| `recon.hunter.api_key` | String | - | `PWN::Recon::Hunter` | hunter.how API key (passed as `api_key:` to `Hunter.search`). |
+| `triage.jiradatacenter.base_uri` | String | - | `PWN::Triage::JiraDataCenter` | Jira DC REST base (e.g. `https://jira.company.com/rest/api/latest`). |
+| `triage.jiradatacenter.token` | String | - | `PWN::Triage::JiraDataCenter` | Jira Personal Access Token. |
+| `runtime.repl.mesh.admin_key` | String | - | `PWN::Runtime::REPL::Mesh` (`pwn-mesh`) | Public key authorised to send admin messages to mesh nodes. |
+| `runtime.repl.mesh.transport` | String | `auto` | `pwn-mesh` | `auto` probes serial → bluetooth → tcp → mqtt. Pin with `/transport <kind>`. |
+| `runtime.repl.mesh.dispatch_to_pwn_ai` | Boolean | `false` | `pwn-mesh` `/toggle-dispatch-to-pwn-ai` | When true, pwn-ai may answer TEXT_MESSAGE_APP on a securely encrypted channel that is listed in `ai_whitelist` and whose text begins with `@ai`. DMs are allowed when they reside on a whitelisted channel. |
+| `runtime.repl.mesh.ai_whitelist` | Array | `[]` | `pwn-mesh` dispatch | Channel names pwn-ai is allowed to answer on. Empty means none. |
+| `runtime.repl.mesh.serial.port` | String | `/dev/ttyACM0` | `pwn-mesh` → `Meshtastic::Serial.connect` `block_dev` | Serial device path. |
+| `runtime.repl.mesh.serial.baud` | Integer | `115200` | `pwn-mesh` (serial) | Serial baud rate. |
+| `runtime.repl.mesh.serial.bits` | Integer | `8` | `pwn-mesh` (serial) `data_bits` | Serial data bits. |
+| `runtime.repl.mesh.serial.stop` | Integer | `1` | `pwn-mesh` (serial) `stop_bits` | Serial stop bits. |
+| `runtime.repl.mesh.serial.parity` | Symbol | `:none` | `pwn-mesh` (serial) | Serial parity. |
+| `runtime.repl.mesh.bluetooth.address` | String | - | `pwn-mesh` → `Meshtastic::Bluetooth.connect` | BLE MAC/address of the node. |
+| `runtime.repl.mesh.tcp.host` | String | `127.0.0.1` | `pwn-mesh` → `Meshtastic::TCP.connect` | TCP host of the node. |
+| `runtime.repl.mesh.tcp.port` | Integer | `4403` | `pwn-mesh` (tcp) | TCP port of the node. |
+| `runtime.repl.mesh.mqtt.host` | String | `mqtt.meshtastic.org` | `pwn-mesh` → `Meshtastic::MQTT.connect` | MQTT broker hostname. |
+| `runtime.repl.mesh.mqtt.port` | Integer | `1883` | `pwn-mesh` | MQTT broker port. |
+| `runtime.repl.mesh.mqtt.tls` | Boolean | `false` | `pwn-mesh` | Use TLS to the MQTT broker. |
+| `runtime.repl.mesh.mqtt.user` | String | `meshdev` | `pwn-mesh` | MQTT username. |
+| `runtime.repl.mesh.mqtt.pass` | String | `large4cats` | `pwn-mesh` | MQTT password. |
+| `runtime.repl.mesh.mqtt.client_id` | String | - | `pwn-mesh` | Optional MQTT client id. |
+| `runtime.repl.mesh.mqtt.keep_alive` | Integer | `60` | `pwn-mesh` | Optional MQTT keep-alive seconds. |
+| `runtime.repl.mesh.mqtt.ack_timeout` | Integer | `5` | `pwn-mesh` | Optional MQTT ack timeout seconds. |
+| `runtime.repl.mesh.channel.active` | String | `LongFast` | `pwn-mesh` | Which named channel block below is used for TX/RX. |
+| `runtime.repl.mesh.channel.<NAME>.psk` | String (b64) | `AQ==` | `pwn-mesh` | Channel pre-shared key. |
+| `runtime.repl.mesh.channel.<NAME>.region` | String | - | `pwn-mesh` | Complete opaque MQTT prefix (e.g. `US/UT`), not the firmware regulatory region. |
+| `runtime.repl.mesh.channel.<NAME>.topic` | String | - | `pwn-mesh` | MQTT topic filter to subscribe/publish (e.g. `2/e/#`). |
+| `runtime.repl.mesh.channel.<NAME>.channel_num` | Integer | - | `pwn-mesh` | Legacy channel metadata, not a radio slot; use `radio_index` or resolved device channel metadata. |
+| `runtime.repl.mesh.channel.<NAME>.from` | String | `!<mqtt client_id>` | `pwn-mesh` | Sender node id used on outbound packets. |
+| `runtime.repl.mesh.channel.<NAME>.short_name` | String | - | `pwn-mesh` | Optional short name for that `from` node. A non-empty value is shown instead of the last four bytes of `from`. |
+| `runtime.repl.mesh.theme.<role>` | String | `border`/`title`/`header`/`compose`/`selection`/`notice: cyan`, `status: green`, `category`/`value`/`footer: white`, `warning: red`, `local: green`, `peer: yellow` | `PWN::Runtime::REPL::Mesh.theme` / `.tone` | `pwn-mesh` TUI colors (schema 23); `local` and `peer` color RX lines by sender (schema 24). |
+| `runtime.repl.aiconsole.theme.<role>` | String | see [pwn-ai Agent](pwn-ai-Agent.md) role table | `PWN::Runtime::REPL::AIConsole.theme` | `pwn-ai` curses console colors (formerly `ai.tui.theme`). |
+| `recon.shodan.api_key` | String | - | `PWN::Recon::Shodan`, `Extrospection.osint_api_keys` | Shodan API key (passed as `api_key:` to `Shodan.*`; the `extro_osint` shodan feed reads it when `ai.agent.extrospection.osint.api_keys.shodan` is unset). |
+| `bounty.hackerone.username` / `bounty.hackerone.api_key` | String | - | `PWN::Bounty::HackerOne` (Hacker API: `get_hacktivity`, `get_bounty_programs`, ...) | HackerOne username and API token (`token` is an accepted alias; ENV `HACKERONE_USERNAME` / `HACKERONE_API_KEY` / `HACKERONE_TOKEN` fall back). Redacted. |
+| `scm.github.personal_access_token` | String | - | `PWN::SCM::Github` | GitHub PAT for REST calls (browser login is separate). Redacted. |
+| `cloud.gcp.googleworkspace.oauth.{client_id,client_secret,refresh_token,bearer_token,expires_at,redirect_uri,scope,services}` | Strings | - | `PWN::Cloud::GCP::GoogleWorkspace` | Loopback OAuth client for Gmail / Calendar / Drive / Docs / Sheets. Redacted secrets. |
+| `engagement.enforce` | String | `block` | `PWN::Engagement.in_scope?` | Any value except `off` refuses hosts outside the active engagement's scope. |
+| `ai.capability.grantable` | Array | `[cap_net_raw]` | `PWN::AI::Capability.grantable_caps` | Linux capabilities the broker may grant to a sandboxed worker; schema 24 relocates the legacy `ai.capabilities` key here. |
 
-### `memory` / `sessions` / `cron`
+### `ai.memory` / `ai.sessions` / `ai.cron`
 
 | Key path | Type | Default | Consumed by | Purpose |
 |---|---|---|---|---|
-| `memory.enabled` | Boolean | `true` | `PWN::Memory` | Reserve - persistent memory on/off (currently always active; future gate). |
-| `memory.provider` | String | `file` | `PWN::Memory` | Storage backend: `file` (`~/.pwn/memory.json`). `sqlite` reserved. |
-| `sessions.enabled` | Boolean | `true` | `PWN::Sessions` | Reserve - transcript recording on/off (currently always active; future gate). |
-| `sessions.provider` | String | `jsonl` | `PWN::Sessions` | Transcript format under `~/.pwn/sessions/`. |
-| `cron.enabled` | Boolean | `true` | `PWN::Cron` | Reserve - scheduled-job subsystem on/off (currently always active; future gate). |
-| `cron.provider` | String | `yaml` | `PWN::Cron` | Job store format (`~/.pwn/cron/jobs.yml`). |
+| `ai.memory.enabled` | Boolean | `true` | `PWN::AI::Memory` | Reserve - persistent memory on/off (currently always active; future gate). |
+| `ai.memory.provider` | String | `file` | `PWN::AI::Memory` | Storage backend: `file` (`~/.pwn/memory.json`). `sqlite` reserved. |
+| `ai.sessions.enabled` | Boolean | `true` | `PWN::AI::Sessions` | Reserve - transcript recording on/off (currently always active; future gate). |
+| `ai.sessions.provider` | String | `jsonl` | `PWN::AI::Sessions` | Transcript format under `~/.pwn/sessions/`. |
+| `ai.cron.enabled` | Boolean | `true` | `PWN::AI::Cron` | Reserve - scheduled-job subsystem on/off (currently always active; future gate). |
+| `ai.cron.provider` | String | `yaml` | `PWN::AI::Cron` | Job store format (`~/.pwn/cron/jobs.yml`). |
 
 ### Top-level / miscellaneous
 
@@ -438,33 +573,33 @@ the default schema, and migrations preserve existing operator values.
 
 ---
 
-## Runtime-only keys on `PWN::Env` (NOT stored in `pwn.yaml`)
+## Runtime-only keys on `PWN::Config::Env` (NOT stored in `pwn.yaml`)
 
-These are injected by `PWN::Config.refresh_env` / `PWN::AI::Agent::Loop` after
-the YAML is decrypted. They will appear on `PWN::Env` in-process but are
+These are injected by `PWN::Config::Mgmt.refresh_env` / `PWN::AI::Agent::Loop` after
+the YAML is decrypted. They will appear on `PWN::Config::Env` in-process but are
 **overwritten on every load**, so putting them in `pwn.yaml` has no effect.
 
 | Key path | Set by | Purpose |
 |---|---|---|
-| `driver_opts.pwn_env_path` | `PWN::Config.refresh_env` / `PWN::Driver::Parser` | Resolved path to the active `pwn.yaml` (from `--pwn_env` or default). |
-| `driver_opts.pwn_dec_path` | `PWN::Config.refresh_env` / `PWN::Driver::Parser` | Resolved path to the decryptor YAML (from `--pwn_dec` or default). |
-| `pwn_skills_path` | `PWN::Config.refresh_env` | Absolute path to `~/.pwn/skills/`. |
-| `pwn_memory_path` | `PWN::Config.refresh_env` | Absolute path to `~/.pwn/memory.json`. |
-| `pwn_sessions_path` | `PWN::Config.refresh_env` | Absolute path to `~/.pwn/sessions/`. |
-| `pwn_cron_path` | `PWN::Config.refresh_env` | Absolute path to `~/.pwn/cron/`. |
-| `ai.<engine>.response_history` | `PWN::Config.refresh_env` | Rolling chat history for the active engine (reset on every reload). |
-| `ai.session_id` | `PWN::AI::Agent::Loop.run` | Active `PWN::Sessions` id for the current turn (read by `sessions_current`, `mistakes_record`). |
+| `driver_opts.pwn_env_path` | `PWN::Config::Mgmt.refresh_env` / `PWN::Runtime::Driver::Parser` | Resolved path to the active `pwn.yaml` (from `--pwn_env` or default). |
+| `driver_opts.pwn_dec_path` | `PWN::Config::Mgmt.refresh_env` / `PWN::Runtime::Driver::Parser` | Resolved path to the decryptor YAML (from `--pwn_dec` or default). |
+| `pwn_skills_path` | `PWN::Config::Mgmt.refresh_env` | Absolute path to `~/.pwn/skills/`. |
+| `pwn_memory_path` | `PWN::Config::Mgmt.refresh_env` | Absolute path to `~/.pwn/memory.json`. |
+| `pwn_sessions_path` | `PWN::Config::Mgmt.refresh_env` | Absolute path to `~/.pwn/sessions/`. |
+| `pwn_cron_path` | `PWN::Config::Mgmt.refresh_env` | Absolute path to `~/.pwn/cron/`. |
+| `ai.providers.<engine>.response_history` | `PWN::Config::Mgmt.refresh_env` | Rolling chat history for the active engine (reset on every reload). |
+| `ai.session_id` | `PWN::AI::Agent::Loop.run` | Active `PWN::AI::Sessions` id for the current turn (read by `sessions_current`, `mistakes_record`). |
 
 ---
 
 ## Redaction
 
-`PWN::Config.redact_sensitive_artifacts` (and therefore `PWN::EnvRedacted`)
-masks any key named: `admin_key`, `api_key`, `auth_client_secret`,
-`bearer_token`, `client_secret`, `consumer_key`, `key`, `pass`, `password`,
-`psk`, `refresh_token`, `secret_key`, `token`. Use those key names for any
-custom secrets you add so they never leak into logs, transcripts, or the
-agent system prompt.
+`PWN::Config::Mgmt.redact_sensitive_artifacts` (and therefore `PWN::Config::Env::Redacted`)
+masks sensitive fields including `access_token`, `admin_key`, `api_key`,
+`auth_client_secret`, `bearer_token`, `client_secret`, `consumer_key`,
+`id_token`, `key`, `pass`, `password`, `platform_access_token`, `psk`,
+`refresh_token`, `secret_key` and `token`. Do not print `PWN::Config::Env`, grant
+responses, device codes, consent URLs or raw request headers for diagnostics.
 
 ---
 

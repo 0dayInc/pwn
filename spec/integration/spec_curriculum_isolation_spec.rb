@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'offline spec curriculum isolation' do
   before do
     @outside = Dir.mktmpdir('pwn-outside-curriculum-')
-    stub_const('PWN::AI::Agent::Curriculum::CURRICULUM_DIR', @outside)
+    stub_const('PWN::AI::Agent::Learning::Curriculum::CURRICULUM_DIR', @outside)
     {
       'COOLDOWN_FILE' => 'cooldown.json',
       'MODELS_FILE' => 'models.json',
@@ -13,9 +13,9 @@ RSpec.describe 'offline spec curriculum isolation' do
     }.each do |name, basename|
       path = File.join(@outside, basename)
       File.write(path, "{\"outside_fixture\":true}\n")
-      stub_const("PWN::AI::Agent::Curriculum::#{name}", path)
+      stub_const("PWN::AI::Agent::Learning::Curriculum::#{name}", path)
     end
-    stub_const('PWN::AI::Agent::Curriculum::DPO_DIR_CONST', File.join(@outside, 'finetune'))
+    stub_const('PWN::AI::Agent::Learning::Curriculum::DPO_DIR_CONST', File.join(@outside, 'finetune'))
     @outside_files = Dir.glob(File.join(@outside, '*')).to_h { |path| [path, File.binread(path)] }
   end
 
@@ -25,7 +25,7 @@ RSpec.describe 'offline spec curriculum isolation' do
     include_context 'pwn tmp sandbox'
 
     it 'keeps cooldown, model and KPI writes away from previously loaded outside paths' do
-      curriculum = PWN::AI::Agent::Curriculum
+      curriculum = PWN::AI::Agent::Learning::Curriculum
       curriculum.send(:save_cooldown, cooldown: { 'fixture' => { 'fail_nights' => 1 } })
       curriculum.send(:save_models, state: { current: 1 })
       result = curriculum.practice_kpi(results: [{ resolved: true, score: 0.6 }])

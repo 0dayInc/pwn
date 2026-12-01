@@ -14,5 +14,5 @@ end
 options = { task: receipt.fetch('prompt'), success: true,
             details: 'Host independently checked synthetic training artifact bytes; not model-quality evidence.',
             tags: %w[synthetic_fixture independently_checked] }
-row = PWN::AI::Agent::Learning.note_outcome(options)
+row = PWN::AI::Agent::Learning::Learning.note_outcome(options)
 puts JSON.generate(row)

@@ -50,10 +50,10 @@ module PWN
 
         public_class_method def self.review_turn(opts = {})
           request = opts[:request].to_s
-          correction = defined?(Mistakes) && request.match?(Mistakes::CORRECTION_RX)
+          correction = defined?(Learning::Mistakes) && request.match?(Learning::Mistakes::CORRECTION_RX)
           mistake = opts[:mistake]
-          if mistake.nil? && defined?(Mistakes) && Mistakes.respond_to?(:top)
-            rows = Array(Mistakes.top(limit: 8, unresolved_only: false))
+          if mistake.nil? && defined?(Learning::Mistakes) && Learning::Mistakes.respond_to?(:top)
+            rows = Array(Learning::Mistakes.top(limit: 8, unresolved_only: false))
             mistake = rows.find { |row| row.is_a?(Hash) && row[:resolved] == true && row[:count].to_i >= 2 }
             mistake = mistake.merge(source: 'mistakes') if mistake
           end
@@ -80,7 +80,7 @@ module PWN
         #     skills_root: 'optional - local skills root; default ~/.pwn/skills'
         #   )
         public_class_method def self.decide(opts = {})
-          return PWN::Backups.transaction { decide(opts) } unless PWN::Backups.active?
+          return PWN::Config::Backup.transaction { decide(opts) } unless PWN::Config::Backup.active?
 
           digest = opts[:source_sha256].to_s
           decision = opts[:decision].to_s
@@ -128,62 +128,16 @@ module PWN
         #   )
         public_class_method def self.evidence_transcript(opts = {})
           proof = independent_proof(evidence: opts[:proposal][:evidence])
-          Learning.evidence_transcript(row: proof)
+          Learning::Learning.evidence_transcript(row: proof)
         end
 
         public_class_method def self.authors
           "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
         end
 
-        public_class_method def self.help
-          puts "USAGE:
-            # Review a completed task and recommend or apply a skill change.
-            #{self}.review(
-              request: 'required - the completed task text',
-              mode: 'optional - off, recommend, or auto-safe; default recommend',
-              procedure: 'optional - Hash with when, prerequisites, steps, verification, and failures',
-              evidence: 'optional - execution proof with source, fixture_passed, and sessions',
-              name: 'optional - skill name to prefer',
-              success: 'optional - true alone is a routine success and is skipped',
-              user_correction: 'optional - true reviews an explicit operator correction',
-              skills_root: 'optional - skills directory for the write'
-            )
-
-            # Build a review from the completed turn, including an operator correction or a resolved mistake.
-            #{self}.review_turn(
-              request: 'required - the completed task text',
-              final: 'optional - final answer, not saved as a procedure',
-              success: 'optional - true alone does not create a skill',
-              session_id: 'optional - session id for the turn',
-              mistake: 'optional - resolved mistake Hash with count and source from the mistakes store'
-            )
-
-            # Record whether a later task retrieved or reused a reviewed skill.
-            #{self}.note_reuse(
-              name: 'required - skill name',
-              retrieved: 'optional - true when the catalog returned the skill',
-              reused: 'optional - true when the procedure was followed',
-              regressed: 'optional - true when reuse made the task worse'
-            )
-
-            # Apply a human decision to the exact retained proposal; unchanged evidence and skill bytes are required.
-            #{self}.decide(
-              source_sha256: 'required - SHA256 of retained proposal JSON',
-              decision: 'required - approve, reject, or rollback',
-              skills_root: 'optional - local skills root; default ~/.pwn/skills'
-            )
-
-            # Inspect the independent execution transcript referenced by a proposal.
-            #{self}.evidence_transcript(proposal: 'required - retained skill proposal Hash')
-
-            # Print the module authors.
-            #{self}.authors
-          "
-        end
-
         private_class_method def self.mode_from(opts = {})
           raw = opts[:mode]
-          raw = PWN::Env.dig(:ai, :agent, :skill_review) if raw.nil? && defined?(PWN::Env) && PWN::Env.respond_to?(:dig)
+          raw = PWN::Config::Env.dig(:ai, :agent, :skill_review) if raw.nil? && defined?(PWN::Config::Env) && PWN::Config::Env.respond_to?(:dig)
           mode = raw.to_s
           mode = 'recommend' if mode.empty? || !MODES.include?(mode)
           mode
@@ -204,7 +158,7 @@ module PWN
           original = File.binread(path)
           raise 'skill source changed' unless Digest::SHA256.hexdigest(original) == proposal[:source_sha256]
 
-          backup = PWN::Backups.capture(path: path, label: 'skill-review')
+          backup = PWN::Config::Backup.capture(path: path, label: 'skill-review')
           raise 'backup changed' unless !File.symlink?(backup) && File.binread(backup) == original
 
           content = "#{original}\n\n## Reviewed procedure\n\n#{procedure[:text]}\n"
@@ -214,23 +168,23 @@ module PWN
 
         private_class_method def self.refresh_catalog(opts = {})
           path = opts[:path]
-          return unless defined?(PWN::Skills) && PWN::Skills.is_a?(Hash)
+          return unless defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash)
 
-          updated = PWN::Skills.transform_values do |meta|
+          updated = PWN::AI::Skills.transform_values do |meta|
             meta.is_a?(Hash) && meta[:path] == path ? meta.merge(content: File.read(path)) : meta
           end
-          PWN.send(:remove_const, :Skills)
-          PWN.const_set(:Skills, updated.freeze)
+          PWN::AI.send(:remove_const, :Skills)
+          PWN::AI.const_set(:Skills, updated.freeze)
         end
 
         private_class_method def self.independent_proof(opts = {})
           evidence = opts[:evidence] || {}
-          rows = File.file?(Learning::LEARNING_FILE) ? File.readlines(Learning::LEARNING_FILE).map { |line| JSON.parse(line, symbolize_names: true) } : []
+          rows = File.file?(Learning::Learning::LEARNING_FILE) ? File.readlines(Learning::Learning::LEARNING_FILE).map { |line| JSON.parse(line, symbolize_names: true) } : []
           proof = rows.find { |row| row[:id] == evidence[:learning_id] && Digest::SHA256.hexdigest(JSON.generate(row)) == evidence[:learning_sha256] }
           verification = proof && proof[:verification]
           raise 'independent execution evidence is required' unless proof && !%w[conflicted disputed unverified].include?(proof[:status]) && verification && verification[:runner_version] == 1 && verification[:status].to_s == 'pass' && verification.dig(:attribution, :source) == 'independent_verifier' && !Array(verification[:checks]).empty? && verification[:checks].all? { |row| row[:passed] == true }
 
-          transcript = Learning.evidence_transcript(row: proof)
+          transcript = Learning::Learning.evidence_transcript(row: proof)
           raise 'independent retained tool observations are required' unless transcript.any? { |row| row[:role].to_s == 'tool' } && transcript.any? { |row| row[:role].to_s == 'observation' }
 
           proof
@@ -299,16 +253,16 @@ module PWN
         end
 
         private_class_method def self.locate(opts = {})
-          return nil unless defined?(PWN::Skills) && PWN::Skills.is_a?(Hash)
+          return nil unless defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash)
 
           name = opts[:name].to_s
           unless name.empty?
-            meta = PWN::Skills[name.to_sym] || PWN::Skills[name]
+            meta = PWN::AI::Skills[name.to_sym] || PWN::AI::Skills[name]
             return { name: name, path: meta[:path], meta: meta } if meta.is_a?(Hash)
           end
 
           tokens = "#{opts[:query]} #{opts[:procedure]}".downcase.scan(/[a-z0-9]{4,}/).uniq
-          scored = PWN::Skills.map do |key, meta|
+          scored = PWN::AI::Skills.map do |key, meta|
             next unless meta.is_a?(Hash)
 
             hay = "#{key} #{meta[:description]}".downcase
@@ -331,28 +285,28 @@ module PWN
         end
 
         private_class_method def self.apply_update(opts = {})
-          lock = Learning.send(:learning_lock)
-          return PWN::Backups.transaction { apply_update(opts) } unless PWN::Backups.active?
+          lock = Learning::Learning.send(:learning_lock)
+          return PWN::Config::Backup.transaction { apply_update(opts) } unless PWN::Config::Backup.active?
 
           proposal = opts[:proposal]
           path = proposal[:path].to_s
           return finish(proposal.merge(action: 'refused', reason: 'skill path missing')) unless File.file?(path) && !File.symlink?(path)
 
           original = File.read(path)
-          backup = PWN::Backups.capture(path: path, label: 'skill-review')
+          backup = PWN::Config::Backup.capture(path: path, label: 'skill-review')
           signature = (opts[:evidence] || {})[:signature].to_s
           lesson = "#{signature}\n#{opts[:procedure][:text]}"
-          written = Learning.update_skill(name: proposal[:name], lesson: lesson, query: proposal[:request], pwn_skills_path: opts[:skills_root])
+          written = Learning::Learning.update_skill(name: proposal[:name], lesson: lesson, query: proposal[:request], pwn_skills_path: opts[:skills_root])
           current = File.read(path)
           unless current.include?(signature) && !signature.empty?
             File.write(path, original)
             return finish(proposal.merge(action: 'refused', reason: 'readback failed', written: written))
           end
 
-          PWN::Config.load_skills(pwn_skills_path: opts[:skills_root]) if defined?(PWN::Config) && PWN::Config.respond_to?(:load_skills)
+          PWN::Config::Mgmt.load_skills(pwn_skills_path: opts[:skills_root]) if defined?(PWN::Config::Mgmt) && PWN::Config::Mgmt.respond_to?(:load_skills)
           finish(proposal.merge(action: 'applied', backup: backup))
         ensure
-          Learning.send(:learning_unlock, lock: lock)
+          Learning::Learning.send(:learning_unlock, lock: lock)
         end
 
         private_class_method def self.finish(opts = {})
@@ -367,6 +321,52 @@ module PWN
           File.open(path, 'a') { |file| file.puts(JSON.generate(opts[:row])) }
         rescue StandardError
           nil
+        end
+
+        public_class_method def self.help
+          puts "USAGE:
+            # Review a completed task and recommend or apply a skill change.
+            #{self}.review(
+              request: 'required - the completed task text',
+              mode: 'optional - off, recommend, or auto-safe; default recommend',
+              procedure: 'optional - Hash with when, prerequisites, steps, verification, and failures',
+              evidence: 'optional - execution proof with source, fixture_passed, and sessions',
+              name: 'optional - skill name to prefer',
+              success: 'optional - true alone is a routine success and is skipped',
+              user_correction: 'optional - true reviews an explicit operator correction',
+              skills_root: 'optional - skills directory for the write'
+            )
+
+            # Build a review from the completed turn, including an operator correction or a resolved mistake.
+            #{self}.review_turn(
+              request: 'required - the completed task text',
+              final: 'optional - final answer, not saved as a procedure',
+              success: 'optional - true alone does not create a skill',
+              session_id: 'optional - session id for the turn',
+              mistake: 'optional - resolved mistake Hash with count and source from the mistakes store'
+            )
+
+            # Record whether a later task retrieved or reused a reviewed skill.
+            #{self}.note_reuse(
+              name: 'required - skill name',
+              retrieved: 'optional - true when the catalog returned the skill',
+              reused: 'optional - true when the procedure was followed',
+              regressed: 'optional - true when reuse made the task worse'
+            )
+
+            # Apply a human decision to the exact retained proposal; unchanged evidence and skill bytes are required.
+            #{self}.decide(
+              source_sha256: 'required - SHA256 of retained proposal JSON',
+              decision: 'required - approve, reject, or rollback',
+              skills_root: 'optional - local skills root; default ~/.pwn/skills'
+            )
+
+            # Inspect the independent execution transcript referenced by a proposal.
+            #{self}.evidence_transcript(proposal: 'required - retained skill proposal Hash')
+
+            # Print the module authors.
+            #{self}.authors
+          "
         end
       end
     end

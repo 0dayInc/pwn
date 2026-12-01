@@ -16,7 +16,7 @@ module PWN
       # )
 
       public_class_method def self.open(opts = {})
-        browser_obj = PWN::Plugins::TransparentBrowser.open(opts.dup)
+        browser_obj = PWN::HTTP::TransparentBrowser.open(opts.dup)
 
         browser = browser_obj[:browser]
         browser.goto('https://www.paypal.com')
@@ -27,9 +27,9 @@ module PWN
           if browser_obj
             # Teardown independently: a driver failure must not strand Tor.
             begin
-              PWN::Plugins::TransparentBrowser.close(browser_obj: browser_obj.reject { |key| key == :tor_obj })
+              PWN::HTTP::TransparentBrowser.close(browser_obj: browser_obj.reject { |key| key == :tor_obj })
             ensure
-              PWN::Plugins::TransparentBrowser.close(browser_obj: { tor_obj: browser_obj[:tor_obj] }) if browser_obj[:tor_obj]
+              PWN::HTTP::TransparentBrowser.close(browser_obj: { tor_obj: browser_obj[:tor_obj] }) if browser_obj[:tor_obj]
             end
           end
         rescue StandardError => cleanup_error
@@ -67,7 +67,7 @@ module PWN
         browser = browser_obj[:browser]
 
         if password.nil?
-          password = PWN::Plugins::AuthenticationHelper.mask_password
+          password = PWN::Auth::Prompt.mask_password
         else
           password = opts[:password].to_s
         end
@@ -106,7 +106,7 @@ module PWN
       # )
 
       public_class_method def self.login(opts = {})
-        PWN::Plugins::AuthenticationHelper.validate_mfa_options(opts)
+        PWN::Auth::Prompt.validate_mfa_options(opts)
         raise ArgumentError, 'PayPal YubiKey OATH login is unsupported by this SMS-only browser adapter' unless opts[:yubikey].nil?
 
         browser_obj = opts[:browser_obj]
@@ -116,7 +116,7 @@ module PWN
         browser = browser_obj[:browser]
 
         if password.nil?
-          password = PWN::Plugins::AuthenticationHelper.mask_password
+          password = PWN::Auth::Prompt.mask_password
         else
           password = opts[:password].to_s
         end
@@ -132,7 +132,7 @@ module PWN
           # Send code to SMS; this legacy adapter does not select an OATH authenticator.
           browser.button(id: 'btnSelectSoftToken').wait_until(&:present?).click!
           until browser.url == 'https://www.paypal.com/myaccount/home'
-            browser.text_field(id: 'security-code').wait_until(&:present?).set(PWN::Plugins::AuthenticationHelper.mfa(prompt: 'enter mfa token'))
+            browser.text_field(id: 'security-code').wait_until(&:present?).set(PWN::Auth::Prompt.mfa(prompt: 'enter mfa token'))
             browser.button(id: 'btnCodeSubmit').click!
             sleep 3
           end
@@ -167,7 +167,7 @@ module PWN
 
       public_class_method def self.close(opts = {})
         browser_obj = opts[:browser_obj]
-        PWN::Plugins::TransparentBrowser.close(
+        PWN::HTTP::TransparentBrowser.close(
           browser_obj: browser_obj
         )
       rescue StandardError => e

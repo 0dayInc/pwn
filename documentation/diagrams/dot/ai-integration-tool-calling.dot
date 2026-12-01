@@ -1,20 +1,20 @@
 digraph "PWN_AI_Integration" {
   graph [
-    label=<<B>PWN::AI - Multi-Provider LLM Integration</B><BR/><FONT POINT-SIZE="11" COLOR="#94a3b8">one Agent Loop · six interchangeable engines</FONT>>,
+    label=<<B>PWN::AI - Multi-Provider LLM Integration</B><BR/><FONT POINT-SIZE="11" COLOR="#94a3b8">six provider clients · pwn-ai Loop and direct Ruby access share them</FONT>>,
     labelloc=t, fontsize=20, fontname="Helvetica",
     rankdir=LR, splines=spline, nodesep=0.45, ranksep=1.3,
     bgcolor="#0f172a", fontcolor="#e2e8f0", pad=0.6, newrank=true
   ];
   node [fontname="Helvetica", fontsize=10, style="filled,rounded",
-        shape=box, penwidth=1.3, color="#334155", fontcolor="#0f172a"];
+        shape=box, margin="0.30,0.12", penwidth=1.3, color="#334155", fontcolor="#0f172a"];
   edge [fontname="Helvetica", fontsize=9, color="#94a3b8",
         fontcolor="#cbd5e1", penwidth=1.3, arrowsize=0.8];
 
-  Loop [label="PWN::AI::Agent::Loop\ntool-calling harness", fillcolor="#7dd3fc", penwidth=2];
+  Client [label="pwn-ai Loop (ENGINE_MODS by ai.active)\nchat_with_tools via PromptCache split\n+ direct Ruby callers: chat / model catalog", fillcolor="#7dd3fc", penwidth=2];
 
   subgraph cluster_c {
-    label="PWN::AI::* Clients"; fontcolor="#ddd6fe"; style=rounded;
-    color="#6d28d9"; bgcolor="#2e1065";
+    label="PWN::AI::Providers"; fontcolor="#ddd6fe"; style=rounded;
+    color="#6d28d9"; bgcolor="#2e1065"; margin=18;
     OpenAI    [label="OpenAI",           fillcolor="#c4b5fd"];
     Anthropic [label="Anthropic",        fillcolor="#c4b5fd"];
     Grok      [label="Grok\nOAuth device flow", fillcolor="#c4b5fd"];
@@ -36,20 +36,19 @@ digraph "PWN_AI_Integration" {
   }
   {rank=same; A1; A2; A3; A4; A5; A6}
 
-  Cfg [label="PWN::Config\n~/.pwn/pwn.yaml\nactive · key · oauth\nprompt_budget · reflect_engine\nplan_first · tool_router · escalation", shape=cylinder, fillcolor="#fcd34d"];
+  Cfg [label="PWN::Config::Env (via Mgmt)\n~/.pwn/pwn.yaml\nai.active · ai.providers.<engine>:\nmodel · key · oauth · system_role_content", shape=cylinder, fillcolor="#fcd34d"];
 
-  Loop -> OpenAI    [color="#a78bfa"];
-  Loop -> Anthropic [color="#a78bfa"];
-  Loop -> Grok      [color="#a78bfa"];
-  Loop -> Gemini    [color="#a78bfa"];
-  Loop -> Ollama    [color="#a78bfa"];
-  Loop -> OpenWebUI [color="#a78bfa"];
+  Client -> OpenAI    [color="#a78bfa"];
+  Client -> Anthropic [color="#a78bfa"];
+  Client -> Grok      [color="#a78bfa"];
+  Client -> Gemini    [color="#a78bfa"];
+  Client -> Ollama    [color="#a78bfa"];
+  Client -> OpenWebUI [color="#a78bfa"];
   OpenAI    -> A1 [color="#fb7185"];
   Anthropic -> A2 [color="#fb7185"];
   Grok      -> A3 [color="#fb7185"];
   Gemini    -> A4 [color="#fb7185"];
   Ollama    -> A5 [color="#fb7185"];
   OpenWebUI -> A6 [color="#fb7185"];
-  Cfg -> Loop [label="active engine", style=dashed, color="#fbbf24", constraint=false];
-  Loop -> Anthropic [label="reflect_engine\n(teacher-student)", style=dashed, color="#fbbf24", constraint=false];
+  Cfg -> Client [label="active engine", style=dashed, color="#fbbf24", constraint=false];
 }

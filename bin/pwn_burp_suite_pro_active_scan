@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-tTARGET', '--target_url=TARGET', '<Required - Target URI to Scan>') do |t|
     opts[:target_url] = t
   end
@@ -43,7 +43,7 @@ PWN::Driver::Parser.new do |options|
 end.parse!
 
 begin
-  logger = PWN::Plugins::PWNLogger.create
+  logger = PWN::Log::PWNLogger.create
 
   target_url = opts[:target_url]
   raise 'ERROR: --target_url is required.' if target_url.nil?
@@ -63,12 +63,12 @@ begin
   # ------
   # Open Burp
   if headless
-    burp_obj = PWN::Plugins::BurpSuite.start(
+    burp_obj = PWN::Scan::BurpSuite.start(
       burp_jar_path: burp_jar_path,
       headless: headless
     )
   else
-    burp_obj = PWN::Plugins::BurpSuite.start(
+    burp_obj = PWN::Scan::BurpSuite.start(
       burp_jar_path: burp_jar_path,
       browser_type: browser_type
     )
@@ -76,10 +76,10 @@ begin
 
   logger.info(burp_obj)
   # Disable Proxy Intercepting Capabilities for this Driver
-  PWN::Plugins::BurpSuite.disable_proxy(burp_obj: burp_obj)
+  PWN::Scan::BurpSuite.disable_proxy(burp_obj: burp_obj)
 
   # Add URL to Target >> Scope >> Inclue in scope
-  PWN::Plugins::BurpSuite.add_to_scope(
+  PWN::Scan::BurpSuite.add_to_scope(
     burp_obj: burp_obj,
     target_url: in_scope
   )
@@ -104,21 +104,21 @@ begin
     end
   end
 
-  PWN::Plugins::BurpSuite.spider(burp_obj: burp_obj, target_url: in_scope) if spider
-  PWN::Plugins::BurpSuite.active_scan(
+  PWN::Scan::BurpSuite.spider(burp_obj: burp_obj, target_url: in_scope) if spider
+  PWN::Scan::BurpSuite.active_scan(
     burp_obj: burp_obj,
     target_url: in_scope,
     exclude_paths: exlude_paths
   )
 
   # Dump a list of scan issues from Active Scan result
-  # scan_issues = PWN::Plugins::BurpSuite.get_scan_issues(burp_obj: burp_obj)
+  # scan_issues = PWN::Scan::BurpSuite.get_scan_issues(burp_obj: burp_obj)
   # puts scan_issues
 
   # Once DefectDojo begins to support XML report results
   report_types = %i[html xml]
   report_types.each do |report_type|
-    PWN::Plugins::BurpSuite.generate_scan_report(
+    PWN::Scan::BurpSuite.generate_scan_report(
       burp_obj: burp_obj,
       target_url: in_scope,
       report_type: report_type,
@@ -128,5 +128,5 @@ begin
 rescue StandardError => e
   raise e
 ensure
-  PWN::Plugins::BurpSuite.stop(burp_obj: burp_obj) unless burp_obj.nil?
+  PWN::Scan::BurpSuite.stop(burp_obj: burp_obj) unless burp_obj.nil?
 end

@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-190 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::Packet, extro_packet, PWN::Plugins::Tor
+PWN::Net::Packet, extro_packet, PWN::Net::Tor
 
 ## Procedure
 

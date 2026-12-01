@@ -7,10 +7,10 @@ describe PWN::AI::Agent::Loop, 'issue work verification' do
   it 'keeps issue_work unsatisfied when recorded findings were never reproduced' do
     dir = Dir.mktmpdir
     allow(Dir).to receive(:home).and_return(dir)
-    stub_const('PWN::Plugins::Findings::FILE', File.join(dir, 'findings.jsonl'))
+    stub_const('PWN::Triage::Findings::FILE', File.join(dir, 'findings.jsonl'))
     evidence = File.join(dir, 'ev.txt')
     File.write(evidence, 'Local fixture returned the reproducible response.')
-    PWN::Plugins::Findings.record_structured(
+    PWN::Triage::Findings.record_structured(
       title: 'Fixture exposure', cwe: 'CWE-200', cvss_vector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N',
       cvss_score: 5.3, affected_asset: 'asset-fixture', evidence_paths: [evidence],
       poc: 'curl http://127.0.0.1:8000/', attack_chain_refs: [], remediation: 'Restrict fixture access.',

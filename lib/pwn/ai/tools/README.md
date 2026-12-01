@@ -3,7 +3,7 @@
 `Registry.discover` loads trusted `*.yaml` declarations in this directory. Each
 entry requires `name`, `description`, JSON Schema `params`, and `risk_level`
 (`info`, `low`, `med`, `high`, `crit`). Optional `plugin` and `method` register one
-public `PWN::Plugins::<Name>` method; omitted plugin fields annotate an existing
+public `PWN::<Namespace>::<Name>` method; omitted plugin fields annotate an existing
 Ruby-registered tool. Plugin methods receive an args Hash (or no args for a
 zero-arity method). Do not load model-provided manifests.
 

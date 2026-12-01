@@ -6,7 +6,7 @@ require 'fileutils'
 
 describe 'scoreboard roadmap gates' do
   it 'heuristic judge never stamps solved 0.9 from overlap' do
-    v = PWN::AI::Agent::Reward.send(
+    v = PWN::AI::Agent::Learning::Reward.send(
       :heuristic_judge,
       request: 'how does the feedback loop work in pwn-ai',
       final: 'The feedback loop in pwn-ai works via a keep-working harness. ' * 8,
@@ -18,9 +18,9 @@ describe 'scoreboard roadmap gates' do
   end
 
   it 'promote_to_success requires two of ORM, verify, critic' do
-    expect(PWN::AI::Agent::Reward.promote_to_success?(orm: true, verify: false, critic: false)).to be false
-    expect(PWN::AI::Agent::Reward.promote_to_success?(orm: true, verify: true, critic: false)).to be true
-    expect(PWN::AI::Agent::Reward.promote_to_success?(orm: false, verify: true, critic: true)).to be true
+    expect(PWN::AI::Agent::Learning::Reward.promote_to_success?(orm: true, verify: false, critic: false)).to be false
+    expect(PWN::AI::Agent::Learning::Reward.promote_to_success?(orm: true, verify: true, critic: false)).to be true
+    expect(PWN::AI::Agent::Learning::Reward.promote_to_success?(orm: false, verify: true, critic: true)).to be true
   end
 
   it 'calibration_green? is overconfidence at or below 0.08 with enough samples' do
@@ -37,14 +37,14 @@ describe 'scoreboard roadmap gates' do
     stub_const('PWN::AI::Agent::Metrics::METRICS_FILE', File.join(Dir.mktmpdir, 'metrics.json'))
     PWN::AI::Agent::Metrics.reset
     12.times { PWN::AI::Agent::Metrics.record_calibration(predicted: 0.87, actual: 0.49, brier: 0.1444, engine: :grok) }
-    PWN::Env[:ai] ||= {}
-    PWN::Env[:ai][:agent] ||= {}
-    PWN::Env[:ai][:agent][:policy] = true
+    PWN::Config::Env[:ai] ||= {}
+    PWN::Config::Env[:ai][:agent] ||= {}
+    PWN::Config::Env[:ai][:agent][:policy] = true
     expect(PWN::AI::Agent::Policy.enabled?).to be false
   end
 
   it 'mistakes to_context defaults to fixes only' do
-    src = File.read(PWN::AI::Agent::Mistakes.method(:to_context).source_location.first)
+    src = File.read(PWN::AI::Agent::Learning::Mistakes.method(:to_context).source_location.first)
     expect(src).to match(/fixes_only|KNOWN FIXES/)
     expect(src).to match(/include_open|full/)
   end
@@ -56,6 +56,6 @@ describe 'scoreboard roadmap gates' do
   end
 
   it 'curriculum reclassify_backlog exists' do
-    expect(PWN::AI::Agent::Curriculum).to respond_to(:reclassify_backlog)
+    expect(PWN::AI::Agent::Learning::Curriculum).to respond_to(:reclassify_backlog)
   end
 end

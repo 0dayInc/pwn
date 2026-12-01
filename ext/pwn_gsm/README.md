@@ -5,7 +5,7 @@ Build explicitly from the repository root (C99 compiler, Ruby and bundled FFI):
 ```sh
 ruby ext/pwn_dsp/build.rb
 ruby ext/pwn_gsm/build.rb
-PWN_GSM_REQUIRE_NATIVE=1 bundle exec rspec spec/lib/pwn/sdr/decoder/gsm_spec.rb
+PWN_GSM_REQUIRE_NATIVE=1 bundle exec rspec spec/lib/pwn/hardware/sdr/decoder/gsm_spec.rb
 bundle exec ruby -Ilib ext/pwn_gsm/benchmark.rb
 ```
 
@@ -13,7 +13,7 @@ No compilation, downloads or Python execution occurs during decoder startup or
 tests. `GSM.decode(native: false, ...)` forces Ruby SCH search; missing/unloadable
 `libpwn_gsm` automatically falls back to Ruby. `SCHDemodIQ#backend` reports the
 selected scanner. Shared DSP acceleration is controlled separately by
-`PWN::SDR::Decoder::DSP.native` and has its own Ruby fallback.
+`PWN::Hardware::SDR::Decoder::DSP.native` and has its own Ruby fallback.
 
 The C99 helper only searches discriminator samples for plausible SCH training.
 It batches the sample-by-sample, 63-symbol correlation loop without allocating

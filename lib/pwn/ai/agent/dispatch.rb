@@ -73,7 +73,7 @@ module PWN
           return schema_denial(violation.transform_keys(&:to_sym)) if violation
 
           reviewed_memory = entry.name == 'memory_remember'
-          if !reviewed_memory && defined?(PWN::Plugins::Vault)
+          if !reviewed_memory && defined?(PWN::Vault)
             begin
               args = expand_vault_args(args: args)
             rescue StandardError
@@ -105,12 +105,12 @@ module PWN
               error: 'refused: memory_remember/skills_update text copied from last tool output'
             )
           end
-          if blob.match?(/open_sockraw|sockraw/) && defined?(PWN::Plugins::PreflightChecker) &&
-             PWN::Plugins::PreflightChecker.respond_to?(:cap_net_raw?) && !PWN::Plugins::PreflightChecker.cap_net_raw?
+          if blob.match?(/open_sockraw|sockraw/) && defined?(PWN::Runtime::PreflightChecker) &&
+             PWN::Runtime::PreflightChecker.respond_to?(:cap_net_raw?) && !PWN::Runtime::PreflightChecker.cap_net_raw?
             return JSON.generate(
               success: false,
               error: 'capability missing CAP_NET_RAW',
-              substitute: 'PWN::Plugins::Packet.tcp_connect_scan',
+              substitute: 'PWN::Net::Packet.tcp_connect_scan',
               code: 'CAP_DENY'
             )
           end
@@ -158,10 +158,10 @@ module PWN
           result = ToolGuard.quarantine_output(text: result) if defined?(ToolGuard) && result.is_a?(String) && ToolGuard.respond_to?(:quarantine_output)
           note_taint(text: result)
           begin
-            if defined?(PWN::Plugins::Vault) && result.is_a?(String)
-              result = PWN::Plugins::Vault.redact(text: result)
-            elsif defined?(PWN::Plugins::Vault) && (result.is_a?(Hash) || result.is_a?(Array))
-              result = JSON.parse(PWN::Plugins::Vault.redact(text: JSON.generate(Result.utf8_value(value: result))))
+            if defined?(PWN::Vault) && result.is_a?(String)
+              result = PWN::Vault.redact(text: result)
+            elsif defined?(PWN::Vault) && (result.is_a?(Hash) || result.is_a?(Array))
+              result = JSON.parse(PWN::Vault.redact(text: JSON.generate(Result.utf8_value(value: result))))
             end
           rescue StandardError
             return JSON.generate(success: false, code: 'VAULT_REDACTION_FAILED', handler_executed: true,
@@ -175,7 +175,7 @@ module PWN
             response[:success] = false
             response[:error] = 'budget_exhausted'
           end
-          response[:informational_exit] = true if entry.name == 'shell' && Reward.semantic_ok(name: entry.name, raw: JSON.generate(Result.utf8_value(value: response)), args: args)[:benign]
+          response[:informational_exit] = true if entry.name == 'shell' && Learning::Reward.semantic_ok(name: entry.name, raw: JSON.generate(Result.utf8_value(value: response)), args: args)[:benign]
           JSON.generate(PWN::AI::Agent::Result.utf8_value(value: response))
         rescue StandardError => e
           JSON.generate(
@@ -208,8 +208,8 @@ module PWN
           thresh = [(name.length / 3.0).ceil, 3].max
           return nil if dist > thresh
 
-          if defined?(Mistakes)
-            Mistakes.record(
+          if defined?(Learning::Mistakes)
+            Learning::Mistakes.record(
               tool: 'tool_name',
               error: "model emitted '#{name}', repaired to '#{best}'",
               args: name,
@@ -236,7 +236,7 @@ module PWN
           key, value, category = fields.values_at(:key, :value, :category)
           valid = (fields.keys - %i[key value category]).empty? && %w[fact preference lesson env].include?(category) &&
                   key.is_a?(String) && key.bytesize <= 128 && !key.strip.empty? &&
-                  value.is_a?(String) && value.bytesize <= PWN::Memory::VALUE_MAX_CHARS && !value.strip.empty?
+                  value.is_a?(String) && value.bytesize <= PWN::AI::Memory::VALUE_MAX_CHARS && !value.strip.empty?
           return no_write.merge(error: 'Invalid memory fields. Supply only a short key, a text value and an optional category.') unless valid
           return no_write.merge(error: 'Cannot save a credential or vault reference to prompt memory.') if fields.values.any? { |text| text.include?('{{vault:') } || PWN::Redaction.redact(value: { key => value }) != { key => value }
 
@@ -250,10 +250,10 @@ module PWN
 
         private_class_method def self.save_reviewed_memory(opts = {})
           admitted = false
-          PWN::Memory.transaction do
+          PWN::AI::Memory.transaction do
             admitted = true
-            PWN::Memory.remember(**opts)
-            stored = PWN::Memory.load
+            PWN::AI::Memory.remember(**opts)
+            stored = PWN::AI::Memory.load
             row = stored.fetch(opts.fetch(:key).to_sym)
             raise IOError, 'memory save could not be verified' unless row[:value] == opts[:value] && row[:category].to_s == opts[:category]
 
@@ -614,7 +614,7 @@ module PWN
           resource = args['id'] if name == 'job_tail'
           if PARALLEL_READS.include?(name) && name != 'job_tail'
             handle = args['handle'] || args['sha256']
-            path = handle ? PWN::Plugins::ArtifactRegistry.resolve(handle: handle)[:path] : args['path'] || args['ref']
+            path = handle ? PWN::Runtime::ArtifactRegistry.resolve(handle: handle)[:path] : args['path'] || args['ref']
             resource = File.realpath(path) if path
           end
           { exclusive: !PARALLEL_READS.include?(name) || resource.to_s.empty?, resources: ["handle:#{resource}"] }
@@ -662,7 +662,7 @@ module PWN
           case args
           when Hash then args.transform_values { |value| expand_vault_args(args: value) }
           when Array then args.map { |value| expand_vault_args(args: value) }
-          when String then PWN::Plugins::Vault.expand(text: args)
+          when String then PWN::Vault.expand(text: args)
           else args
           end
         end
@@ -696,9 +696,9 @@ module PWN
         private_class_method def self.taint_mode(opts = {})
           override = opts[:mode]
           return override.to_s unless override.to_s.empty?
-          return 'enforce' unless defined?(PWN::Env)
+          return 'enforce' unless defined?(PWN::Config::Env)
 
-          (PWN::Env.dig(:ai, :taint, :mode) || 'enforce').to_s
+          (PWN::Config::Env.dig(:ai, :agent, :taint, :mode) || 'enforce').to_s
         rescue StandardError
           'enforce'
         end

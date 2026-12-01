@@ -2,7 +2,7 @@
 
 > **PWN** (/pōn/) - an open-source offensive-security automation framework and
 > continuous-security-integration platform written in Ruby.
-> 107 plugins · 48 SAST modules · 85 AWS wrappers · 22 WWW drivers · 56 CLI
+> 118 capability modules · 49 SAST modules · 85 AWS wrappers · 11 WWW drivers · 56 CLI
 > executables · 6 LLM engines · a self-improving multi-agent AI · one REPL.
 
 **Repo root:** `/opt/pwn` · **This wiki:** `/opt/pwn/documentation/` ·
@@ -41,6 +41,7 @@
 | [Memory · Skills · Learning](Skills-Memory-Learning.md) | Introspection, reviewed skill updates and bundled SOP/module skills on first launch |
 | [Mistakes](Mistakes.md) | **Negative feedback** - fingerprint failures · do-NOT-repeat · `[REPEATING]`/`[REGRESSED]` · inline self-correction |
 | [Reinforcement Learning](Reinforcement-Learning.md) | **`Reward` + `Curriculum` + `Policy`** - outcome/process judges · preference ledger · self-play practice · live Q / REINFORCE (advisory) · export-ready LoRA gate |
+| [MISSION CONTROL autonomy](Mission-Control-Autonomy.md) | One request end to end · the mission efficiency ledger (`~/.pwn/logs/mission_metrics.jsonl`) · `MISSION PRIORS` · `rsi_tick` efficiency regressions |
 | [Extrospection](Extrospection.md) | World-awareness - snapshot · drift · intel · **watch** · **verify** · **rf_tune** · **osint** · serial · telecomm · packet · vision · voice · correlate |
 | [Swarm (Multi-Agent)](Swarm.md) | Personas · ask · debate · broadcast · shared bus |
 | [Sessions](Sessions.md) | Transcript persistence + reflection |
@@ -51,7 +52,7 @@
 
 | | |
 |---|---|
-| [Plugins (107)](Plugins.md) | Every `PWN::Plugins::*` module by category |
+| [Capabilities](Plugins.md) | 118 modules in 24 namespaces (RE, Scan, HTTP, Recon, Bounty, SCM, Auth, ...) and the old-name → new-name table |
 | &nbsp;&nbsp;↳ [BurpSuite](BurpSuite.md) ⭐ | Preferred web proxy / scanner |
 | &nbsp;&nbsp;↳ [TransparentBrowser](Transparent-Browser.md) | Headless / visible browser automation |
 | &nbsp;&nbsp;↳ [NmapIt](NmapIt.md) | Network discovery |
@@ -59,21 +60,21 @@
 | &nbsp;&nbsp;↳ [Fuzzing](Fuzzing.md) | `Fuzz` · `Sock` · `Packet` |
 | &nbsp;&nbsp;↳ [Hardware](Hardware.md) | Serial · BusPirate · MSR206 · Android · BareSIP |
 | &nbsp;&nbsp;↳ [YubiKey](YubiKey.md) | Device management, hardware vaults and OATH MFA |
-| [SAST (48 rules)](SAST.md) | Static analysis + test-case engine |
-| [WWW (22 drivers)](WWW.md) | Browser automations for real sites |
+| [SAST (49 modules)](SAST.md) | Static analysis rules, Semgrep, and the test-case engine |
+| [WWW (11 drivers)](WWW.md) | Site browser automations that are not bounty, recon, or source-control clients |
 | [AWS (85 services)](AWS.md) | Cloud-security enumeration |
 | [SDR](SDR.md) | GQRX · FlipperZero · RFIDler · SonMicro · **Decoder::* (21 protocols + Base/DSP)** · FFI-accelerated DSP |
 | [Blockchain](Blockchain.md) | BTC · ETH helpers |
 | [Bounty](Bounty.md) | Lifecycle / auth-replay tooling |
-| [Reports](Reporting.md) | HTML/JSON output + DefectDojo/Jira |
-| [FFI](FFI.md) | Native DSP/RF backends (Volk · Liquid · FFTW · HackRF · RTL-SDR · **AdalmPluto** · SoapySDR · Stdio) |
+| [Reports](Reporting.md) | `Reports::Format` serializers, including SARIF, plus DefectDojo/Jira |
+| [FFI](FFI.md) | Dispatcher only. Bindings live under Hardware::SDR, RE, and Runtime |
 | [Banner](Banner.md) | 15 startup banners |
 
 ## 🛠️ Meta
 
 | | |
 |---|---|
-| [`~/.pwn/` Filesystem Map](Persistence.md) | Every file PWN writes and why · `PWN::Migrate` state doctor |
+| [`~/.pwn/` Filesystem Map](Persistence.md) | Every file PWN writes and why · `PWN::Config::Migrate` state doctor |
 | [Troubleshooting](Troubleshooting.md) | Common errors and fixes |
 | [Contributing](Contributing.md) | Conventions, RuboCop, spec rules |
 

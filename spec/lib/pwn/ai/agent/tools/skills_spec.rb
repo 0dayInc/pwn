@@ -29,14 +29,14 @@ describe 'PWN::AI::Agent::Tools skills' do
       it "persists the document returned by #{tool}" do
         previous = Thread.current[:pwn_request_runtime]
         allow(Dir).to receive(:home).and_return(File.join(@tmp, 'home'))
-        root = PWN::Config.pwn_skills_path
+        root = PWN::Config::Mgmt.pwn_skills_path
         Thread.current[:pwn_request_runtime] = PWN::AI::Agent::RequestRuntime.new(request: "Save the meeting notes skill under #{root}", session_id: 'save-notes', trace: false, retrieve: false)
         args = { name: 'meeting-notes', content: 'Record the decisions.' }
         args[:confirm] = true if tool == 'skills_create'
         row = JSON.parse(PWN::AI::Agent::Dispatch.call(tool_call: { function: { name: tool, arguments: JSON.generate(args) } }))
         path = File.join(root, 'meeting-notes', 'SKILL.md')
         expect(row).to include('success' => true, 'result' => include('saved' => true, 'path' => path))
-        doc = PWN::Config.parse_skill_frontmatter(content: File.binread(path))
+        doc = PWN::Config::Mgmt.parse_skill_frontmatter(content: File.binread(path))
         expect(doc[:frontmatter]['name']).to eq('meeting-notes')
         expect(doc[:body].strip).to eq('Record the decisions.')
       ensure
@@ -47,15 +47,15 @@ describe 'PWN::AI::Agent::Tools skills' do
 
   describe 'agentskills.io conformance' do
     before do
-      @prev = defined?(PWN::Skills) ? PWN::Skills : nil
+      @prev = defined?(PWN::AI::Skills) ? PWN::AI::Skills : nil
       @root = Dir.mktmpdir('pwn_skills_tool_spec')
-      allow(PWN::Config).to receive(:pwn_skills_path).and_return(@root)
+      allow(PWN::Config::Mgmt).to receive(:pwn_skills_path).and_return(@root)
     end
 
     after do
       FileUtils.rm_rf(@root) if @root
-      PWN.send(:remove_const, :Skills) if PWN.const_defined?(:Skills)
-      PWN.const_set(:Skills, @prev.freeze) if @prev
+      PWN::AI.send(:remove_const, :Skills) if PWN::AI.const_defined?(:Skills, false)
+      PWN::AI.const_set(:Skills, @prev.freeze) if @prev
     end
 
     let(:create) { PWN::AI::Agent::Registry.lookup(name: 'skill_create')[:handler] }
@@ -108,7 +108,7 @@ describe 'PWN::AI::Agent::Tools skills' do
       expect(out[:path]).to eq(File.join(@root, 'recon-quick-scan', 'SKILL.md'))
       expect(File).to exist(out[:path])
 
-      fm = PWN::Config.parse_skill_frontmatter(content: File.read(out[:path]))[:frontmatter]
+      fm = PWN::Config::Mgmt.parse_skill_frontmatter(content: File.read(out[:path]))[:frontmatter]
       expect(fm['name']).to eq('recon-quick-scan')
       expect(fm['description']).to eq('Fast host triage.')
       expect(fm.dig('metadata', 'references')).to include('T1046')
@@ -116,15 +116,15 @@ describe 'PWN::AI::Agent::Tools skills' do
 
     it 'skill_create derives description from body when omitted' do
       out = create.call(name: 'no-desc', content: "# Heading\nFirst real line becomes the description.\n")
-      fm  = PWN::Config.parse_skill_frontmatter(content: File.read(out[:path]))[:frontmatter]
+      fm  = PWN::Config::Mgmt.parse_skill_frontmatter(content: File.read(out[:path]))[:frontmatter]
       expect(fm['description']).to eq('First real line becomes the description.')
     end
 
     it 'sanitises names to [a-z0-9-]{1,64} with no edge/double hyphens' do
-      expect(PWN::Config.sanitize_skill_name(name: '__Foo  Bar__')).to eq('foo-bar')
-      expect(PWN::Config.sanitize_skill_name(name: '-a--b-')).to eq('a-b')
-      expect(PWN::Config.sanitize_skill_name(name: 'x' * 200).length).to be <= 64
-      expect { PWN::Config.sanitize_skill_name(name: '!!!') }.to raise_error(ArgumentError)
+      expect(PWN::Config::Mgmt.sanitize_skill_name(name: '__Foo  Bar__')).to eq('foo-bar')
+      expect(PWN::Config::Mgmt.sanitize_skill_name(name: '-a--b-')).to eq('a-b')
+      expect(PWN::Config::Mgmt.sanitize_skill_name(name: 'x' * 200).length).to be <= 64
+      expect { PWN::Config::Mgmt.sanitize_skill_name(name: '!!!') }.to raise_error(ArgumentError)
     end
 
     it 'skill_add_reference rewrites frontmatter metadata.references on an agentskills entry' do
@@ -132,7 +132,7 @@ describe 'PWN::AI::Agent::Tools skills' do
       res = addref.call(name: 'ref-skill', references: %w[CWE-89 CWE-79])
       expect(res[:added]).to eq(['CWE-89'])
       expect(res[:references]).to include('CWE-79', 'CWE-89')
-      fm = PWN::Config.parse_skill_frontmatter(content: File.read(res[:path]))[:frontmatter]
+      fm = PWN::Config::Mgmt.parse_skill_frontmatter(content: File.read(res[:path]))[:frontmatter]
       expect(fm.dig('metadata', 'references')).to include('CWE-79', 'CWE-89')
     end
 
@@ -157,7 +157,7 @@ describe 'PWN::AI::Agent::Tools skills' do
     it 'still loads legacy flat *.md alongside directory skills' do
       File.write(File.join(@root, 'oldflat.md'), "# Old\nlegacy body\n")
       create.call(name: 'newdir', description: 'd', content: "body\n")
-      sk = PWN::Config.load_skills(pwn_skills_path: @root)
+      sk = PWN::Config::Mgmt.load_skills(pwn_skills_path: @root)
       expect(sk[:oldflat][:format]).to eq(:legacy)
       expect(sk[:newdir][:format]).to eq(:agentskills)
     end

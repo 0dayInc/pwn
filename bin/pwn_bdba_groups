@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-cCONFIG', '--config=CONFIG', '<Required - Black Duck Binary Analysis YAML config>') do |c|
     opts[:config] = c
   end
@@ -48,7 +48,7 @@ begin
   product_cleanup_age = opts[:product_cleanup_age]
 
   if list_group_name
-    groups_resp = PWN::Plugins::BlackDuckBinaryAnalysis.get_groups(
+    groups_resp = PWN::SBOM::BlackDuckBinaryAnalysis.get_groups(
       token: token
     )
 
@@ -65,7 +65,7 @@ begin
     group_arr.each do |group|
       group_id = group[:id]
 
-      this_group_details = PWN::Plugins::BlackDuckBinaryAnalysis.get_group_details(
+      this_group_details = PWN::SBOM::BlackDuckBinaryAnalysis.get_group_details(
         token: token,
         group_id: group_id
       )
@@ -91,7 +91,7 @@ begin
   group_name = opts[:group_name]
   raise "ERROR: BDBA Group Name Not Provided: #{group_name}" if group_name.nil?
 
-  create_group_resp = PWN::Plugins::BlackDuckBinaryAnalysis.create_group(
+  create_group_resp = PWN::SBOM::BlackDuckBinaryAnalysis.create_group(
     token: token,
     name: group_name,
     parent_id: parent_group_id,

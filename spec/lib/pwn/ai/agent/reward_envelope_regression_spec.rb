@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-describe PWN::AI::Agent::Reward, 'structured result envelopes' do
+describe PWN::AI::Agent::Learning::Reward, 'structured result envelopes' do
   it 'classifies pretty printed JSON the same as compact JSON' do
     raw = JSON.pretty_generate(success: true, result: { exit: 0, stdout: 'fixture', stderr: '' })
     expect(described_class.semantic_ok(name: 'shell', raw: raw)).to include(ok: true, semantic_ok: true, exit: 0)

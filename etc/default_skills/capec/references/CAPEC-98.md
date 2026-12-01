@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-98 test. Com
 
 ## Tooling (PWN)
 
-PWN::Plugins::Fuzz, PWN::Plugins::AuthenticationHelper, hydra/ncrack via shell; social-engineering skill, PWN::Plugins::MailAgent; PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite
+PWN::Fuzz::Fuzz, PWN::Auth::Prompt, hydra/ncrack via shell; social-engineering skill, PWN::Comms::MailAgent; PWN::Scan::BurpSuite
 
 ## Procedure
 

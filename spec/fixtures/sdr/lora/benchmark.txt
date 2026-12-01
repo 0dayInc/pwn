@@ -7,7 +7,7 @@ results = JSON.parse(File.read("#{root}/modes.json"), symbolize_names: true).map
   iq = Zlib::GzipReader.open("#{root}/#{v[:file]}", &:read).unpack('e*')
   options = v.slice(:sf, :bw, :implicit_header, :payload_length, :cr, :crc, :ldro, :invert_iq)
   frames = []
-  demod = PWN::SDR::Decoder::LoRa::PayloadIQ.new(**options, rate: v[:sample_rate])
+  demod = PWN::Hardware::SDR::Decoder::LoRa::PayloadIQ.new(**options, rate: v[:sample_rate])
   started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   iq.each_slice(8192) { |chunk| demod.feed_iq(chunk) { |frame| frames << frame } }
   elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started

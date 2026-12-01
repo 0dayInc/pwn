@@ -4,18 +4,18 @@ require 'spec_helper'
 require 'open3'
 require 'rbconfig'
 
-RSpec.describe 'PWN::Driver D1 help banner regression' do
+RSpec.describe 'PWN::Runtime::Driver D1 help banner regression' do
   it 'preserves a banner installed by the OptionParser initializer block' do
-    parser = PWN::Driver::Parser.new { |options| options.banner = "fixture usage\nfixture purpose\n" }
+    parser = PWN::Runtime::Driver::Parser.new { |options| options.banner = "fixture usage\nfixture purpose\n" }
     expect(parser.banner).to eq("fixture usage\nfixture purpose\n")
     expect(parser.to_s).to include('--pwn_env=PATH', '--pwn_dec=PATH', '--version')
   end
 
   it 'prints customized local automatic help without invoking an executable' do
-    parser = PWN::Driver::Parser.new { |options| options.banner = "fixture usage\n" }
+    parser = PWN::Runtime::Driver::Parser.new { |options| options.banner = "fixture usage\n" }
     parser.opts = { pwn_env_path: nil, pwn_dec_path: nil }
     stub_const('ARGV', [])
-    allow(PWN::Config).to receive(:refresh_env)
+    allow(PWN::Config::Mgmt).to receive(:refresh_env)
     expect(parser).not_to receive(:`)
     expect do
       expect { parser.parse! }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }

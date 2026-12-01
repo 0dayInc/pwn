@@ -14,7 +14,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::ArtifactRegistry.list(session_id: args[:session_id] || args['session_id'] || 'default')
+    PWN::Runtime::ArtifactRegistry.list(session_id: args[:session_id] || args['session_id'] || 'default')
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -30,7 +30,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::ArtifactRegistry.get(path: args[:path] || args['path'])
+    PWN::Runtime::ArtifactRegistry.get(path: args[:path] || args['path'])
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -55,7 +55,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::ArtifactRegistry.read_page(
+    PWN::Runtime::ArtifactRegistry.read_page(
       handle: args[:handle] || args['handle'],
       path: args[:path] || args['path'] || args[:ref] || args['ref'],
       offset: args[:offset] || args['offset'],
@@ -85,7 +85,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::ArtifactRegistry.grep(
+    PWN::Runtime::ArtifactRegistry.grep(
       handle: args[:handle] || args['handle'],
       regex: args[:regex] || args['regex'],
       offset: args[:offset] || args['offset'],
@@ -112,7 +112,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::ArtifactRegistry.put(
+    PWN::Runtime::ArtifactRegistry.put(
       path: args[:path] || args['path'],
       bytes: args[:bytes] || args['bytes'],
       kind: args[:kind] || args['kind'],
@@ -133,6 +133,6 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::ArtifactRegistry.get(sha256: args[:sha256] || args['sha256'], path: args[:path] || args['path'])
+    PWN::Runtime::ArtifactRegistry.get(sha256: args[:sha256] || args['sha256'], path: args[:path] || args['path'])
   }
 )

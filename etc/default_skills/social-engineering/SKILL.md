@@ -36,7 +36,7 @@ unless the operator's tools actually do that.
 
 ## Tooling
 
-- OSINT: `PWN::Plugins::Hunter`, `Github`, `Shodan`, `IPInfo`
+- OSINT: `PWN::Recon::Hunter`, `Github`, `Shodan`, `IPInfo`
 - Mail / portal only if those plugins or WWW drivers are in the session
 - Landing / payload hosting is out of band unless the operator named it
 - Evidence: written pretext, target list, send log, report

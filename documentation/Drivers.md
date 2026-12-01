@@ -39,8 +39,8 @@ raise OptionParser::MissingArgument, '-t' unless opts[:target]
 raise OptionParser::MissingArgument, '-o' unless opts[:out]
 FileUtils.mkdir_p(opts[:out])
 xml = File.join(opts[:out], 'scan.xml')
-PWN::Plugins::NmapIt.port_scan(targets: opts[:target], xml: xml)
-result = PWN::Plugins::NmapIt.inventory(xml_file: xml)
+PWN::Scan::NmapIt.port_scan(targets: opts[:target], xml: xml)
+result = PWN::Scan::NmapIt.inventory(xml_file: xml)
 puts JSON.pretty_generate(result)
 ```
 

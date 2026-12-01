@@ -14,32 +14,37 @@ module PWN
   #
   # Bindings under this namespace are *thin* — they attach functions from
   # already-installed system shared objects (libliquid, libvolk, libfftw3f,
-  # librtlsdr, libhackrf, libSoapySDR) so PWN::SDR::Decoder::* can run
+  # librtlsdr, libhackrf, libSoapySDR) so PWN::Hardware::SDR::Decoder::* can run
   # MHz-rate DSP inner loops in native/SIMD code while Ruby stays in charge
   # of orchestration. Nothing here shells out; nothing here compiles at
   # `gem install` time. If a .so is missing the module still loads and
   # `.available?` returns false so callers can fall back to pure Ruby.
   module FFI
-    autoload :AdalmPluto, 'pwn/ffi/adalm_pluto'
-    autoload :Capstone, 'pwn/ffi/capstone'
-    autoload :DSPNative, 'pwn/ffi/dsp_native'
-    autoload :FFTW,     'pwn/ffi/fftw'
-    autoload :HackRF,   'pwn/ffi/hack_rf'
-    autoload :Keystone, 'pwn/ffi/keystone'
-    autoload :Liquid,   'pwn/ffi/liquid'
-    autoload :RTLSdr,   'pwn/ffi/rtl_sdr'
-    autoload :SoapySDR, 'pwn/ffi/soapy_sdr'
-    autoload :Stdio,    'pwn/ffi/stdio'
-    autoload :Volk,     'pwn/ffi/volk'
+    HOMES = {
+      AdalmPluto: 'PWN::Hardware::SDR::AdalmPluto',
+      Capstone: 'PWN::RE::Capstone',
+      DSPNative: 'PWN::Hardware::SDR::DSPNative',
+      FFTW: 'PWN::Hardware::SDR::FFTW',
+      HackRF: 'PWN::Hardware::SDR::HackRF',
+      Keystone: 'PWN::RE::Keystone',
+      Liquid: 'PWN::Hardware::SDR::Liquid',
+      RTLSdr: 'PWN::Hardware::SDR::RTLSdr',
+      SoapySDR: 'PWN::Hardware::SDR::SoapySDR',
+      Stdio: 'PWN::Runtime::Stdio',
+      Volk: 'PWN::Hardware::SDR::Volk'
+    }.freeze
 
     # Supported Method Parameters::
     # ok = PWN::FFI.available?(
-    #   mod: 'required - Symbol or Module (e.g. :Liquid or PWN::FFI::Liquid)'
+    #   mod: 'required - Symbol or Module (e.g. :Liquid or PWN::Hardware::SDR::Liquid)'
     # )
 
     public_class_method def self.available?(opts = {})
       mod = opts[:mod]
-      mod = const_get(mod) if mod.is_a?(Symbol) || mod.is_a?(String)
+      if mod.is_a?(Symbol) || mod.is_a?(String)
+        home = HOMES[mod.to_sym]
+        mod = home ? Object.const_get(home) : const_get(mod)
+      end
       mod.respond_to?(:available?) && mod.available?
     rescue NameError, LoadError
       false
@@ -50,7 +55,7 @@ module PWN
     # Returns { ModuleName => true|false } for every registered binding.
 
     public_class_method def self.backends
-      (constants - [:Stdio]).sort.to_h { |c| [c, available?(mod: c)] }
+      (HOMES.keys - [:Stdio]).sort.to_h { |c| [c, available?(mod: c)] }
     end
 
     # Author(s):: 0day Inc. <support@0dayinc.com>
@@ -65,7 +70,7 @@ module PWN
       puts "USAGE:
         # Run available and return its result
         #{self}.available?(
-          mod: 'required - Symbol or Module (e.g. :Liquid or PWN::FFI::Liquid)'
+          mod: 'required - Symbol or Module (e.g. :Liquid or PWN::Hardware::SDR::Liquid)'
         )
 
         # Returns { ModuleName => true|false } for every registered binding

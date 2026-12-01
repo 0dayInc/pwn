@@ -23,7 +23,7 @@ for the full profile table and `PWN::Setup` API.
 ## `[pwn] ~/.pwn schema is stale - run pwn setup --migrate` on launch
 
 Your `~/.pwn` state files were written by an older PWN release than the one
-now running. The launcher checks `PWN::Migrate.needed?` on every start.
+now running. The launcher checks `PWN::Config::Migrate.needed?` on every start.
 
 ```bash
 $ pwn setup --migrate            # verify each state file against its owning module
@@ -93,12 +93,12 @@ ps aux | grep -E 'burp|zap'
 ss -tlnp | grep -E ':8080|:1337'
 ```
 
-Restart via `PWN::Plugins::BurpSuite.start` / `PWN::Plugins::Zaproxy.start` or
+Restart via `PWN::Scan::BurpSuite.start` / `PWN::Scan::Zaproxy.start` or
 fix the port via `pwn-vault` (`~/.pwn/pwn.yaml`).
 
 ## `Psych::DisallowedClass` on cron/agents YAML
 
-Fixed in current `PWN::Cron` / `Swarm` - both loaders now pass
+Fixed in current `PWN::AI::Cron` / `Swarm` - both loaders now pass
 `permitted_classes: [Symbol]`. If you see it, `gem update pwn`.
 
 ## Agent stops before verified completion
@@ -116,13 +116,26 @@ the agent away: `metrics_reset(confirm: true)`.
 
 ## LLM auth
 
-| Engine | Fix |
-|---|---|
-| grok `oauth: true` | first run prints a `https://accounts.x.ai/...` URL - open it, approve, token is cached |
-| ollama | ensure `ollama serve` is running and `base_uri:` matches |
-| others | check `key:` under `ai.<engine>` in `~/.pwn/pwn.yaml` (edit via `pwn-vault`) |
+Start with the [one-provider `get_models` check](AI-Integration.md#test-model-catalog-access),
+not a chat request. The `AI engine` row in `pwn setup` describes local settings.
+For Gemini and Open WebUI, **model catalog only** means `get_models` and
+`get_model`, not chat. `ok` is not a live login, and `OAuth enrollment requested;
+no grant yet` is not an authenticated account. Edit the active provider through
+`pwn-vault`.
 
-`pwn setup` reports the `AI engine` row as `MISSING` until a key is set.
+| Symptom | What to check |
+|---|---|
+| OpenAI or Grok asks for an API key, not a device code | Neither a missing key nor a client ID opts in. For an account login set that engine's `oauth.enroll: true`, then call `get_models` in a foreground terminal. A reusable grant skips the prompt. `non_interactive: true` and `PWN_NONINTERACTIVE=1` forbid new consent. |
+| OpenAI or Grok reports a refusal or lists unexpected models | Check which account approved the device code and whether a separate API key was configured. A silent refresh failure with enrollment off can select that key; a denied device login does not. A subscription does not guarantee API-key permissions or a particular model. |
+| Anthropic rejects old `oauth` settings or returns 401/403 | Do not copy old subscription bearers or refresh tokens into new fields. Use a Console API key, or renew an authorized Claude API workspace token outside PWN and replace `oauth.platform_access_token`. A configured Platform token takes precedence; rejection does not switch to API-key billing. |
+| Gemini consent, callback or catalog access fails | Check the operator-owned **Desktop app** client ID/secret, Generative Language API, consent user, catalog scope and any quota project. Use the printed URL on the same machine so Google can return to the loopback listener. Keep the official API base for OAuth. Do not import Workspace credentials or broaden the scope to get past a denial. Noncatalog calls still need `ai.providers.gemini.key`. |
+| Open WebUI exchange is disabled, denied, expired, or asks for MFA | Stop and sign in through the normal Web UI. Check the HTTPS gateway, provider ID and the administrator's explicit trust for your OAuth client. Do not disable MFA or put the IdP token in `key:`. Catalog listing and detail use the same gateway-bound session; it must have a finite future expiry and is not automatically renewed. Other calls need a gateway-issued key/JWT. |
+| Ollama reports `MISSING`, is unreachable, or rejects OAuth | Check `ai.providers.ollama.base_uri`. For a stock local server, check `ollama serve`; no key is needed. For direct `https://ollama.com` access, set `ai.providers.ollama.key` to your Ollama API key. A protected proxy needs its own key. Remove unsupported OAuth settings rather than importing a desktop login. |
+
+If a grant works now but not after restart, check the selected vault and its
+decryptor or YubiKey. A session-only or unconfirmed save is not a rollback of
+the provider's grant. For support, record the engine, operation and HTTP status,
+not the access token, code, consent URL, Authorization header or vault contents.
 
 ## Diagrams won't rebuild
 

@@ -56,11 +56,11 @@ pwn_setup                        # read-only doctor; exit 1 if degraded
 pwn_setup --list-profiles
 pwn_setup --profile web --yes    # CI-friendly, non-interactive
 pwn_setup --deps --dry-run       # print the apt/dnf/pacman/brew/port commands only
-pwn_setup --migrate --fix        # ~/.pwn state doctor + autofix (PWN::Migrate)
+pwn_setup --migrate --fix        # ~/.pwn state doctor + autofix (PWN::Config::Migrate)
 ```
 
 See [Installation](Installation.md) for the full profile table, the
-`PWN::Setup` API and the `PWN::Migrate` state-file registry.
+`PWN::Setup` API and the `PWN::Config::Migrate` state-file registry.
 
 ## Offline policy evaluation with `pwn-ai`
 

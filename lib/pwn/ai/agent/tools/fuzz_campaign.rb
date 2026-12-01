@@ -40,7 +40,7 @@ PWN::AI::Agent::Registry.register(
       raise ArgumentError, 'in_dir, out_dir and target are required' if [in_dir, out_dir, target].any? { |value| value.to_s.empty? }
 
       env = args[:env]
-      cmd = PWN::Plugins::AFLplusplus.campaign_command(
+      cmd = PWN::Fuzz::AFLplusplus.campaign_command(
         engine: args[:engine] || 'aflplusplus',
         in_dir: in_dir,
         out_dir: out_dir,
@@ -49,7 +49,7 @@ PWN::AI::Agent::Registry.register(
         cwd: args[:cwd],
         env: env&.transform_keys(&:to_s)
       )
-      row = PWN::Plugins::Jobs.start(
+      row = PWN::Runtime::Jobs.start(
         command: cmd,
         max_runtime: args[:max_runtime],
         session_id: args[:session_id] || Thread.current[:pwn_session_id],
@@ -62,20 +62,20 @@ PWN::AI::Agent::Registry.register(
       end
       row
     when 'status'
-      row = PWN::Plugins::Jobs.status(id: args[:id])
+      row = PWN::Runtime::Jobs.status(id: args[:id])
       out_dir = args[:out_dir]
-      row = row.merge(PWN::Plugins::AFLplusplus.parse_stats(out_dir: out_dir)) if out_dir
+      row = row.merge(PWN::Fuzz::AFLplusplus.parse_stats(out_dir: out_dir)) if out_dir
       if out_dir
-        triage = PWN::Plugins::AFLplusplus.crash_triage(out_dir: out_dir, target: args[:target], handoff: true)
+        triage = PWN::Fuzz::AFLplusplus.crash_triage(out_dir: out_dir, target: args[:target], handoff: true)
         row = row.merge(triage: triage)
       end
       row
     when 'stop'
-      PWN::Plugins::Jobs.stop(id: args[:id])
+      PWN::Runtime::Jobs.stop(id: args[:id])
     when 'triage'
-      PWN::Plugins::AFLplusplus.crash_triage(out_dir: args[:out_dir], target: args[:target], handoff: true)
+      PWN::Fuzz::AFLplusplus.crash_triage(out_dir: args[:out_dir], target: args[:target], handoff: true)
     when 'minimize'
-      PWN::Plugins::AFLplusplus.minimize(crash: args[:crash], out: args[:out], target: args[:target])
+      PWN::Fuzz::AFLplusplus.minimize(crash: args[:crash], out: args[:out], target: args[:target])
     else
       { error: "unknown action #{act}" }
     end

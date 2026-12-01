@@ -17,7 +17,7 @@ describe 'PWN::AI::Agent::Tools loot_query' do
   it 'returns recon creds for lateral-movement planning in one Dispatch call' do
     Dir.mktmpdir('pwn-loot-tool-') do |dir|
       allow(Dir).to receive(:home).and_return(dir)
-      PWN::Plugins::Vault.store(
+      PWN::Vault.store(
         secret: 'hunter2',
         username: 'admin',
         host: 'app.example.test',

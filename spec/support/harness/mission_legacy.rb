@@ -16,10 +16,10 @@ PWN::AI::Agent::Loop.define_singleton_method(:run) do |opts|
   end
 end
 begin
-  PWN::Plugins::REPL.pwn_ai_run_steerable(request: 'first')
+  PWN::Runtime::REPL.pwn_ai_run_steerable(request: 'first')
 rescue Interrupt
   puts 'CANCELLED'
 end
-second = PWN::Plugins::REPL.pwn_ai_run_steerable(request: 'second')
+second = PWN::Runtime::REPL.pwn_ai_run_steerable(request: 'second')
 sleep 1.2
 puts JSON.generate(ready: true, late: File.exist?(File.join(work, 'late')), second: second == 'second completed', tty: $stdin.tty?)

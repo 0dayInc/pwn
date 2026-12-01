@@ -8,7 +8,7 @@ require 'pwn/ai/agent/swarm'
 # which is a full PWN::AI::Agent::Loop.run — tool-calling, memory-aware,
 # metrics-recorded, learning-reflected. Conversations live on an in-process
 # JSONL bus under ~/.pwn/swarm/<id>/, so they survive the process and can be
-# resumed cross-session by any pwn-ai / PWN::Cron job.
+# resumed cross-session by any pwn-ai / PWN::AI::Cron job.
 
 PWN::AI::Agent::Registry.register(
   name: 'agent_list',
@@ -97,7 +97,7 @@ PWN::AI::Agent::Registry.register(
                  'The reply comes back to YOU as a tool result. Request + ' \
                  'reply are appended to ~/.pwn/swarm/<swarm_id>/bus.jsonl so ' \
                  'other personas (and future sessions) can see them. ' \
-                 'Recursion is depth-capped by PWN::Env[:ai][:agent][:max_depth].',
+                 'Recursion is depth-capped by PWN::Config::Env[:ai][:agent][:max_depth].',
     parameters: {
       type: 'object',
       properties: {

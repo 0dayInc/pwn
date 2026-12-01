@@ -44,7 +44,7 @@ module PWN
         method = opts[:method]
         raise ArgumentError, 'Unsupported read-only RPC method' unless READ_METHODS.include?(method)
 
-        config = PWN::Env.dig(:plugins, :blockchain, :bitcoin)
+        config = PWN::Config::Env.dig(:blockchain, :btc)
         raise ArgumentError, 'Bitcoin RPC configuration is required' unless config.is_a?(Hash)
 
         host = config.fetch(:rpc_host, '127.0.0.1')
@@ -60,13 +60,13 @@ module PWN
 
         timeout = integer_option(value: opts.fetch(:timeout, 30), name: 'timeout', range: 1..300)
         begin
-          http = Net::HTTP.new(host, port, nil) # Never inherit proxy environment or forward credentials.
+          http = ::Net::HTTP.new(host, port, nil) # Never inherit proxy environment or forward credentials.
           http.use_ssl = scheme == 'https'
           http.verify_mode = OpenSSL::SSL::VERIFY_PEER
           http.open_timeout = [timeout, 10].min
           http.read_timeout = timeout
           http.write_timeout = timeout
-          request = Net::HTTP::Post.new('/')
+          request = ::Net::HTTP::Post.new('/')
           request.basic_auth(user, password)
           request['Content-Type'] = 'application/json'
           request.body = JSON.generate(jsonrpc: '1.0', id: 'pwn-btc', method: method, params: opts.fetch(:params, []))
@@ -569,7 +569,7 @@ module PWN
           Scans return range-scoped completeness, missing evidence and chain anchors.
           Recheck anchor hashes across pages; no multi-call atomic snapshot is promised.
           Historical transaction lookups may require txindex; pruned data stays unavailable.
-          Configuration: PWN::Env[:plugins][:blockchain][:bitcoin] with rpc_host,
+          Configuration: PWN::Config::Env.dig(:blockchain, :btc) with rpc_host,
           rpc_port, rpc_user, rpc_pass and optional rpc_scheme http or https.
           HTTPS verifies certificates. HTTP is plaintext; use only a trusted local channel.
           No prompts, AI, wallet mutation, broadcasting, or implicit full-chain scans.

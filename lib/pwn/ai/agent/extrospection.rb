@@ -15,7 +15,7 @@ module PWN
   module AI
     module Agent
       # PWN::AI::Agent::Extrospection is the outward-facing counterpart to
-      # PWN::AI::Agent::Learning (introspection).
+      # PWN::AI::Agent::Learning::Learning (introspection).
       #
       # PRIMARY INTENT - on-demand external sensing
       # -------------------------------------------
@@ -74,7 +74,7 @@ module PWN
           https://www.exploit-db.com/
           https://raw.githubusercontent.com/0dayinc/pwn/master/lib/pwn/version.rb
         ].freeze
-        # Public / free OSINT anchors (no key). Keys unlock richer feeds via PWN::Env.
+        # Public / free OSINT anchors (no key). Keys unlock richer feeds via PWN::Config::Env.
         # Expanded from https://github.com/public-api-lists/public-api-lists
         # (Anti-Malware, Security, Geocoding, Government, Health, Open Data, Vehicle, ...).
         DEFAULT_OSINT_FEEDS = %i[
@@ -307,7 +307,7 @@ module PWN
         #   proxy:  'optional - upstream proxy for TransparentBrowser (e.g. "tor")'
         # )
         #
-        # Browser-backed self fact-checking. Drives PWN::Plugins::TransparentBrowser
+        # Browser-backed self fact-checking. Drives PWN::HTTP::TransparentBrowser
         # in :headless mode against a canonical source for the claim class,
         # renders the DOM (JS executed), and returns:
         #
@@ -492,8 +492,8 @@ module PWN
           demod = (opts[:demodulator_mode] || (plan && plan[:demodulator_mode]) || default_rf_demod(hz: hz_i)).to_s.upcase
           bandwidth = (opts[:bandwidth] || (plan && plan[:bandwidth]) || default_rf_bandwidth(hz: hz_i)).to_s
           passband_hz = begin
-            require 'pwn/sdr' unless defined?(PWN::SDR)
-            PWN::SDR.hz_to_i(freq: bandwidth)
+            require 'pwn/hardware/sdr' unless defined?(PWN::Hardware::SDR)
+            PWN::Hardware::SDR.hz_to_i(freq: bandwidth)
           rescue StandardError
             bandwidth.to_s.gsub(/[^\d]/, '').to_i
           end
@@ -522,24 +522,24 @@ module PWN
             return err
           end
 
-          require 'pwn/sdr/gqrx' unless defined?(PWN::SDR::GQRX)
+          require 'pwn/hardware/sdr/gqrx' unless defined?(PWN::Hardware::SDR::GQRX)
           sock = nil
           begin
-            sock = PWN::SDR::GQRX.connect(target: host, port: port)
+            sock = PWN::Hardware::SDR::GQRX.connect(target: host, port: port)
             # Ensure DSP is running so strength/RDS update.
             begin
-              dsp = PWN::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'u DSP').to_s.strip
-              PWN::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'U DSP 1', resp_ok: 'RPRT 0') if dsp == '0'
+              dsp = PWN::Hardware::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'u DSP').to_s.strip
+              PWN::Hardware::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'U DSP 1', resp_ok: 'RPRT 0') if dsp == '0'
             rescue StandardError
               nil
             end
 
-            PWN::SDR::GQRX.cmd(
+            PWN::Hardware::SDR::GQRX.cmd(
               gqrx_sock: sock,
               cmd: "M #{demod} #{passband_hz}",
               resp_ok: 'RPRT 0'
             )
-            PWN::SDR::GQRX.cmd(
+            PWN::Hardware::SDR::GQRX.cmd(
               gqrx_sock: sock,
               cmd: "F #{hz_i}",
               resp_ok: 'RPRT 0'
@@ -547,17 +547,17 @@ module PWN
             sleep 0.4
 
             strength = begin
-              PWN::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'l STRENGTH').to_f
+              PWN::Hardware::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'l STRENGTH').to_f
             rescue StandardError
               nil
             end
             mode_now = begin
-              PWN::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'm').to_s.strip
+              PWN::Hardware::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'm').to_s.strip
             rescue StandardError
               "#{demod} #{passband_hz}"
             end
             tuned = begin
-              PWN::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'f').to_s.strip
+              PWN::Hardware::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'f').to_s.strip
             rescue StandardError
               freq_label
             end
@@ -612,12 +612,12 @@ module PWN
             }
           ensure
             begin
-              PWN::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'U RDS 0') if sock && do_rds
+              PWN::Hardware::SDR::GQRX.cmd(gqrx_sock: sock, cmd: 'U RDS 0') if sock && do_rds
             rescue StandardError
               nil
             end
             begin
-              PWN::SDR::GQRX.disconnect(gqrx_sock: sock) if sock
+              PWN::Hardware::SDR::GQRX.disconnect(gqrx_sock: sock) if sock
             rescue StandardError
               nil
             end
@@ -635,13 +635,13 @@ module PWN
         #   limit:    'optional - max hits per feed (default 5)',
         #   record:   'optional - also observe(category: :osint) (default true)',
         #   ttl:      'optional - observation TTL seconds (default 86400)',
-        #   api_keys: 'optional - Hash of {shodan:, hunter:, abuseipdb:, virustotal:, greynoise:, haveibeenpwned:, securitytrails:} overriding PWN::Env / ENV'
+        #   api_keys: 'optional - Hash of {shodan:, hunter:, abuseipdb:, virustotal:, greynoise:, haveibeenpwned:, securitytrails:} overriding PWN::Config::Env / ENV'
         # )
         #
         # Aggregates as many *public / free* OSINT APIs as possible (sourced
         # in part from public-api-lists/public-api-lists), with optional
         # keyed feeds (Shodan / Hunter / AbuseIPDB / VirusTotal / GreyNoise /
-        # HaveIBeenPwned / SecurityTrails) when keys exist in PWN::Env or ENV.
+        # HaveIBeenPwned / SecurityTrails) when keys exist in PWN::Config::Env or ENV.
         # Best-effort: any unreachable feed degrades to an error hash rather
         # than raising. First-class kinds cover: reverse phone, person /
         # missing-person, patent, FCC ID, VIN (NHTSA), MAC OUI, ham callsign
@@ -706,7 +706,7 @@ module PWN
         # )
         #
         # Passive inventory via snapshot(sections:[:serial]); this verb is the
-        # active serial sense - open a device (PWN::Plugins::Serial), optional
+        # active serial sense - open a device (PWN::Hardware::Serial), optional
         # payload write, drain response, disconnect. Never keeps the port
         # open across calls so other tools can claim the bus.
         public_class_method def self.serial_sense(opts = {})
@@ -732,20 +732,20 @@ module PWN
             return err
           end
 
-          require 'pwn/plugins/serial' unless defined?(PWN::Plugins::Serial)
+          require 'pwn/hardware/serial' unless defined?(PWN::Hardware::Serial)
           serial_obj = nil
           begin
-            serial_obj = PWN::Plugins::Serial.connect(
+            serial_obj = PWN::Hardware::Serial.connect(
               block_dev: block_dev,
               baud: baud,
               data_bits: (opts[:data_bits] || 8).to_i,
               stop_bits: (opts[:stop_bits] || 1).to_i,
               parity: (opts[:parity] || :none).to_sym
             )
-            PWN::Plugins::Serial.flush_session_data(serial_obj: serial_obj)
-            PWN::Plugins::Serial.request(serial_obj: serial_obj, payload: payload) if payload
+            PWN::Hardware::Serial.flush_session_data(serial_obj: serial_obj)
+            PWN::Hardware::Serial.request(serial_obj: serial_obj, payload: payload) if payload
             sleep settle
-            raw = Array(PWN::Plugins::Serial.dump_session_data(serial_obj: serial_obj))
+            raw = Array(PWN::Hardware::Serial.dump_session_data(serial_obj: serial_obj))
             text = raw.join.force_encoding('UTF-8').scrub
             hex  = raw.map do |b|
               case b
@@ -755,12 +755,12 @@ module PWN
               end
             end.join(' ')
             line = begin
-              PWN::Plugins::Serial.get_line_state(serial_obj: serial_obj)
+              PWN::Hardware::Serial.get_line_state(serial_obj: serial_obj)
             rescue StandardError
               nil
             end
             modem = begin
-              PWN::Plugins::Serial.get_modem_params(serial_obj: serial_obj)
+              PWN::Hardware::Serial.get_modem_params(serial_obj: serial_obj)
             rescue StandardError
               nil
             end
@@ -793,7 +793,7 @@ module PWN
             }
           ensure
             begin
-              PWN::Plugins::Serial.disconnect(serial_obj: serial_obj) if serial_obj
+              PWN::Hardware::Serial.disconnect(serial_obj: serial_obj) if serial_obj
             rescue StandardError
               nil
             end
@@ -849,7 +849,7 @@ module PWN
             elsif !http_up
               out[:ok] = false
               out[:error] = "baresip HTTP control not reachable at #{host}:#{port}"
-              out[:advice] = 'Start baresip with HTTP module enabled (or PWN::Plugins::BareSIP.start) then retry.'
+              out[:advice] = 'Start baresip with HTTP module enabled (or PWN::Comms::BareSIP.start) then retry.'
             else
               out[:dial] = telecomm_baresip_cmd(host: host, port: port, cmd: "/?dial=#{URI.encode_www_form_component(target)}")
             end
@@ -891,7 +891,7 @@ module PWN
         # )
         #
         # Passive L2/L3 sense via tshark/tcpdump when present; pcap
-        # summarisation via PWN::Plugins::Packet + tshark. Capture is short
+        # summarisation via PWN::Net::Packet + tshark. Capture is short
         # and bounded so the agent never hangs mid-turn.
         public_class_method def self.packet_sense(opts = {})
           action  = (opts[:action] || :inventory).to_s.to_sym
@@ -975,7 +975,7 @@ module PWN
         #   ttl:       'optional - observation TTL (default 86400)'
         # )
         #
-        # Eyes on the host: OCR via PWN::Plugins::OCR (RTesseract / tesseract)
+        # Eyes on the host: OCR via PWN::Doc::OCR (RTesseract / tesseract)
         # and barcode/QR decode via zbarimg when present. Inventory only when
         # no file is supplied.
         public_class_method def self.vision(opts = {})
@@ -1057,7 +1057,7 @@ module PWN
         #   ttl:       'optional - observation TTL (default 3600)'
         # )
         #
-        # Wraps PWN::Plugins::Voice + system TTS/STT binaries (espeak-ng,
+        # Wraps PWN::Comms::Voice + system TTS/STT binaries (espeak-ng,
         # festival, spd-say, whisper, sox). Inventory is always free;
         # TTS/STT are on-demand and persist optional artifacts under
         # ~/.pwn/extrospection/voice/.
@@ -1142,7 +1142,7 @@ module PWN
         #   proxy: 'optional - upstream proxy for TransparentBrowser'
         # )
         #
-        # The browser as garbage-collector for PWN::Memory. Walks :fact entries
+        # The browser as garbage-collector for PWN::AI::Memory. Walks :fact entries
         # containing a CVE id, version string or URL, runs verify() on each and
         # prefixes stale ones with [UNVERIFIED yyyy-mm-dd] so the injected
         # MEMORY block stops calcifying into confidently-wrong priors.
@@ -1150,14 +1150,14 @@ module PWN
         #   ruby:'PWN::AI::Agent::Extrospection.revalidate_memory')
 
         public_class_method def self.revalidate_memory(opts = {})
-          return { checked: 0, refuted: [], confirmed: [], unknown: [] } unless defined?(PWN::Memory)
+          return { checked: 0, refuted: [], confirmed: [], unknown: [] } unless defined?(PWN::AI::Memory)
 
           lim   = opts[:limit] || 25
           proxy = opts[:proxy] || web_config[:proxy]
           rx    = %r{(CVE-\d{4}-\d{4,}|v?\d+\.\d+\.\d+|https?://\S+)}i
           out   = { checked: 0, refuted: [], confirmed: [], unknown: [] }
 
-          PWN::Memory.load.each do |key, v|
+          PWN::AI::Memory.load.each do |key, v|
             break if out[:checked] >= lim
             next unless v.is_a?(Hash) && v[:category].to_s == 'fact' && v[:value].to_s =~ rx
             next if v[:value].to_s.start_with?('[UNVERIFIED')
@@ -1168,7 +1168,7 @@ module PWN
             next unless res[:verdict] == :refuted && res[:confidence] >= 0.6
 
             stamp = Time.now.utc.strftime('%Y-%m-%d')
-            PWN::Memory.remember(key: key, value: "[UNVERIFIED #{stamp}] #{v[:value]}", category: :fact)
+            PWN::AI::Memory.remember(key: key, value: "[UNVERIFIED #{stamp}] #{v[:value]}", category: :fact)
             observe(source: 'extro_verify', category: :web, target: key.to_s, data: "Memory :fact '#{key}' failed re-validation (#{res[:confidence]})", tags: %w[stale memory])
           end
           out
@@ -1208,7 +1208,7 @@ module PWN
 
           # 2) introspective failures coinciding with extrospective drift
           if defined?(Learning)
-            Learning.outcomes(limit: 30, success: false).each do |o|
+            Learning::Learning.outcomes(limit: 30, success: false).each do |o|
               day = o[:timestamp].to_s[0, 10]
               hit = Array(delta[:changed]).find { |c| c[:after].to_s.include?(day) || c[:path].to_s.match?(/kernel|repo|net/) }
               findings << { kind: :failure_during_drift, task: o[:task], on: day, drift: hit, advice: 'Environment changed around this failure - re-test under current snapshot before trusting the negative result.' } if hit
@@ -1247,7 +1247,7 @@ module PWN
             observations(category: 'web', limit: 50).each do |ob|
               tgt  = ob[:target].to_s
               host = safe_host(url: tgt)
-              Learning.outcomes(limit: 30, success: false).each do |o|
+              Learning::Learning.outcomes(limit: 30, success: false).each do |o|
                 next unless o[:task].to_s.include?(host) || o[:details].to_s.include?(host)
 
                 dom_sha = case ob[:data]
@@ -1258,10 +1258,10 @@ module PWN
             end
           end
 
-          # 6) extro_verify refutations whose claim substring appears in a PWN::Memory :fact -> stale memory
-          if defined?(PWN::Memory)
+          # 6) extro_verify refutations whose claim substring appears in a PWN::AI::Memory :fact -> stale memory
+          if defined?(PWN::AI::Memory)
             observations(category: 'web', tag: 'stale', limit: 50).each do |ob|
-              findings << { kind: :stale_memory_fact, key: ob[:target], evidence: ob[:data], advice: "PWN::Memory[:#{ob[:target]}] failed browser re-verification - audit or memory_forget it before it poisons future prompts." }
+              findings << { kind: :stale_memory_fact, key: ob[:target], evidence: ob[:data], advice: "PWN::AI::Memory[:#{ob[:target]}] failed browser re-verification - audit or memory_forget it before it poisons future prompts." }
             end
           end
 
@@ -1380,9 +1380,9 @@ module PWN
         # )
         #
         # Called by Learning.auto_introspect when
-        # PWN::Env[:ai][:agent][:auto_extrospect] is truthy. Captures a fresh
+        # PWN::Config::Env[:ai][:agent][:auto_extrospect] is truthy. Captures a fresh
         # snapshot and, if drift is non-trivial, records it as an observation
-        # and a PWN::Memory :env fact so the NEXT session's system prompt
+        # and a PWN::AI::Memory :env fact so the NEXT session's system prompt
         # already knows the world moved. Never raises.
 
         public_class_method def self.auto_extrospect(opts = {})
@@ -1398,9 +1398,9 @@ module PWN
 
           summary = summarise_drift(delta: delta)
           observe(source: 'auto_extrospect', category: :env, data: summary, tags: ['drift', sid.to_s].reject(&:empty?))
-          if defined?(PWN::Memory)
+          if defined?(PWN::AI::Memory)
             key = :"extro_drift_#{res[:snapshot][:fingerprint]}"
-            PWN::Memory.remember(key: key, value: "ENV DRIFT #{res[:snapshot][:captured_at]}: #{summary[0, 260]}", category: :env)
+            PWN::AI::Memory.remember(key: key, value: "ENV DRIFT #{res[:snapshot][:captured_at]}: #{summary[0, 260]}", category: :env)
           end
           res
         rescue StandardError => e
@@ -1421,9 +1421,9 @@ module PWN
         # -------------------------------------------------------------
 
         private_class_method def self.auto_extrospect_enabled?
-          return false unless defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+          return false unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
 
-          PWN::Env.dig(:ai, :agent, :auto_extrospect) ? true : false
+          PWN::Config::Env.dig(:ai, :agent, :auto_extrospect) ? true : false
         rescue StandardError
           false
         end
@@ -1516,7 +1516,7 @@ module PWN
             cwd: Dir.pwd,
             ruby: RUBY_VERSION,
             path_entries: ENV.fetch('PATH', '').split(':').length,
-            ai_engine: (PWN::Env.dig(:ai, :active) if defined?(PWN::Env) && PWN::Env.is_a?(Hash))
+            ai_engine: (PWN::Config::Env.dig(:ai, :active) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash))
           }
         rescue StandardError
           { cwd: Dir.pwd, ruby: RUBY_VERSION }
@@ -1557,8 +1557,8 @@ module PWN
         end
 
         private_class_method def self.rf_band_plan_keys
-          require 'pwn/sdr/frequency_allocation' unless defined?(PWN::SDR::FrequencyAllocation)
-          PWN::SDR::FrequencyAllocation.band_plans.keys.map(&:to_s).sort
+          require 'pwn/hardware/sdr/frequency_allocation' unless defined?(PWN::Hardware::SDR::FrequencyAllocation)
+          PWN::Hardware::SDR::FrequencyAllocation.band_plans.keys.map(&:to_s).sort
         rescue StandardError
           []
         end
@@ -1586,7 +1586,7 @@ module PWN
         end
 
         private_class_method def self.web_config
-          cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :web) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :web) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           {
             anchors: Array(cfg[:anchors] || cfg[:web_anchors]),
             proxy: cfg[:proxy],
@@ -1602,7 +1602,7 @@ module PWN
         private_class_method def self.web_anchors
           a = web_config[:anchors]
           a = DEFAULT_WEB_ANCHORS.dup if a.empty?
-          a += Array(PWN::Env[:targets]) if defined?(PWN::Env) && PWN::Env.is_a?(Hash) && web_config[:allow_targets]
+          a += Array(PWN::Config::Env[:targets]) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash) && web_config[:allow_targets]
           a.compact.map(&:to_s).reject(&:empty?).uniq
         rescue StandardError
           DEFAULT_WEB_ANCHORS.dup
@@ -1619,17 +1619,17 @@ module PWN
         # is lightest; degrades to :rest (RestClient) if watir/selenium is
         # unavailable so probe_web/verify/watch never hard-fail the loop.
         private_class_method def self.with_headless_browser(opts = {})
-          require 'pwn/plugins/transparent_browser'
+          require 'pwn/http/transparent_browser'
           bo = nil
           begin
-            bo = PWN::Plugins::TransparentBrowser.open(browser_type: :headless, proxy: opts[:proxy])
+            bo = PWN::HTTP::TransparentBrowser.open(browser_type: :headless, proxy: opts[:proxy])
           rescue StandardError
-            bo = PWN::Plugins::TransparentBrowser.open(browser_type: :rest, proxy: opts[:proxy])
+            bo = PWN::HTTP::TransparentBrowser.open(browser_type: :rest, proxy: opts[:proxy])
           end
           yield bo
         ensure
           begin
-            PWN::Plugins::TransparentBrowser.close(browser_obj: bo) if bo
+            PWN::HTTP::TransparentBrowser.close(browser_obj: bo) if bo
           rescue StandardError
             nil
           end
@@ -1776,7 +1776,7 @@ module PWN
           )
           case opts[:verdict]
           when :refuted
-            Mistakes.record(tool: 'assumption', error: "REFUTED (extro_verify #{opts[:kind]}, conf=#{opts[:confidence].round(2)}): #{claim}", args: ev&.dig(:final_url), source: :model) if defined?(Mistakes)
+            Learning::Mistakes.record(tool: 'assumption', error: "REFUTED (extro_verify #{opts[:kind]}, conf=#{opts[:confidence].round(2)}): #{claim}", args: ev&.dig(:final_url), source: :model) if defined?(Learning::Mistakes)
             observe(source: 'extro_verify', category: :web, target: ev&.dig(:final_url), data: "REFUTED: #{claim}", tags: %w[verify refuted], ttl: 30 * 24 * 3600)
             :mistakes_record
           when :confirmed
@@ -1786,8 +1786,8 @@ module PWN
             if junk_unknown
               :skipped_junk
             else
-              if defined?(Learning) && Learning.respond_to?(:note_outcome)
-                Learning.note_outcome(
+              if defined?(Learning) && Learning::Learning.respond_to?(:note_outcome)
+                Learning::Learning.note_outcome(
                   task: "extro_verify: #{claim[0, 120]}", success: nil,
                   details: 'verdict :unknown - needs human review', tags: %w[needs_human extro_verify],
                   outcome: { score: nil, confidence: opts[:confidence], source: :extro_verify,
@@ -1910,7 +1910,7 @@ module PWN
         # ── RF sense helpers (rf_tune) ─────────────────────────────────────
 
         private_class_method def self.rf_config
-          cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :rf) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :rf) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           {
             host: cfg[:host] || '127.0.0.1',
             port: (cfg[:port] || 7356).to_i,
@@ -1938,7 +1938,7 @@ module PWN
             unit = :hz
           end
           s = s.gsub(/[^0-9._-]/, '')
-          # Dotted-group form used throughout PWN::SDR ("101.100.000")
+          # Dotted-group form used throughout PWN::Hardware::SDR ("101.100.000")
           if s.count('.') >= 2
             hz = s.gsub('.', '').to_i
             return [hz, human_rf_label(hz: hz)]
@@ -1982,20 +1982,20 @@ module PWN
 
         private_class_method def self.match_rf_band_plan(opts = {})
           hz = opts[:hz].to_i
-          require 'pwn/sdr/frequency_allocation' unless defined?(PWN::SDR::FrequencyAllocation)
+          require 'pwn/hardware/sdr/frequency_allocation' unless defined?(PWN::Hardware::SDR::FrequencyAllocation)
           # Prefer the narrowest matching plan so e.g. fm_radio (87.9-108 MHz)
           # wins over the broad analog_tv_vhf (54-216 MHz) that contains it.
           # Explicit decoder-bearing plans also beat bare occupancy plans.
           matches = []
-          PWN::SDR::FrequencyAllocation.band_plans.each do |name, plan|
+          PWN::Hardware::SDR::FrequencyAllocation.band_plans.each do |name, plan|
             Array(plan[:ranges]).each do |r|
               lo = begin
-                PWN::SDR.hz_to_i(freq: r[:start_freq])
+                PWN::Hardware::SDR.hz_to_i(freq: r[:start_freq])
               rescue StandardError
                 r[:start_freq].to_s.gsub(/[^\d]/, '').to_i
               end
               hi = begin
-                PWN::SDR.hz_to_i(freq: r[:target_freq])
+                PWN::Hardware::SDR.hz_to_i(freq: r[:target_freq])
               rescue StandardError
                 r[:target_freq].to_s.gsub(/[^\d]/, '').to_i
               end
@@ -2037,12 +2037,12 @@ module PWN
         end
 
         # Sample GQRX's built-in RDS decoder over settle_secs.
-        # Canonical implementation lives on PWN::SDR::Decoder::RDS.sample -
+        # Canonical implementation lives on PWN::Hardware::SDR::Decoder::RDS.sample -
         # this is a thin adapter so rf_tune stays stable for agents.
         # Returns { pi:, ps_name:, radiotext:, station:, samples: N, settle_secs: }.
         private_class_method def self.sample_rds(opts = {})
-          require 'pwn/sdr/decoder/rds' unless defined?(PWN::SDR::Decoder::RDS)
-          PWN::SDR::Decoder::RDS.sample(
+          require 'pwn/hardware/sdr/decoder/rds' unless defined?(PWN::Hardware::SDR::Decoder::RDS)
+          PWN::Hardware::SDR::Decoder::RDS.sample(
             gqrx_sock: opts[:gqrx_sock],
             freq_obj: opts[:freq_obj],
             settle_secs: opts[:settle_secs],
@@ -2210,8 +2210,8 @@ module PWN
             rescue StandardError
               []
             end,
-            plugin_ocr: defined?(PWN::Plugins::OCR) || File.exist?(File.join(defined?(PWN::ROOT) ? PWN::ROOT.to_s : '/opt/pwn', 'lib/pwn/plugins/ocr.rb')),
-            plugin_scannable: defined?(PWN::Plugins::ScannableCodes) || true
+            plugin_ocr: defined?(PWN::Doc::OCR) || File.exist?(File.join(defined?(PWN::ROOT) ? PWN::ROOT.to_s : '/opt/pwn', 'lib/pwn/doc/ocr.rb')),
+            plugin_scannable: defined?(PWN::Doc::ScannableCodes) || true
           }
         rescue StandardError => e
           { error: "#{e.class}: #{e.message}" }
@@ -2250,7 +2250,7 @@ module PWN
         # ── limb configs ────────────────────────────────────────────
 
         private_class_method def self.osint_config
-          cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :osint) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :osint) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           {
             ttl: (cfg[:ttl] || 86_400).to_i,
             proxy: cfg[:proxy],
@@ -2262,35 +2262,35 @@ module PWN
         end
 
         private_class_method def self.serial_config
-          cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :serial) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :serial) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           { block_dev: cfg[:block_dev], baud: (cfg[:baud] || 9600).to_i, settle_secs: (cfg[:settle_secs] || 1.5).to_f, ttl: (cfg[:ttl] || 600).to_i }
         rescue StandardError
           { block_dev: nil, baud: 9600, settle_secs: 1.5, ttl: 600 }
         end
 
         private_class_method def self.telecomm_config
-          cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :telecomm) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :telecomm) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           { host: cfg[:host] || '127.0.0.1', port: (cfg[:port] || 8000).to_i, ttl: (cfg[:ttl] || 600).to_i }
         rescue StandardError
           { host: '127.0.0.1', port: 8000, ttl: 600 }
         end
 
         private_class_method def self.packet_config
-          cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :packet) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :packet) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           { iface: cfg[:iface], ttl: (cfg[:ttl] || 600).to_i }
         rescue StandardError
           { iface: nil, ttl: 600 }
         end
 
         private_class_method def self.vision_config
-          cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :vision) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :vision) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           { lang: cfg[:lang] || 'eng', ttl: (cfg[:ttl] || 86_400).to_i }
         rescue StandardError
           { lang: 'eng', ttl: 86_400 }
         end
 
         private_class_method def self.voice_config
-          cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :voice) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :voice) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           { ttl: (cfg[:ttl] || 3_600).to_i }
         rescue StandardError
           { ttl: 3_600 }
@@ -2300,8 +2300,8 @@ module PWN
 
         private_class_method def self.osint_api_keys(opts = {})
           ov = opts[:override] || {}
-          env_cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :osint, :api_keys) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
-          pwn_cfg = (PWN::Env[:shodan] if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          env_cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :osint, :api_keys) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
+          pwn_cfg = (PWN::Config::Env.dig(:recon, :shodan) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           pick = lambda do |sym, *env_names|
             val = ov[sym] || env_cfg[sym]
             env_names.each { |n| val ||= ENV[n] if ENV[n] }
@@ -2486,10 +2486,10 @@ module PWN
         private_class_method def self.osint_ip_geo(opts = {})
           q = opts[:query].to_s
           # Prefer existing PWN plugin when query is an IP/host.
-          if defined?(PWN::Plugins::IPInfo) || true
+          if defined?(PWN::Recon::IPInfo) || true
             begin
-              require 'pwn/plugins/ip_info' unless defined?(PWN::Plugins::IPInfo)
-              res = PWN::Plugins::IPInfo.get(target: q, skip_api: false)
+              require 'pwn/recon/ip_info' unless defined?(PWN::Recon::IPInfo)
+              res = PWN::Recon::IPInfo.get(target: q, skip_api: false)
               return { source: 'ip-api.com+plugin', data: res }
             rescue StandardError => e
               # fall through to raw REST
@@ -2563,10 +2563,10 @@ module PWN
 
         private_class_method def self.osint_shodan(opts = {})
           key = opts[:api_key].to_s
-          return { source: 'shodan', skipped: true, reason: 'no API key (set SHODAN_API_KEY or PWN::Env)' } if key.empty?
+          return { source: 'shodan', skipped: true, reason: 'no API key (set SHODAN_API_KEY or PWN::Config::Env)' } if key.empty?
 
-          require 'pwn/plugins/shodan' unless defined?(PWN::Plugins::Shodan)
-          res = PWN::Plugins::Shodan.search(api_key: key, query: opts[:query].to_s)
+          require 'pwn/recon/shodan' unless defined?(PWN::Recon::Shodan)
+          res = PWN::Recon::Shodan.search(api_key: key, query: opts[:query].to_s)
           # trim
           if res.is_a?(Hash)
             matches = Array(res[:matches] || res['matches']).first(opts[:limit] || 5)
@@ -2582,10 +2582,10 @@ module PWN
           key = opts[:api_key].to_s
           return { source: 'hunter.how', skipped: true, reason: 'no API key (set HUNTER_API_KEY)' } if key.empty?
 
-          require 'pwn/plugins/hunter' unless defined?(PWN::Plugins::Hunter)
+          require 'pwn/recon/hunter' unless defined?(PWN::Recon::Hunter)
           end_time = Time.now.utc.strftime('%Y-%m-%d')
           start_time = (Time.now.utc - (30 * 24 * 3600)).strftime('%Y-%m-%d')
-          res = PWN::Plugins::Hunter.search(api_key: key, query: opts[:query].to_s, start_time: start_time, end_time: end_time, page_size: opts[:limit] || 5)
+          res = PWN::Recon::Hunter.search(api_key: key, query: opts[:query].to_s, start_time: start_time, end_time: end_time, page_size: opts[:limit] || 5)
           { source: 'hunter.how', data: res }
         rescue StandardError => e
           { source: 'hunter.how', error: "#{e.class}: #{e.message.to_s[0, 120]}" }
@@ -2624,7 +2624,7 @@ module PWN
               "https://www.whitepages.com/phone/#{digits}",
               "https://www.fastpeoplesearch.com/#{digits.chars.each_slice(3).map(&:join).join('-')}"
             ],
-            note: 'Public reverse-phone APIs are largely paywalled; heuristic metadata + OSINT search targets returned. Set a CNAM/NumVerify key in PWN::Env for live CNAM.'
+            note: 'Public reverse-phone APIs are largely paywalled; heuristic metadata + OSINT search targets returned. Set a CNAM/NumVerify key in PWN::Config::Env for live CNAM.'
           }
         end
 
@@ -2660,12 +2660,12 @@ module PWN
             rescue StandardError
               # TransparentBrowser rest/headless as last resort
               begin
-                require 'pwn/plugins/transparent_browser' unless defined?(PWN::Plugins::TransparentBrowser)
-                bo = PWN::Plugins::TransparentBrowser.open(browser_type: :rest)
+                require 'pwn/http/transparent_browser' unless defined?(PWN::HTTP::TransparentBrowser)
+                bo = PWN::HTTP::TransparentBrowser.open(browser_type: :rest)
                 resp = bo[:browser].get(url) { |r, _rq, _res| r }
                 body = resp.body.to_s
                 title = body[%r{<title[^>]*>(.*?)</title>}im, 1].to_s.gsub(/\s+/, ' ').strip
-                PWN::Plugins::TransparentBrowser.close(browser_obj: bo)
+                PWN::HTTP::TransparentBrowser.close(browser_obj: bo)
               rescue StandardError => e
                 pages << { url: url, error: "#{e.class}: #{e.message.to_s[0, 100]}" }
                 next
@@ -3216,8 +3216,8 @@ module PWN
           q = opts[:query].to_s.strip.upcase
           if q.match?(/\A[A-HJ-NPR-Z0-9]{17}\z/)
             begin
-              require 'pwn/plugins/vin' unless defined?(PWN::Plugins::VIN)
-              res = PWN::Plugins::VIN.decode_vin(vin: q)
+              require 'pwn/pii/vin' unless defined?(PWN::PII::VIN)
+              res = PWN::PII::VIN.decode_vin(vin: q)
               return { source: 'nhtsa-vpic+plugin', vin: q, data: res }
             rescue StandardError
               # fall through
@@ -3517,8 +3517,8 @@ module PWN
 
           # Fall back to PacketFu packet count / top ethertypes
           begin
-            require 'pwn/plugins/packet' unless defined?(PWN::Plugins::Packet)
-            pkts = PWN::Plugins::Packet.open_pcap_file(path: path)
+            require 'pwn/net/packet' unless defined?(PWN::Net::Packet)
+            pkts = PWN::Net::Packet.open_pcap_file(path: path)
             ethertypes = Hash.new(0)
             Array(pkts).first(500).each do |p|
               et = begin
@@ -3540,9 +3540,9 @@ module PWN
           file = opts[:file].to_s
           lang = opts[:lang] || 'eng'
           begin
-            require 'pwn/plugins/ocr' unless defined?(PWN::Plugins::OCR)
+            require 'pwn/doc/ocr' unless defined?(PWN::Doc::OCR)
             # Plugin currently takes file only; lang is respected via TESSDATA / shell fallback.
-            return PWN::Plugins::OCR.process(file: file).to_s
+            return PWN::Doc::OCR.process(file: file).to_s
           rescue StandardError
             nil
           end
@@ -3609,12 +3609,12 @@ module PWN
             [true, log]
           when :festival
             # Use plugin if text file available
-            require_relative '../../../../etc/default_cron/session_cleanup' unless defined?(PWN::SessionCleanup)
+            require_relative '../../../../lib/pwn/ai/sessions/cleanup' unless defined?(PWN::AI::Sessions::Cleanup)
             begin
-              PWN::SessionCleanup.temporary(bytes: text) do |tmp|
-                require 'pwn/plugins/voice' unless defined?(PWN::Plugins::Voice)
-                PWN::Plugins::Voice.text_to_speech(text_path: tmp)
-                [true, 'festival via PWN::Plugins::Voice']
+              PWN::AI::Sessions::Cleanup.temporary(bytes: text) do |tmp|
+                require 'pwn/comms/voice' unless defined?(PWN::Comms::Voice)
+                PWN::Comms::Voice.text_to_speech(text_path: tmp)
+                [true, 'festival via PWN::Comms::Voice']
               end
             rescue StandardError => e
               [false, "#{e.class}: #{e.message}"]
@@ -3639,8 +3639,8 @@ module PWN
             if bin.empty?
               # try plugin (raises if whisper missing)
               begin
-                require 'pwn/plugins/voice' unless defined?(PWN::Plugins::Voice)
-                PWN::Plugins::Voice.speech_to_text(audio_file_path: audio, model: model, output_dir: art)
+                require 'pwn/comms/voice' unless defined?(PWN::Comms::Voice)
+                PWN::Comms::Voice.speech_to_text(audio_file_path: audio, model: model, output_dir: art)
               rescue StandardError => e
                 return ['', "whisper unavailable: #{e.class}: #{e.message}"]
               end
@@ -3757,7 +3757,7 @@ module PWN
               limit: 'optional - max hits per feed (default 5)',
               record: 'optional - also observe(category: :osint) (default true)',
               ttl: 'optional - observation TTL seconds (default 86400)',
-              api_keys: 'optional - Hash of {shodan:, hunter:, abuseipdb:, virustotal:, greynoise:, haveibeenpwned:, securitytrails:} overriding PWN::Env / ENV'
+              api_keys: 'optional - Hash of {shodan:, hunter:, abuseipdb:, virustotal:, greynoise:, haveibeenpwned:, securitytrails:} overriding PWN::Config::Env / ENV'
             )
 
             # Serial sense organ

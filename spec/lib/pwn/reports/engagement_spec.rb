@@ -15,7 +15,7 @@ describe PWN::Reports::Engagement do
   it 'isolates default findings from named engagements with symbol and string keys' do
     rows = [{ title: 'legacy' }, { 'title' => 'default row', 'engagement_id' => 'default' },
             { title: 'private alpha', engagement_id: 'alpha' }, { 'title' => 'private beta', 'engagement_id' => 'beta' }]
-    allow(PWN::Plugins::Findings).to receive(:report).and_return(rows)
+    allow(PWN::Triage::Findings).to receive(:report).and_return(rows)
     Dir.mktmpdir do |dir|
       out = described_class.generate(dir_path: dir)
       data = JSON.parse(File.read(out[:json]))

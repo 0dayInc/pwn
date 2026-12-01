@@ -10,7 +10,7 @@
 <title>PWN_SAST</title>
 <polygon fill="#0f172a" stroke="none" points="-43.2,43.2 -43.2,-532.2 814.08,-532.2 814.08,43.2 -43.2,43.2"/>
 <text xml:space="preserve" text-anchor="start" x="157.44" y="-467" font-family="sans-Serif" font-weight="bold" font-size="20.00" fill="#e2e8f0">PWN::SAST &#45; Static Application Security Testing</text>
-<text xml:space="preserve" text-anchor="start" x="240.69" y="-455.55" font-family="sans-Serif" font-size="11.00" fill="#94a3b8">48 modules · multi&#45;language · bin/pwn_sast · Reports::SAST</text>
+<text xml:space="preserve" text-anchor="start" x="190.44" y="-455.55" font-family="sans-Serif" font-size="11.00" fill="#94a3b8">49 modules including Semgrep · bin/pwn_sast · Reports::SAST · Reports::Format</text>
 <g id="clust1" class="cluster">
 <title>cluster_engine</title>
 <path fill="#022c22" stroke="#047857" d="M193.62,-229C193.62,-229 306.38,-229 306.38,-229 312.38,-229 318.38,-235 318.38,-241 318.38,-241 318.38,-365 318.38,-365 318.38,-371 312.38,-377 306.38,-377 306.38,-377 193.62,-377 193.62,-377 187.62,-377 181.62,-371 181.62,-365 181.62,-365 181.62,-241 181.62,-241 181.62,-235 187.62,-229 193.62,-229"/>

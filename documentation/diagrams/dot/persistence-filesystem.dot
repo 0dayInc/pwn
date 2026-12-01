@@ -1,6 +1,6 @@
 digraph "PWN_Persistence" {
   graph [
-    label=<<B>~/.pwn/ - Default User-State Map</B><BR/><FONT POINT-SIZE="11" COLOR="#94a3b8">registered state checked / repaired by PWN::Migrate  ·  pwn setup --migrate --fix</FONT>>,
+    label=<<B>~/.pwn/ - Default User-State Map</B><BR/><FONT POINT-SIZE="11" COLOR="#94a3b8">registered state checked / repaired by PWN::Config::Migrate  ·  pwn setup --migrate --fix</FONT>>,
     labelloc=t, fontsize=20, fontname="Helvetica",
     rankdir=LR, splines=spline, nodesep=0.3, ranksep=1.4,
     bgcolor="#0f172a", fontcolor="#e2e8f0", pad=0.6, newrank=true
@@ -12,7 +12,7 @@ digraph "PWN_Persistence" {
   Root [label="~/.pwn/", shape=folder, fillcolor="#7dd3fc", fontsize=13];
 
   node [shape=cylinder, fillcolor="#fcd34d"];
-  cfg  [label="pwn.yaml (+ .decryptor)\nengines · vault-encrypted keys\nagent opts"];
+  cfg  [label="pwn.yaml (+ .decryptor)\nai.active · ai.providers.<engine>\nai.agent.* · runtime.repl.* · module keys"];
   schm [label=".schema\n{schema:, pwn_version:, at:}\ndrives launch drift warning"];
   mem  [label="memory.json\nfacts · prefs · lessons · env"];
   midx [label="memory.idx\nlocal embedding index\n(relevance-ranked MEMORY)"];
@@ -21,23 +21,25 @@ digraph "PWN_Persistence" {
   prf  [label="preferences.jsonl\nDPO/KTO/ORPO pairs\nuser_correction · resolve · counterfactual"];
   mis  [label="mistakes.json\nfailure fingerprints · fixes\n[REPEATING] · [REGRESSED]"];
   met  [label="metrics.json\nper-tool · per-engine telemetry\ncalibration"];
+  mml  [label="logs/mission_metrics.jsonl\none row per top-level mission\nrequest_class · hops · tool calls\ntokens · elapsed · verified success"];
+  plog [label="logs/pwn.log + pwn-ai-DEBUG-*.log\nrotated process log · request stage logs"];
   pol  [label="policy.json + policy_traj.jsonl\nlive Q / REINFORCE · MDP log"];
   rws  [label="reward_sentinel.json\nproxy vs judge vs correction gap"];
   ext  [label="extrospection.json\nsnapshot (host/net/tc/repo/env/\nrf/web/osint/serial/telecomm/\npacket/vision/voice) + prev + obs[]"];
   eart [label="extrospection/{web,packet,voice}/*\nscreenshots · pcaps · wav/txt"];
   ses  [label="sessions/*.jsonl\ntranscripts (+ step_reward)"];
-  crn  [label="cron/jobs.yml + log/\nfresh seed: session_cleanup only\ncurriculum not seeded"];
+  crn  [label="cron/jobs.yml + log/ + session_cleanup.rb\nfresh seed: session_cleanup only\n(payload = byte copy of sessions/cleanup.rb)\ncurriculum not seeded"];
   agt  [label="agents.yml\npersona registry"];
   swm  [label="swarm/<id>/bus.jsonl\nmulti-agent chat"];
   cur  [label="curriculum/ + curriculum_kpi.jsonl\nself-play · A/B eval · KPI trend"];
   ftn  [label="finetune/*.jsonl\nShareGPT / OpenAI SFT + DPO"];
-  bkp  [label="backup/<generation>/\nPWN::Backups · 7 total"];
+  bkp  [label="backup/<generation>/\nPWN::Config::Backup · 7 total"];
   qtn  [label="quarantine/\ncorrupt originals\nnot a backup generation"];
   rt   [label="workspaces/runtime/\npwn-ai writes · TMPDIR\nregistered disposable inputs"];
   hist [label="~/.pwn/pwn_history\nREPL history"];
 
   Root->cfg;  Root->schm; Root->mem;  Root->midx; Root->skl;  Root->lrn;
-  Root->prf;  Root->mis;  Root->met;  Root->pol;  Root->rws;  Root->ext;  Root->eart;
+  Root->prf;  Root->mis;  Root->met;  Root->mml; Root->plog; Root->pol;  Root->rws;  Root->ext;  Root->eart;
   Root->ses;  Root->crn;  Root->agt;  Root->swm;  Root->cur;  Root->ftn;
   Root->bkp;  Root->qtn; Root->hist; Root->rt;
 }

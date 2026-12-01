@@ -16,8 +16,8 @@ if ARGV.first == 'setup'
   exit
 end
 
-opts = PWN::Env[:driver_opts]
-pwn_driver = PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+pwn_driver = PWN::Runtime::Driver::Parser.new do |options|
   options.on(
     '-APROMPT',
     '--ai=PROMPT',
@@ -70,7 +70,7 @@ begin
     prompt = $stdin.read if prompt == '-' || (prompt.strip.empty? && !$stdin.tty?)
     raise 'ERROR: --ai requires a non-empty PROMPT (or pipe one via STDIN with --ai -)' if prompt.to_s.strip.empty?
 
-    sess = PWN::Sessions.create(
+    sess = PWN::AI::Sessions.create(
       title: "pwn --ai #{Time.now.strftime('%Y-%m-%d %H:%M')}",
       source: 'pwn-ai-headless'
     )
@@ -81,21 +81,21 @@ begin
       warn result.to_s[0, 700]
     end
 
-    require 'pwn/plugins/repl/ai'
-    final = PWN::Plugins::REPL.pwn_ai_run_steerable(
+    require 'pwn/runtime/repl/ai'
+    final = PWN::Runtime::REPL.pwn_ai_run_steerable(
       request: prompt,
       session_id: sess[:id],
-      enabled_toolsets: PWN::Env.dig(:ai, :agent, :toolsets),
+      enabled_toolsets: PWN::Config::Env.dig(:ai, :agent, :toolsets),
       on_tool: on_tool
     )
     puts final
   else
-    PWN::Plugins::REPL.start
+    PWN::Runtime::REPL.start
   end
 rescue StandardError => e
   raise e
 ensure
-  ps_list_arr = PWN::Plugins::PS.list
+  ps_list_arr = PWN::Runtime::PS.list
 
   kid_pids_arr = ps_list_arr.select { |ps_line| ps_line[3] == pwn_pid.to_s }
   # pp kid_pids_arr
@@ -107,6 +107,6 @@ ensure
   end
   # pp grandkid_pids_arr
 
-  PWN::Plugins::PS.cleanup_pids(pids_arr: grandkid_pids_arr)
-  PWN::Plugins::PS.cleanup_pids(pids_arr: kid_pids_arr)
+  PWN::Runtime::PS.cleanup_pids(pids_arr: grandkid_pids_arr)
+  PWN::Runtime::PS.cleanup_pids(pids_arr: kid_pids_arr)
 end

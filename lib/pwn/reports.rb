@@ -9,20 +9,12 @@ module PWN
   # http://www.rubyinside.com/ruby-techniques-revealed-autoload-1652.html
   module Reports
     autoload :AIRedTeam, 'pwn/reports/ai_red_team'
-    autoload :CSV, 'pwn/reports/csv'
     autoload :Engagement, 'pwn/reports/engagement'
+    autoload :Format, 'pwn/reports/format'
     autoload :Fuzz, 'pwn/reports/fuzz'
-    autoload :HTML, 'pwn/reports/html'
-    autoload :HTMLFooter, 'pwn/reports/html_footer'
-    autoload :HTMLHeader, 'pwn/reports/html_header'
-    autoload :JSON, 'pwn/reports/json'
-    autoload :Markdown, 'pwn/reports/markdown'
-    autoload :PDF, 'pwn/reports/pdf'
     autoload :Phone, 'pwn/reports/phone'
     autoload :SAST, 'pwn/reports/sast'
-    autoload :SARIF, 'pwn/reports/sarif'
     autoload :URIBuster, 'pwn/reports/uri_buster'
-    autoload :XML, 'pwn/reports/xml'
 
     public_class_method def self.resolve_path(opts = {})
       path = opts[:path].to_s

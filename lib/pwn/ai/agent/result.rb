@@ -9,13 +9,13 @@ module PWN
       # Conditioning applied to every tool result before it re-enters the
       # conversation as a role:'tool' message: lossless paging + credential
       # redaction. Keeps the context window bounded and avoids leaking
-      # PWN::Env credentials back into the model.
+      # PWN::Config::Env credentials back into the model.
       module Result
         DEFAULT_MAX       = 24_000
         LOCAL_DEFAULT_MAX = 4_000
 
         # Generic high-confidence credential shapes scrubbed from tool
-        # output regardless of PWN::Env contents. Built via concatenation
+        # output regardless of PWN::Config::Env contents. Built via concatenation
         # so nothing token-shaped appears as a literal in this source file.
         REDACT_PATTERNS = [
           Regexp.new(%w[s k - [A-Za-z0-9]{20,}].join),                        # OpenAI-style
@@ -97,7 +97,7 @@ module PWN
         # A byte is a conservative token upper bound; never assume four bytes
         # per token for arbitrary strings/hex/binary dumps. No tokenizer needed.
         public_class_method def self.token_limit(opts = {})
-          configured = PWN::Env.dig(:ai, :agent, :artifact_max_tokens).to_i if defined?(PWN::Env)
+          configured = PWN::Config::Env.dig(:ai, :agent, :artifact_max_tokens).to_i if defined?(PWN::Config::Env)
           limit = configured.to_i.positive? ? configured : default_max / 4
           cap = opts[:entry]&.max_chars.to_i
           limit = [limit, cap].min if cap.positive?
@@ -111,7 +111,7 @@ module PWN
 
         private_class_method def self.spill_summary(opts = {})
           content = opts[:content]
-          artifact = PWN::Plugins::ArtifactRegistry.spill(bytes: content, session_id: opts[:session_id] || Thread.current[:pwn_session_id] || 'default')
+          artifact = PWN::Runtime::ArtifactRegistry.spill(bytes: content, session_id: opts[:session_id] || Thread.current[:pwn_session_id] || 'default')
           {
             artifact: artifact,
             summary: 'Full result saved without truncation. Use artifact_read(handle, offset, length) or artifact_grep(handle, regex); offsets are bytes.',
@@ -137,11 +137,11 @@ module PWN
 
         # Engine-aware default: ollama keeps history inside a tight num_ctx;
         # a 24k tool dump on every call eats the window before useful work.
-        # Override via PWN::Env[:ai][:ollama][:result_max].
+        # Override via PWN::Config::Env[:ai][:providers][:ollama][:result_max].
         public_class_method def self.default_max
-          eng = (PWN::Env.dig(:ai, :active) if defined?(PWN::Env)).to_s.downcase.to_sym
+          eng = (PWN::Config::Env.dig(:ai, :active) if defined?(PWN::Config::Env)).to_s.downcase.to_sym
           if %i[ollama openwebui].include?(eng)
-            v = (PWN::Env.dig(:ai, eng, :result_max) if defined?(PWN::Env))
+            v = (PWN::Config::Env.dig(:ai, :providers, eng, :result_max) || PWN::Config::Env.dig(:ai, eng, :result_max) if defined?(PWN::Config::Env))
             return v.to_i if v.to_i.positive?
 
             return LOCAL_DEFAULT_MAX
@@ -168,9 +168,9 @@ module PWN
         end
 
         private_class_method def self.env_credential_values
-          return [] unless defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+          return [] unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
 
-          collect(hash: PWN::Env)
+          collect(hash: PWN::Config::Env)
         rescue StandardError
           []
         end

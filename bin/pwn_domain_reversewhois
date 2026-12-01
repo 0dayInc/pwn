@@ -5,8 +5,8 @@ require 'csv'
 require 'nokogiri'
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-sRFILTER', '--registrant-filter=RFILTER', '<Required - Registrant Name or Email Address>') do |s|
     opts[:registrant_filter] = s
   end
@@ -26,12 +26,12 @@ proxy = opts[:proxy].to_s.scrub.strip.chomp unless opts[:proxy].nil?
 
 begin
   if proxy
-    browser_obj = PWN::Plugins::TransparentBrowser.open(
+    browser_obj = PWN::HTTP::TransparentBrowser.open(
       browser_type: :headless,
       proxy: proxy
     )
   else
-    browser_obj = PWN::Plugins::TransparentBrowser.open(browser_type: :headless)
+    browser_obj = PWN::HTTP::TransparentBrowser.open(browser_type: :headless)
   end
 
   browser = browser_obj[:browser]
@@ -53,7 +53,7 @@ begin
   browser.goto('https://domainbigdata.com')
 
   # Type Registrant Filter in Char-by-Char to Ensure Everyone is Happy ;)
-  PWN::Plugins::TransparentBrowser.type_as_human(string: registrant_filter) do |char|
+  PWN::HTTP::TransparentBrowser.type_as_human(string: registrant_filter) do |char|
     browser.text_field(id: 'txtSearchTopPage').wait_until(&:present?).send_keys(char)
   end
   browser.button(id: 'btnTopSearch').wait_until(&:present?).click
@@ -72,5 +72,5 @@ begin
 rescue StandardError => e
   raise e
 ensure
-  browser_obj = PWN::Plugins::TransparentBrowser.close(browser_obj: browser_obj) unless browser_obj.nil?
+  browser_obj = PWN::HTTP::TransparentBrowser.close(browser_obj: browser_obj) unless browser_obj.nil?
 end

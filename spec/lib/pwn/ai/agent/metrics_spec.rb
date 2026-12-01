@@ -42,25 +42,25 @@ describe PWN::AI::Agent::Metrics do
     end
 
     it 'does not override a rejected outcome with a high raw score' do
-      allow(PWN::AI::Agent::Learning).to receive(:outcomes).with(limit: 200).and_return([
-                                                                                          { success: true, score: 0.8, training_score: 0.8, decision_version: 1 },
-                                                                                          { success: false, score: 0.99, training_score: 0.2, decision_version: 1 }
-                                                                                        ])
+      allow(PWN::AI::Agent::Learning::Learning).to receive(:outcomes).with(limit: 200).and_return([
+                                                                                                    { success: true, score: 0.8, training_score: 0.8, decision_version: 1 },
+                                                                                                    { success: false, score: 0.99, training_score: 0.2, decision_version: 1 }
+                                                                                                  ])
 
       expect(described_class.scoreboard[:task_ok]).to eq(0.5)
     end
 
     it 'excludes canonical unknown outcomes from the task success denominator' do
       Dir.mktmpdir do |dir|
-        stub_const('PWN::AI::Agent::Learning::LEARNING_FILE', File.join(dir, 'learning.jsonl'))
-        allow(PWN::AI::Agent::Learning).to receive(:promote_process_lesson)
+        stub_const('PWN::AI::Agent::Learning::Learning::LEARNING_FILE', File.join(dir, 'learning.jsonl'))
+        allow(PWN::AI::Agent::Learning::Learning).to receive(:promote_process_lesson)
         [
           { score: 0.8, source: :llm_orm },
           { score: 0.2, source: :llm_orm },
           { score: 0.99, source: :heuristic },
           { score: nil, source: :self_report }
         ].each do |outcome|
-          PWN::AI::Agent::Learning.note_outcome(task: 'Check outcome', outcome: outcome)
+          PWN::AI::Agent::Learning::Learning.note_outcome(task: 'Check outcome', outcome: outcome)
         end
 
         expect(described_class.scoreboard[:task_ok]).to eq(0.5)
@@ -68,12 +68,12 @@ describe PWN::AI::Agent::Metrics do
     end
 
     it 'returns no task rate when every outcome is unknown or unverified' do
-      allow(PWN::AI::Agent::Learning).to receive(:outcomes).with(limit: 200).and_return([
-                                                                                          { success: nil, score: 0.99 },
-                                                                                          { success: false, score: 0.99, verdict: 'unknown' },
-                                                                                          { success: true, score: 0.99, status: 'unverified' },
-                                                                                          { success: true, score: 0.99, decision_version: 1, training_score: nil }
-                                                                                        ])
+      allow(PWN::AI::Agent::Learning::Learning).to receive(:outcomes).with(limit: 200).and_return([
+                                                                                                    { success: nil, score: 0.99 },
+                                                                                                    { success: false, score: 0.99, verdict: 'unknown' },
+                                                                                                    { success: true, score: 0.99, status: 'unverified' },
+                                                                                                    { success: true, score: 0.99, decision_version: 1, training_score: nil }
+                                                                                                  ])
 
       expect(described_class.scoreboard[:task_ok]).to be_nil
     end

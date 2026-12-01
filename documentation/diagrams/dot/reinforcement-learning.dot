@@ -24,6 +24,25 @@ digraph "PWN_Reinforcement_Learning" {
     Run -> Diagnose -> Evidence -> Credit -> Retain -> Later;
   }
 
+  // Second measured RSI signal: speed / cost / completion per request class.
+  subgraph cluster_ledger {
+    label="MISSION EFFICIENCY LEDGER  ·  Metrics, per request class"; fontsize=12;
+    style="rounded,filled"; color="#334155"; fillcolor="#1e293b";
+    Mission [fillcolor="#6ee7b7", label="i  Loop.run ensure → Metrics.mission_close!\nrecord_mission: elapsed · hops · tool calls · tokens\ntools · status · success (host-verified only)\nnested critic / swarm loops add to the parent"];
+    LedgerF [fillcolor="#fcd34d", shape=cylinder, label="~/.pwn/logs/mission_metrics.jsonl\nclass = intent + top-2 Registry.rank toolsets\nai.agent.mission_ledger"];
+    TrendN  [label="ii  Metrics.mission_trend(window: 6)\nnewest 6 vs prior 6 medians + completion rate\n>25% worse (>= 4 rows per side) or completion -0.15"];
+    PriorsN [fillcolor="#7dd3fc", label="iii  Metrics.mission_priors → PromptBuilder\nMISSION PRIORS block (act / recon, uncached, advisory)\nafter 3 host-verified completions · ai.agent.mission_priors"];
+    RSIN    [fillcolor="#fda4af", label="iv  Learning.rsi_tick\nESR snapshot, then this class's trend\noutcome 'RSI mission efficiency regressed'\nsuccess: false · tags rsi efficiency + dimensions"];
+    Mission -> LedgerF [label="append", color="#f59e0b", penwidth=2];
+    LedgerF -> TrendN [color="#f59e0b"];
+    LedgerF -> PriorsN [color="#f59e0b"];
+    TrendN -> RSIN [label="regressed?", color="#fb7185"];
+  }
+  Evidence -> Mission [label="status + verified success", color="#38bdf8"];
+  Run -> Mission [label="mission_count! per hop / tool / usage", style=dashed, color="#38bdf8", constraint=false];
+  PriorsN -> Run [label="next mission of the class", style=dashed, color="#fbbf24", constraint=false];
+  RSIN -> Practice [label="failed outcome → nightly practice (opt-in)", style=dashed, color="#fb7185", constraint=false];
+
   subgraph cluster_curriculum {
     label="OPTIONAL CURRICULUM  ·  independent invocation"; fontsize=12;
     style="rounded,dashed,filled"; color="#94a3b8"; fillcolor="#1e293b";
@@ -55,4 +74,5 @@ digraph "PWN_Reinforcement_Learning" {
   {rank=same; Credit; Train; Approve}
   {rank=same; Retain; Model; Receipt}
   {rank=same; Later; Hygiene}
+  Later -> Mission [style=invis];
 }

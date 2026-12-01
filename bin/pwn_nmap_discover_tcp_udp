@@ -6,8 +6,8 @@ require 'ipaddr'
 require 'pwn'
 require 'time'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-fFILE', '--target-file=FILE', '<Required if --target-range excluded - File containing one supported nmap target / line e.g. foo.bar, 10.1.1.1, 192.168.1.1-20, 192.168.1.0/24, etc>') do |f|
     opts[:target_file] = f
   end
@@ -71,7 +71,7 @@ with_tor = true if opts[:with_tor]
 with_tor ||= false
 
 if with_tor
-  tor_obj = PWN::Plugins::Tor.start
+  tor_obj = PWN::Net::Tor.start
   proxy = ["socks4://#{tor_obj[:ip]}:#{tor_obj[:port]}"]
 end
 
@@ -171,7 +171,7 @@ begin
   # retransmission attempts on filtered ports.
   puts banner
   puts '- PHASE 1: Target Discovery'
-  PWN::Plugins::NmapIt.port_scan do |nmap|
+  PWN::Scan::NmapIt.port_scan do |nmap|
     if with_tor
       nmap.proxies = proxy
       nmap.ack_discovery = discovery_tcp_ports.values
@@ -200,7 +200,7 @@ begin
   # Generate targets.txt from discovery above
   # taking into consideration IPs to skip scans
   File.open(discovered_targets_file, 'w') do |f|
-    PWN::Plugins::NmapIt.parse_xml_results(
+    PWN::Scan::NmapIt.parse_xml_results(
       xml_file: latest_discovery_results
     ) do |xml|
       xml.each_host do |host|
@@ -221,7 +221,7 @@ begin
   # Now Add additional info about the IP as a comment
   File.open(discovered_targets_file, 'w') do |f|
     sorted_ips.each do |ip|
-      PWN::Plugins::NmapIt.parse_xml_results(
+      PWN::Scan::NmapIt.parse_xml_results(
         xml_file: latest_discovery_results
       ) do |xml|
         xml.each_host do |host|
@@ -251,13 +251,13 @@ begin
   # Switch Tor Exit Node if with_tor
   if with_tor
     puts '- INFO: Switching to Clean Tor Circuit...'
-    PWN::Plugins::Tor.switch_exit_node(tor_obj: tor_obj)
+    PWN::Net::Tor.switch_exit_node(tor_obj: tor_obj)
   end
 
   # TCP Scan
   # Using -T5 template to reduce number of
   # retransmission attempts on filtered ports.
-  PWN::Plugins::NmapIt.port_scan do |nmap|
+  PWN::Scan::NmapIt.port_scan do |nmap|
     nmap.proxies = proxy if with_tor
     unless stop_nse
       nmap.default_script = true
@@ -298,13 +298,13 @@ begin
   # Switch Tor Exit Node if with_tor
   if with_tor
     puts '- INFO: Switching to Clean Tor Circuit...'
-    PWN::Plugins::Tor.switch_exit_node(tor_obj: tor_obj)
+    PWN::Net::Tor.switch_exit_node(tor_obj: tor_obj)
   end
 
   # UDP Scan
   # Using -T5 template to reduce number of
   # retransmission attempts on filtered ports.
-  PWN::Plugins::NmapIt.port_scan do |nmap|
+  PWN::Scan::NmapIt.port_scan do |nmap|
     nmap.proxies = proxy if with_tor
     unless stop_nse
       nmap.default_script = true
@@ -341,7 +341,7 @@ rescue SystemExit, Interrupt
 rescue StandardError => e
   raise e
 ensure
-  tor_obj = PWN::Plugins::Tor.stop(tor_obj: tor_obj) if with_tor
+  tor_obj = PWN::Net::Tor.stop(tor_obj: tor_obj) if with_tor
   ended_at = Time.now.strftime(ftimestr)
   ended_at_parse = Time.parse(ended_at)
   elapsed_in_seconds = (ended_at_parse - started_at_parse).to_f

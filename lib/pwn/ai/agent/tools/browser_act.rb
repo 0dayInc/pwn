@@ -22,11 +22,11 @@ PWN::AI::Agent::Registry.register(
   handler: lambda { |args|
     args = args.transform_keys(&:to_sym)
     owned = args[:browser_obj].nil?
-    browser_obj = args[:browser_obj] || PWN::Plugins::TransparentBrowser.open(browser_type: (args[:browser_type] || :headless).to_sym)
+    browser_obj = args[:browser_obj] || PWN::HTTP::TransparentBrowser.open(browser_type: (args[:browser_type] || :headless).to_sym)
     begin
-      PWN::Plugins::TransparentBrowser.act(browser_obj: browser_obj, goal: args[:goal], url: args[:url], steps: args[:steps])
+      PWN::HTTP::TransparentBrowser.act(browser_obj: browser_obj, goal: args[:goal], url: args[:url], steps: args[:steps])
     ensure
-      PWN::Plugins::TransparentBrowser.close(browser_obj: browser_obj) if owned && browser_obj
+      PWN::HTTP::TransparentBrowser.close(browser_obj: browser_obj) if owned && browser_obj
     end
   }
 )

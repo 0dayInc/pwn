@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 require 'pwn/ai/agent/registry'
-require 'pwn/cron'
+require 'pwn/ai/cron'
 
-# Thin wrappers around PWN::Cron so the model can schedule, inspect, run,
+# Thin wrappers around PWN::AI::Cron so the model can schedule, inspect, run,
 # enable/disable and remove recurring pwn-ai jobs (~/.pwn/cron/jobs.yml).
 # Jobs may carry a pwn-ai `prompt`, a `ruby` snippet, or an external
 # `script` path; system-cron installation is opt-in via :install_crontab.
@@ -17,9 +17,9 @@ PWN::AI::Agent::Registry.register(
                  '(id, name, schedule, enabled, last_run, last_status).',
     parameters: { type: 'object', properties: {}, required: [] }
   },
-  check: -> { defined?(PWN::Cron) },
+  check: -> { defined?(PWN::AI::Cron) },
   handler: lambda { |_args|
-    PWN::Cron.list.map do |id, job|
+    PWN::AI::Cron.list.map do |id, job|
       {
         id: id,
         name: job[:name],
@@ -45,7 +45,7 @@ PWN::AI::Agent::Registry.register(
                  'prompt (sent to the active AI engine), ruby (evaluated ' \
                  'in-process), or script (external path). Set ' \
                  'install_crontab:true to also append a system crontab ' \
-                 'entry that invokes PWN::Cron.run for this job id.',
+                 'entry that invokes PWN::AI::Cron.run for this job id.',
     parameters: {
       type: 'object',
       properties: {
@@ -69,9 +69,9 @@ PWN::AI::Agent::Registry.register(
       required: %w[schedule]
     }
   },
-  check: -> { defined?(PWN::Cron) },
+  check: -> { defined?(PWN::AI::Cron) },
   handler: lambda { |args|
-    PWN::Cron.create(
+    PWN::AI::Cron.create(
       name: args[:name],
       schedule: args[:schedule],
       prompt: args[:prompt],
@@ -100,9 +100,9 @@ PWN::AI::Agent::Registry.register(
       required: %w[id]
     }
   },
-  check: -> { defined?(PWN::Cron) },
+  check: -> { defined?(PWN::AI::Cron) },
   handler: lambda { |args|
-    PWN::Cron.run(id: args[:id])
+    PWN::AI::Cron.run(id: args[:id])
   }
 )
 
@@ -118,9 +118,9 @@ PWN::AI::Agent::Registry.register(
       required: %w[id]
     }
   },
-  check: -> { defined?(PWN::Cron) },
+  check: -> { defined?(PWN::AI::Cron) },
   handler: lambda { |args|
-    { id: args[:id], job: PWN::Cron.enable(id: args[:id]) }
+    { id: args[:id], job: PWN::AI::Cron.enable(id: args[:id]) }
   }
 )
 
@@ -136,9 +136,9 @@ PWN::AI::Agent::Registry.register(
       required: %w[id]
     }
   },
-  check: -> { defined?(PWN::Cron) },
+  check: -> { defined?(PWN::AI::Cron) },
   handler: lambda { |args|
-    { id: args[:id], job: PWN::Cron.disable(id: args[:id]) }
+    { id: args[:id], job: PWN::AI::Cron.disable(id: args[:id]) }
   }
 )
 
@@ -156,8 +156,8 @@ PWN::AI::Agent::Registry.register(
       required: %w[id]
     }
   },
-  check: -> { defined?(PWN::Cron) },
+  check: -> { defined?(PWN::AI::Cron) },
   handler: lambda { |args|
-    { id: args[:id], removed: PWN::Cron.remove(id: args[:id]) }
+    { id: args[:id], removed: PWN::AI::Cron.remove(id: args[:id]) }
   }
 )

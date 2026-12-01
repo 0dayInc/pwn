@@ -21,7 +21,7 @@ module PWN
         # ── config ──────────────────────────────────────────────────
 
         private_class_method def self.osint_bridge_config
-          cfg = (PWN::Env.dig(:ai, :agent, :extrospection, :osint, :bridges) if defined?(PWN::Env) && PWN::Env.is_a?(Hash)) || {}
+          cfg = (PWN::Config::Env.dig(:ai, :agent, :extrospection, :osint, :bridges) if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)) || {}
           {
             timeout: (cfg[:timeout] || 120).to_i,
             theharvester_sources: (cfg[:theharvester_sources] || 'anubis,crtsh,hackertarget,otx,rapiddns,urlscan,certspotter,dnsdumpster,duckduckgo').to_s,

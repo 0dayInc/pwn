@@ -19,7 +19,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::GDB.debug_session(
+    PWN::RE::GDB.debug_session(
       binary: args[:binary] || args['binary'],
       args: args[:args] || args['args'],
       commands: args[:script] || args['script']
@@ -46,7 +46,7 @@ PWN::AI::Agent::Registry.register(
   },
   handler: lambda { |args|
     args = args.transform_keys(&:to_sym)
-    PWN::Plugins::GDBMI.run_to_crash(binary: args[:binary] || args[:bin], stdin: args[:stdin] || args[:payload], pwndbg: args[:pwndbg])
+    PWN::RE::GDBMI.run_to_crash(binary: args[:binary] || args[:bin], stdin: args[:stdin] || args[:payload], pwndbg: args[:pwndbg])
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -62,7 +62,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::BinaryParser.diff(a: args[:a] || args['a'], b: args[:b] || args['b'])
+    PWN::RE::BinaryParser.diff(a: args[:a] || args['a'], b: args[:b] || args['b'])
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -78,7 +78,7 @@ PWN::AI::Agent::Registry.register(
   },
   handler: lambda { |args|
     dir = args[:out_dir] || args['out_dir'] || File.join(Dir.home, '.pwn', 'fuzz', (args[:campaign] || args['campaign'] || 'default').to_s)
-    PWN::Plugins::AFLplusplus.crash_triage(out_dir: dir)
+    PWN::Fuzz::AFLplusplus.crash_triage(out_dir: dir)
   }
 )
 PWN::AI::Agent::Registry.register(
@@ -94,7 +94,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::Capability.request(
+    PWN::AI::Capability.request(
       cap: args[:cap] || args['cap'],
       reason: args[:reason] || args['reason'],
       operator_ack: args[:operator_ack] || args['operator_ack']
@@ -119,7 +119,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::Emulator.emulate(
+    PWN::RE::Emulator.emulate(
       binary: args[:binary] || args['binary'],
       addr: args[:addr] || args['addr'],
       args: args[:args] || args['args'],
@@ -140,7 +140,7 @@ PWN::AI::Agent::Registry.register(
     }
   },
   handler: lambda { |args|
-    PWN::Plugins::Detonate.detonate(
+    PWN::Isolate::Detonate.detonate(
       path: args[:path] || args['path'],
       timeout: args[:timeout] || args['timeout'],
       network: args[:network] || args['network']
@@ -177,7 +177,7 @@ PWN::AI::Agent::Registry.register(
   handler: lambda { |args|
     id = args[:session] || args[:id] || args['session'] || args['id']
     line = args[:send] || args['send']
-    PWN::Plugins::ProcessTube.write_line(id: id, line: line) if line.to_s != ''
-    PWN::Plugins::ProcessTube.expect(id: id, until: args[:expect] || args['expect'], timeout: args[:timeout])
+    PWN::RE::ProcessTube.write_line(id: id, line: line) if line.to_s != ''
+    PWN::RE::ProcessTube.expect(id: id, until: args[:expect] || args['expect'], timeout: args[:timeout])
   }
 )

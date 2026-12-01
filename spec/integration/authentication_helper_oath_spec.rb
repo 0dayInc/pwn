@@ -20,7 +20,7 @@ RSpec.describe 'AuthenticationHelper native OATH integration' do
     @frames = []
     allow(Time).to receive(:now).and_return(Time.at(59))
     allow(TTY::Prompt).to receive(:new).and_raise('unexpected interactive prompt')
-    expect(PWN::Plugins::YubiKey::Transport).not_to receive(:open)
+    expect(PWN::Auth::YubiKey::Transport).not_to receive(:open)
     expect(connection).not_to receive(:close)
     allow(connection).to receive(:exchange) do |request|
       expect(@ready).to be(true)
@@ -43,7 +43,7 @@ RSpec.describe 'AuthenticationHelper native OATH integration' do
     @ready = true
     options = { yubikey: yubikey }.freeze
     expect do
-      expect(PWN::Plugins::AuthenticationHelper.mfa(options)).to eq('00012345')
+      expect(PWN::Auth::Prompt.mfa(options)).to eq('00012345')
     end.not_to output.to_stdout
     expect(@frames).to eq([select_apdu, list_apdu, calculate_apdu])
     expect(options[:yubikey]).to equal(yubikey)
@@ -52,7 +52,7 @@ RSpec.describe 'AuthenticationHelper native OATH integration' do
   [nil, false, 'true'].each do |confirm|
     it "rejects unconfirmed OATH #{confirm.inspect} before any APDU or prompt" do
       expect do
-        PWN::Plugins::AuthenticationHelper.mfa(yubikey: yubikey.merge(confirm: confirm).freeze)
+        PWN::Auth::Prompt.mfa(yubikey: yubikey.merge(confirm: confirm).freeze)
       end.to raise_error(ArgumentError, /confirm: true/)
       expect(@frames).to be_empty
     end
@@ -61,8 +61,8 @@ RSpec.describe 'AuthenticationHelper native OATH integration' do
   it 'propagates exact-account errors without calculation, credential repair or manual fallback' do
     @ready = true
     expect do
-      PWN::Plugins::AuthenticationHelper.mfa(yubikey: yubikey.merge(account: 'missing@example.invalid'))
-    end.to raise_error(PWN::Plugins::YubiKey::ResponseError, /exact account/)
+      PWN::Auth::Prompt.mfa(yubikey: yubikey.merge(account: 'missing@example.invalid'))
+    end.to raise_error(PWN::Auth::YubiKey::ResponseError, /exact account/)
     expect(@frames).to eq([select_apdu, list_apdu])
   end
 
@@ -77,7 +77,7 @@ RSpec.describe 'AuthenticationHelper native OATH integration' do
     before do
       @authenticated = false
       @otp_written = false
-      allow(PWN::WWW::GitHub).to receive(:sleep)
+      allow(PWN::SCM::Github).to receive(:sleep)
       allow(browser).to receive(:goto)
       allow(browser).to receive(:url) { @authenticated ? 'https://github.com/' : 'https://github.com/sessions/two-factor' }
       allow(browser).to receive(:text_field).and_return(credential_field)
@@ -94,22 +94,22 @@ RSpec.describe 'AuthenticationHelper native OATH integration' do
 
     it 'types actual native OATH digits only after the authenticator field is ready' do
       expect(otp_field).to receive(:set).with('00012345') { @otp_written = true }
-      expect(PWN::WWW::GitHub.login(login_opts)).to equal(browser_obj)
+      expect(PWN::SCM::Github.login(login_opts)).to equal(browser_obj)
       expect(@frames).to eq([select_apdu, list_apdu, calculate_apdu])
     end
 
     it 'does not touch a token for an already authenticated redirect' do
       @authenticated = true
       expect(otp_field).not_to receive(:set)
-      expect(PWN::WWW::GitHub.login(login_opts)).to equal(browser_obj)
+      expect(PWN::SCM::Github.login(login_opts)).to equal(browser_obj)
       expect(@frames).to be_empty
     end
 
     it 'rejects absent consent before asking for a password or navigating' do
-      expect(PWN::Plugins::AuthenticationHelper).not_to receive(:mask_password)
+      expect(PWN::Auth::Prompt).not_to receive(:mask_password)
       expect(browser).not_to receive(:goto)
       expect do
-        PWN::WWW::GitHub.login(login_opts.except(:password).merge(yubikey: yubikey.except(:confirm)))
+        PWN::SCM::Github.login(login_opts.except(:password).merge(yubikey: yubikey.except(:confirm)))
       end.to raise_error(ArgumentError, /confirm: true/)
       expect(@frames).to be_empty
     end

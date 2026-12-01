@@ -27,6 +27,6 @@ PWN::AI::Agent::Registry.register(
   },
   handler: lambda { |args|
     args = args.transform_keys(&:to_sym)
-    PWN::Plugins::TransparentBrowser.goto(args)
+    PWN::HTTP::TransparentBrowser.goto(args)
   }
 )

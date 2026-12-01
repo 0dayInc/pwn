@@ -276,6 +276,85 @@ module PWN
           "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
         end
 
+        private_class_method def self.session!(opts = {})
+          session = opts[:session]
+          raise ArgumentError, 'session is required' unless session.is_a?(Hash) && session[:reader] && session[:writer]
+
+          session
+        end
+
+        private_class_method def self.menu_call(opts = {})
+          option = opts[:option].to_s
+          raise ArgumentError, 'option is required' if option.empty?
+
+          call_tool(session: opts[:session], name: opts[:name], arguments: { 'option' => option })
+        end
+
+        private_class_method def self.write_line(opts = {})
+          session = opts[:session]
+          session[:writer].write("#{JSON.generate(opts[:message])}\n")
+          session[:writer].flush
+        end
+
+        private_class_method def self.read_json(opts = {})
+          session = opts[:session]
+          line = Timeout.timeout(opts[:timeout]) { session[:reader].gets }
+          return if line.nil?
+
+          JSON.parse(line)
+        end
+
+        private_class_method def self.parse_tool_result(opts = {})
+          result = opts[:result] || {}
+          text = result.dig('content', 0, 'text')
+          parsed = begin
+            JSON.parse(text)
+          rescue JSON::ParserError, TypeError
+            text
+          end
+          {
+            content: result['content'],
+            is_error: result['isError'] == true,
+            text: text,
+            parsed: parsed
+          }
+        end
+
+        private_class_method def self.stringify(opts = {})
+          value = opts[:value]
+          depth = opts.fetch(:depth, 0)
+          raise JSON::NestingError, 'MCP arguments exceed JSON nesting limit (100)' if depth >= 100 && (value.is_a?(Hash) || value.is_a?(Array))
+
+          case value
+          when Hash
+            value.to_h { |key, child| [key.to_s, stringify(value: child, depth: depth + 1)] }
+          when Array
+            value.map { |child| stringify(value: child, depth: depth + 1) }
+          else
+            value
+          end
+        end
+
+        private_class_method def self.drain_stderr(opts = {})
+          session = opts[:session]
+          stderr = session[:stderr]
+          return unless stderr
+
+          session[:stderr_thread] = Thread.new do
+            Thread.current.report_on_exception = false
+            stderr.each { |chunk| session[:stderr_buf] << chunk }
+          rescue IOError, Errno::EPIPE
+            nil
+          end
+        end
+
+        private_class_method def self.close_io(opts = {})
+          io = opts[:io]
+          io.close unless io.nil? || io.closed?
+        rescue IOError
+          nil
+        end
+
         public_class_method def self.help
           puts "USAGE:
             # List host binaries this module expects to be installed.
@@ -397,85 +476,6 @@ module PWN
             # Print the AUTHOR(S) string for this module.
             #{self}.authors
           "
-        end
-
-        private_class_method def self.session!(opts = {})
-          session = opts[:session]
-          raise ArgumentError, 'session is required' unless session.is_a?(Hash) && session[:reader] && session[:writer]
-
-          session
-        end
-
-        private_class_method def self.menu_call(opts = {})
-          option = opts[:option].to_s
-          raise ArgumentError, 'option is required' if option.empty?
-
-          call_tool(session: opts[:session], name: opts[:name], arguments: { 'option' => option })
-        end
-
-        private_class_method def self.write_line(opts = {})
-          session = opts[:session]
-          session[:writer].write("#{JSON.generate(opts[:message])}\n")
-          session[:writer].flush
-        end
-
-        private_class_method def self.read_json(opts = {})
-          session = opts[:session]
-          line = Timeout.timeout(opts[:timeout]) { session[:reader].gets }
-          return if line.nil?
-
-          JSON.parse(line)
-        end
-
-        private_class_method def self.parse_tool_result(opts = {})
-          result = opts[:result] || {}
-          text = result.dig('content', 0, 'text')
-          parsed = begin
-            JSON.parse(text)
-          rescue JSON::ParserError, TypeError
-            text
-          end
-          {
-            content: result['content'],
-            is_error: result['isError'] == true,
-            text: text,
-            parsed: parsed
-          }
-        end
-
-        private_class_method def self.stringify(opts = {})
-          value = opts[:value]
-          depth = opts.fetch(:depth, 0)
-          raise JSON::NestingError, 'MCP arguments exceed JSON nesting limit (100)' if depth >= 100 && (value.is_a?(Hash) || value.is_a?(Array))
-
-          case value
-          when Hash
-            value.to_h { |key, child| [key.to_s, stringify(value: child, depth: depth + 1)] }
-          when Array
-            value.map { |child| stringify(value: child, depth: depth + 1) }
-          else
-            value
-          end
-        end
-
-        private_class_method def self.drain_stderr(opts = {})
-          session = opts[:session]
-          stderr = session[:stderr]
-          return unless stderr
-
-          session[:stderr_thread] = Thread.new do
-            Thread.current.report_on_exception = false
-            stderr.each { |chunk| session[:stderr_buf] << chunk }
-          rescue IOError, Errno::EPIPE
-            nil
-          end
-        end
-
-        private_class_method def self.close_io(opts = {})
-          io = opts[:io]
-          io.close unless io.nil? || io.closed?
-        rescue IOError
-          nil
         end
       end
     end

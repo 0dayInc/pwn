@@ -9,8 +9,8 @@
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(43.2 955.27)">
 <title>PWN_SDR</title>
 <polygon fill="#0f172a" stroke="none" points="-43.2,43.2 -43.2,-955.27 1852.45,-955.27 1852.45,43.2 -43.2,43.2"/>
-<text xml:space="preserve" text-anchor="start" x="666.12" y="-890.07" font-family="sans-Serif" font-weight="bold" font-size="20.00" fill="#e2e8f0">PWN::SDR &#45; Software&#45;Defined Radio &amp; RF Hacking</text>
-<text xml:space="preserve" text-anchor="start" x="469.62" y="-878.62" font-family="sans-Serif" font-size="11.00" fill="#94a3b8">GQRX · FlipperZero · RFIDler · FrequencyAllocation · Decoder::* (21+Base/DSP) · mode&#45;specific input boundaries · FFI::{Volk,Liquid,FFTW,RTLSdr,HackRF,AdalmPluto,SoapySDR}</text>
+<text xml:space="preserve" text-anchor="start" x="614" y="-890.07" font-family="sans-Serif" font-weight="bold" font-size="20.00" fill="#e2e8f0">PWN::Hardware::SDR &#45; Software&#45;Defined Radio &amp; RF Hacking</text>
+<text xml:space="preserve" text-anchor="start" x="557.75" y="-878.62" font-family="sans-Serif" font-size="11.00" fill="#94a3b8">GQRX · FlipperZero · RFIDler · FrequencyAllocation · Decoder::* · Hardware::SDR::{Volk,Liquid,FFTW,RTLSdr,HackRF,AdalmPluto,SoapySDR}</text>
 <g id="clust1" class="cluster">
 <title>cluster_hw</title>
 <path fill="#022c22" stroke="#047857" d="M223.5,-627C223.5,-627 834.5,-627 834.5,-627 840.5,-627 846.5,-633 846.5,-639 846.5,-639 846.5,-698 846.5,-698 846.5,-704 840.5,-710 834.5,-710 834.5,-710 223.5,-710 223.5,-710 217.5,-710 211.5,-704 211.5,-698 211.5,-698 211.5,-639 211.5,-639 211.5,-633 217.5,-627 223.5,-627"/>
@@ -18,8 +18,8 @@
 </g>
 <g id="clust2" class="cluster">
 <title>cluster_ffi</title>
-<path fill="#0c4a6e" stroke="#0369a1" d="M565,-369C565,-369 1017.25,-369 1017.25,-369 1023.25,-369 1029.25,-375 1029.25,-381 1029.25,-381 1029.25,-576 1029.25,-576 1029.25,-582 1023.25,-588 1017.25,-588 1017.25,-588 565,-588 565,-588 559,-588 553,-582 553,-576 553,-576 553,-381 553,-381 553,-375 559,-369 565,-369"/>
-<text xml:space="preserve" text-anchor="middle" x="791.12" y="-565" font-family="sans-Serif" font-size="20.00" fill="#bae6fd">PWN::FFI native backends</text>
+<path fill="#0c4a6e" stroke="#0369a1" d="M549.25,-369C549.25,-369 1017.25,-369 1017.25,-369 1023.25,-369 1029.25,-375 1029.25,-381 1029.25,-381 1029.25,-576 1029.25,-576 1029.25,-582 1023.25,-588 1017.25,-588 1017.25,-588 549.25,-588 549.25,-588 543.25,-588 537.25,-582 537.25,-576 537.25,-576 537.25,-381 537.25,-381 537.25,-375 543.25,-369 549.25,-369"/>
+<text xml:space="preserve" text-anchor="middle" x="783.25" y="-565" font-family="sans-Serif" font-size="20.00" fill="#bae6fd">Hardware::SDR native backends</text>
 </g>
 <g id="clust3" class="cluster">
 <title>cluster_ctrl</title>
@@ -78,8 +78,8 @@
 <!-- Front -->
 <g id="node8" class="node">
 <title>Front</title>
-<path fill="#7dd3fc" stroke="#334155" stroke-width="2" d="M686.5,-491C686.5,-491 573,-491 573,-491 567,-491 561,-485 561,-479 561,-479 561,-447 561,-447 561,-441 567,-435 573,-435 573,-435 686.5,-435 686.5,-435 692.5,-435 698.5,-441 698.5,-447 698.5,-447 698.5,-479 698.5,-479 698.5,-485 692.5,-491 686.5,-491"/>
-<text xml:space="preserve" text-anchor="middle" x="629.75" y="-477.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">FFI::{RTLSdr,HackRF,</text>
+<path fill="#7dd3fc" stroke="#334155" stroke-width="2" d="M702.25,-491C702.25,-491 557.25,-491 557.25,-491 551.25,-491 545.25,-485 545.25,-479 545.25,-479 545.25,-447 545.25,-447 545.25,-441 551.25,-435 557.25,-435 557.25,-435 702.25,-435 702.25,-435 708.25,-435 714.25,-441 714.25,-447 714.25,-447 714.25,-479 714.25,-479 714.25,-485 708.25,-491 702.25,-491"/>
+<text xml:space="preserve" text-anchor="middle" x="629.75" y="-477.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">Hardware::SDR::{RTLSdr,HackRF,</text>
 <text xml:space="preserve" text-anchor="middle" x="629.75" y="-465.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">AdalmPluto,SoapySDR}</text>
 <text xml:space="preserve" text-anchor="middle" x="629.75" y="-453.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">open · configure · start_rx</text>
 <text xml:space="preserve" text-anchor="middle" x="629.75" y="-441.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">read_sync raw I/Q · stop_rx</text>
@@ -131,7 +131,7 @@
 <g id="node5" class="node">
 <title>Volk</title>
 <path fill="#7dd3fc" stroke="#334155" stroke-width="1.3" d="M1009.25,-413C1009.25,-413 890.5,-413 890.5,-413 884.5,-413 878.5,-407 878.5,-401 878.5,-401 878.5,-389 878.5,-389 878.5,-383 884.5,-377 890.5,-377 890.5,-377 1009.25,-377 1009.25,-377 1015.25,-377 1021.25,-383 1021.25,-389 1021.25,-389 1021.25,-401 1021.25,-401 1021.25,-407 1015.25,-413 1009.25,-413"/>
-<text xml:space="preserve" text-anchor="middle" x="949.88" y="-397.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">FFI::Volk</text>
+<text xml:space="preserve" text-anchor="middle" x="949.88" y="-397.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">Hardware::SDR::Volk</text>
 <text xml:space="preserve" text-anchor="middle" x="949.88" y="-385.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">SIMD s16→f32 · accumulate</text>
 </g>
 <!-- DSP -->
@@ -152,7 +152,7 @@
 <g id="node6" class="node">
 <title>Liquid</title>
 <path fill="#7dd3fc" stroke="#334155" stroke-width="1.3" d="M1003.62,-549C1003.62,-549 896.12,-549 896.12,-549 890.12,-549 884.12,-543 884.12,-537 884.12,-537 884.12,-525 884.12,-525 884.12,-519 890.12,-513 896.12,-513 896.12,-513 1003.62,-513 1003.62,-513 1009.62,-513 1015.62,-519 1015.62,-525 1015.62,-525 1015.62,-537 1015.62,-537 1015.62,-543 1009.62,-549 1003.62,-549"/>
-<text xml:space="preserve" text-anchor="middle" x="949.88" y="-533.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">FFI::Liquid</text>
+<text xml:space="preserve" text-anchor="middle" x="949.88" y="-533.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">Hardware::SDR::Liquid</text>
 <text xml:space="preserve" text-anchor="middle" x="949.88" y="-521.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">freqdem · msresamp · FIR</text>
 </g>
 <!-- Liquid&#45;&gt;DSP -->
@@ -164,33 +164,33 @@
 <!-- FFTW -->
 <g id="node7" class="node">
 <title>FFTW</title>
-<path fill="#7dd3fc" stroke="#334155" stroke-width="1.3" d="M988.62,-481C988.62,-481 911.12,-481 911.12,-481 905.12,-481 899.12,-475 899.12,-469 899.12,-469 899.12,-457 899.12,-457 899.12,-451 905.12,-445 911.12,-445 911.12,-445 988.62,-445 988.62,-445 994.62,-445 1000.62,-451 1000.62,-457 1000.62,-457 1000.62,-469 1000.62,-469 1000.62,-475 994.62,-481 988.62,-481"/>
-<text xml:space="preserve" text-anchor="middle" x="949.88" y="-465.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">FFI::FFTW</text>
+<path fill="#7dd3fc" stroke="#334155" stroke-width="1.3" d="M997.62,-481C997.62,-481 902.12,-481 902.12,-481 896.12,-481 890.12,-475 890.12,-469 890.12,-469 890.12,-457 890.12,-457 890.12,-451 896.12,-445 902.12,-445 902.12,-445 997.62,-445 997.62,-445 1003.62,-445 1009.62,-451 1009.62,-457 1009.62,-457 1009.62,-469 1009.62,-469 1009.62,-475 1003.62,-481 997.62,-481"/>
+<text xml:space="preserve" text-anchor="middle" x="949.88" y="-465.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">Hardware::SDR::FFTW</text>
 <text xml:space="preserve" text-anchor="middle" x="949.88" y="-453.5" font-family="sans-Serif" font-size="10.00" fill="#0f172a">rfft · cfft · power&#45;dB</text>
 </g>
 <!-- FFTW&#45;&gt;DSP -->
 <g id="edge12" class="edge">
 <title>FFTW&#45;&gt;DSP</title>
-<path fill="none" stroke="#a78bfa" stroke-width="1.3" d="M1001.16,-456.32C1042.18,-449.28 1100.56,-435.54 1146,-410 1182.62,-389.42 1216.48,-354.73 1238.05,-329.8"/>
+<path fill="none" stroke="#a78bfa" stroke-width="1.3" d="M1010.11,-454.73C1050.37,-447.28 1103.77,-433.73 1146,-410 1182.62,-389.42 1216.48,-354.73 1238.05,-329.8"/>
 <polygon fill="#a78bfa" stroke="#a78bfa" stroke-width="1.3" points="1240.01,-331.81 1243.06,-323.91 1235.75,-328.19 1240.01,-331.81"/>
 </g>
 <!-- Front&#45;&gt;Volk -->
 <g id="edge7" class="edge">
 <title>Front&#45;&gt;Volk</title>
-<path fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="5,2" d="M699.41,-450.09C741.88,-441.92 797.47,-430.87 846.5,-420 853.66,-418.41 861.09,-416.71 868.52,-414.97"/>
+<path fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="5,2" d="M715.2,-447.04C755.1,-439.27 803.34,-429.57 846.5,-420 853.66,-418.41 861.09,-416.71 868.52,-414.97"/>
 <polygon fill="#38bdf8" stroke="#38bdf8" stroke-width="1.3" points="868.87,-417.76 876.01,-413.2 867.58,-412.31 868.87,-417.76"/>
 </g>
 <!-- Front&#45;&gt;Liquid -->
 <g id="edge8" class="edge">
 <title>Front&#45;&gt;Liquid</title>
-<path fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="5,2" d="M699.17,-481.13C717.94,-485.88 738.33,-490.83 757.25,-495 795.47,-503.42 838.26,-511.57 873.69,-517.99"/>
+<path fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="5,2" d="M714.95,-485.07C729.04,-488.55 743.53,-491.98 757.25,-495 795.47,-503.42 838.26,-511.57 873.69,-517.99"/>
 <polygon fill="#38bdf8" stroke="#38bdf8" stroke-width="1.3" points="873.18,-520.74 881.55,-519.4 874.17,-515.23 873.18,-520.74"/>
 </g>
 <!-- Front&#45;&gt;FFTW -->
 <g id="edge9" class="edge">
 <title>Front&#45;&gt;FFTW</title>
-<path fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="5,2" d="M699.39,-463C755.79,-463 834.9,-463 888.82,-463"/>
-<polygon fill="#38bdf8" stroke="#38bdf8" stroke-width="1.3" points="888.61,-465.8 896.61,-463 888.61,-460.2 888.61,-465.8"/>
+<path fill="none" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="5,2" d="M715.17,-463C766.66,-463 831.64,-463 880.01,-463"/>
+<polygon fill="#38bdf8" stroke="#38bdf8" stroke-width="1.3" points="879.79,-465.8 887.79,-463 879.79,-460.2 879.79,-465.8"/>
 </g>
 <!-- Base -->
 <g id="node12" class="node">
@@ -205,7 +205,7 @@
 <!-- Front&#45;&gt;Base -->
 <g id="edge6" class="edge">
 <title>Front&#45;&gt;Base</title>
-<path fill="none" stroke="#38bdf8" stroke-width="2" d="M699.07,-439.78C705.32,-437.05 711.47,-434.11 717.25,-431 785.13,-394.47 855.46,-340.09 900.55,-302.73"/>
+<path fill="none" stroke="#38bdf8" stroke-width="2" d="M711.21,-434.12C713.26,-433.1 715.28,-432.06 717.25,-431 785.13,-394.47 855.46,-340.09 900.55,-302.73"/>
 <polygon fill="#38bdf8" stroke="#38bdf8" stroke-width="2" points="902.27,-304.94 906.62,-297.66 898.69,-300.64 902.27,-304.94"/>
 <text xml:space="preserve" text-anchor="middle" x="797.88" y="-419.82" font-family="sans-Serif" font-size="9.00" fill="#cbd5e1">raw I/Q</text>
 <text xml:space="preserve" text-anchor="middle" x="797.88" y="-409.32" font-family="sans-Serif" font-size="9.00" fill="#cbd5e1">cu8/cs8/cs16</text>

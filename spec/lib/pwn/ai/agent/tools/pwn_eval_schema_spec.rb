@@ -15,7 +15,7 @@ describe 'PWN::AI::Agent::Tools pwn_eval plugin schema' do
       tool_call: {
         function: {
           name: 'pwn_eval',
-          arguments: JSON.generate(code: 'PWN::Plugins::BasicAuth.encode(not_a_key: 1)')
+          arguments: JSON.generate(code: 'PWN::Auth::BasicAuth.encode(not_a_key: 1)')
         }
       },
       scope_path: File.join(Dir.tmpdir, 'absent.yaml')

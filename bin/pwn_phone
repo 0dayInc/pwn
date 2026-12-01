@@ -7,8 +7,8 @@ require 'pwn'
 require 'ruby-audio'
 require 'waveform'
 
-opts = PWN::Env[:driver_opts]
-PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+PWN::Runtime::Driver::Parser.new do |options|
   options.on('-tPATH', '--target-file=PATH', '<Required - File Containing List of Targets to Dial>') do |t|
     opts[:target_file] = t
   end
@@ -82,7 +82,7 @@ begin
   src_num_rules = opts[:src_num_rules]
 
   # Initiallize Phone Reconaissance
-  results_hash = PWN::Plugins::BareSIP.recon(
+  results_hash = PWN::Comms::BareSIP.recon(
     baresip_bin: baresip_bin,
     session_root: session_root,
     target_file: target_file,
@@ -104,7 +104,7 @@ begin
 
   # Start Simple HTTP Server (If Requested)
   if start_reporting_server
-    listen_port = PWN::Plugins::Sock.get_random_unused_port.to_s
+    listen_port = PWN::Net::Sock.get_random_unused_port.to_s
 
     if pwn_provider == 'docker'
       listen_ip = '0.0.0.0'

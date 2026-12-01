@@ -3,8 +3,8 @@
 
 require 'pwn'
 
-opts = PWN::Env[:driver_opts]
-pwn_driver = PWN::Driver::Parser.new do |options|
+opts = PWN::Config::Env[:driver_opts]
+pwn_driver = PWN::Runtime::Driver::Parser.new do |options|
   options.banner = "USAGE: #{File.basename($PROGRAM_NAME)} [opts]\n       " \
                    "Post-install doctor & capability provisioner for the PWN gem.\n       " \
                    "With no options, runs a read-only capability check.\n"
@@ -93,7 +93,7 @@ begin
   # One scheduler pass only. Skip list/terminal/dry-run. Skip migrate when a
   # worker is already live so `pwn setup --migrate` cannot spawn a second.
   unless opts[:list] || opts[:terminal] || opts[:dry_run]
-    running = defined?(PWN::Cron) && PWN::Cron.worker_status[:running]
+    running = defined?(PWN::AI::Cron) && PWN::AI::Cron.worker_status[:running]
     unless opts[:migrate] && running
       cron_opts = { restart: false, dry_run: false }
       cron_opts[:enabled] = opts[:cron] unless opts[:cron].nil?

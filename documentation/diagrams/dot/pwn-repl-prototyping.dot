@@ -13,9 +13,9 @@ digraph "PWN_REPL" {
   User [label="👤  $ pwn", fillcolor="#7dd3fc"];
 
   subgraph cluster_repl {
-    label="Plugins::REPL  (Pry)"; fontcolor="#ddd6fe"; style=rounded;
+    label="PWN::Runtime::REPL  (Pry)"; fontcolor="#ddd6fe"; style=rounded;
     color="#6d28d9"; bgcolor="#2e1065"; penwidth=2;
-    Prompt  [label="pwn[v0.5.x]:001 >>>", fillcolor="#c4b5fd"];
+    Prompt  [label="pwn[<version>]:001 >>>", fillcolor="#c4b5fd"];
     Preload [label="autoload PWN::*\nBanner · MonkeyPatch", fillcolor="#c4b5fd"];
     Hist    [label="~/.pwn/pwn_history\nreplay · edit", fillcolor="#c4b5fd"];
   }
@@ -30,13 +30,15 @@ digraph "PWN_REPL" {
     CSESS [label="pwn-ai-sessions",fillcolor="#6ee7b7"];
     CCRON [label="pwn-ai-cron",    fillcolor="#6ee7b7"];
     CDEL  [label="pwn-ai-delegate",fillcolor="#6ee7b7"];
+    CMESH [label="pwn-mesh",       fillcolor="#6ee7b7"];
+    CVLT  [label="pwn-vault",      fillcolor="#6ee7b7"];
   }
-  {rank=same; CAI; CASM; CMEM; CSESS; CCRON; CDEL}
+  {rank=same; CAI; CASM; CMEM; CSESS; CCRON; CDEL; CMESH; CVLT}
 
   subgraph cluster_ns {
     label="Live Namespace"; fontcolor="#fde68a"; style=rounded;
     color="#a16207"; bgcolor="#422006";
-    NS [label="PWN::Plugins  ·  PWN::SAST  ·  PWN::AWS  ·  PWN::SDR\nPWN::WWW  ·  PWN::Reports  ·  PWN::AI  ·  PWN::Memory",
+    NS [label="PWN::RE  ·  PWN::Scan  ·  PWN::SAST  ·  PWN::Cloud::AWS  ·  PWN::Hardware::SDR\nPWN::WWW  ·  PWN::Recon  ·  PWN::Bounty  ·  PWN::Reports  ·  PWN::AI  ·  PWN::Config::Env",
         fillcolor="#fcd34d", fontsize=11];
   }
 
@@ -49,6 +51,8 @@ digraph "PWN_REPL" {
   Preload -> CSESS [color="#34d399"];
   Hist    -> CCRON [color="#34d399"];
   Hist    -> CDEL  [color="#34d399"];
+  Prompt  -> CMESH [color="#34d399"];
+  Prompt  -> CVLT  [color="#34d399"];
   CAI  -> NS [color="#f59e0b"];
   CASM -> NS [color="#f59e0b"];
   CMEM -> NS [color="#f59e0b"];

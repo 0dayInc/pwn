@@ -5,8 +5,10 @@
 ```text
 lib/pwn/                # all namespaces
 lib/pwn/setup.rb        # PWN::Setup - doctor/provisioner data tables
-lib/pwn/migrate.rb      # PWN::Migrate - ~/.pwn state doctor / auto-migrator
-lib/pwn/plugins/        # 107 top-level plugin autoloads
+lib/pwn/config/migrate.rb      # PWN::Config::Migrate - ~/.pwn state doctor / auto-migrator
+lib/pwn/re/             # reverse engineering
+lib/pwn/scan/           # vulnerability scanners
+lib/pwn/http/           # browser, proxy, and HTTP helpers
 lib/pwn/ai/agent/       # agent core
 lib/pwn/ai/agent/tools/ # LLM tool registrations
 bin/                    # 56 executables: 53 pwn_* drivers + pwn / pwn-ai / pwn-capd (incl. pwn_setup)
@@ -41,8 +43,8 @@ not marked pending or silently passed inside examples.
 After installing the optional clients, explicitly enable their fixture tests:
 
 ```bash
-PWN_TEST_PROXMARK3=1 bundle exec rspec spec/lib/pwn/sdr/decoder/rfid_spec.rb
-PWN_TEST_RTL433=1 bundle exec rspec spec/lib/pwn/sdr/decoder/rtl433_spec.rb
+PWN_TEST_PROXMARK3=1 bundle exec rspec spec/lib/pwn/hardware/sdr/decoder/rfid_spec.rb
+PWN_TEST_RTL433=1 bundle exec rspec spec/lib/pwn/hardware/sdr/decoder/rtl433_spec.rb
 # Enable both in the full gate:
 PWN_TEST_PROXMARK3=1 PWN_TEST_RTL433=1 bundle exec rake
 ```
@@ -70,8 +72,8 @@ radare2 argument validation, and binutils fallback coverage still run by default
 The binary fallback tests require the existing binutils tools and `/bin/true`.
 
 ```bash
-PWN_TEST_LIQUID=1 bundle exec rspec spec/lib/pwn/ffi/liquid_spec.rb
-PWN_TEST_RADARE2=1 bundle exec rspec spec/lib/pwn/plugins/binary_analysis_spec.rb
+PWN_TEST_LIQUID=1 bundle exec rspec spec/lib/pwn/hardware/sdr/liquid_spec.rb
+PWN_TEST_RADARE2=1 bundle exec rspec spec/lib/pwn/re/binary_analysis_spec.rb
 # Enable both in the full gate:
 PWN_TEST_LIQUID=1 PWN_TEST_RADARE2=1 bundle exec rake
 ```
@@ -104,10 +106,10 @@ without these shared libraries and produce no pending examples.
 For example:
 
 ```bash
-PWN_TEST_FFTW=1 bundle exec rspec spec/lib/pwn/ffi/fftw_spec.rb
-PWN_TEST_VOLK=1 bundle exec rspec spec/lib/pwn/ffi/volk_spec.rb spec/lib/pwn/sdr/decoder/dsp_spec.rb
-PWN_TEST_ADALM_PLUTO=1 bundle exec rspec spec/lib/pwn/ffi/adalm_pluto_spec.rb
-PWN_TEST_LIQUID=1 bundle exec rspec spec/lib/pwn/ffi/liquid_spec.rb spec/lib/pwn/sdr/decoder/dsp_spec.rb
+PWN_TEST_FFTW=1 bundle exec rspec spec/lib/pwn/hardware/sdr/fftw_spec.rb
+PWN_TEST_VOLK=1 bundle exec rspec spec/lib/pwn/hardware/sdr/volk_spec.rb spec/lib/pwn/hardware/sdr/decoder/dsp_spec.rb
+PWN_TEST_ADALM_PLUTO=1 bundle exec rspec spec/lib/pwn/hardware/sdr/adalm_pluto_spec.rb
+PWN_TEST_LIQUID=1 bundle exec rspec spec/lib/pwn/hardware/sdr/liquid_spec.rb spec/lib/pwn/hardware/sdr/decoder/dsp_spec.rb
 ```
 
 Each opt-in fails with installation guidance if its library cannot load. Native
@@ -123,9 +125,9 @@ only, not tuning or reception. The test suite installs no dependencies.
 
 ## Adding a plugin
 
-1. `lib/pwn/plugins/my_thing.rb` following the conventions above.
-2. Autoload entry in `lib/pwn/plugins.rb`.
-3. `spec/lib/pwn/plugins/my_thing_spec.rb`.
+1. `lib/pwn/<namespace>/my_thing.rb` following the conventions above.
+2. Autoload entry in that namespace's barrel, for example `lib/pwn/scan.rb`.
+3. `spec/lib/pwn/<namespace>/my_thing_spec.rb`.
 4. Optional `bin/pwn_my_thing` driver (see [Drivers](Drivers.md)).
 5. Optional agent tool in `lib/pwn/ai/agent/tools/` (see
    [Agent Tool Registry](Agent-Tool-Registry.md)).
@@ -137,10 +139,10 @@ only, not tuning or reception. The test suite installs no dependencies.
    `pwn setup` install it on every OS and every install path (gem, git,
    Docker, Packer, Vagrant, CI). **Do not** add a new bash provisioner.
 7. **If it persists a new file under `~/.pwn/`**, add **one entry** to
-   `PWN::Migrate::STATE_FILES` in `lib/pwn/migrate.rb` (owner, kind,
+   `PWN::Config::Migrate::STATE_FILES` in `lib/pwn/config/migrate.rb` (owner, kind,
    `:fix` strategy, shallow verifier). If the change breaks *existing*
-   files, bump `PWN::Migrate::SCHEMA_VERSION` and append an idempotent
-   lambda to `PWN::Migrate::MIGRATIONS`. `pwn setup --migrate --fix`
+   files, bump `PWN::Config::Migrate::SCHEMA_VERSION` and append an idempotent
+   lambda to `PWN::Config::Migrate::MIGRATIONS`. `pwn setup --migrate --fix`
    then heals every user's `~/.pwn` on upgrade.
 8. Update [Plugins.md](Plugins.md) and, if it changes a data flow, the
    relevant `.dot` in `documentation/diagrams/dot/` → `./build.sh`.

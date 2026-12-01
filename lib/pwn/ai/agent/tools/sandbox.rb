@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'pwn/ai/agent/registry'
-require 'pwn/plugins/sandbox'
+require 'pwn/isolate/cleanroom'
 
 {
   'sandbox_run' => { method: :run, required: ['binary'], properties: { binary: { type: 'string' }, stdin: { type: 'string' } } },
@@ -23,6 +23,6 @@ require 'pwn/plugins/sandbox'
         )
       }
     },
-    handler: ->(args) { PWN::Plugins::Sandbox.public_send(definition[:method], args.transform_keys(&:to_sym)) }
+    handler: ->(args) { PWN::Isolate::Cleanroom.public_send(definition[:method], args.transform_keys(&:to_sym)) }
   )
 end

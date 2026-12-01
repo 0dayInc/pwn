@@ -17,7 +17,7 @@ module PWN
       #     re-attaches the R5 episode snapshot
       #     Learning.auto_introspect (critic, Reward.judge, PRM, HER, reflect)
       #
-      # Default ON during Loop.run (PWN::Env[:ai][:agent][:defer_introspect]).
+      # Default ON during Loop.run (PWN::Config::Env[:ai][:agent][:defer_introspect]).
       # Direct Learning.auto_introspect calls (specs, cron, tools) stay inline
       # so existing ORM contracts still get a synchronous return value.
       module TurnFinalizer
@@ -395,6 +395,7 @@ module PWN
           # bare 'write a report' remains ambiguous about the destination.
           WRITING_FORMAT = /\Awrite\b[^;\n]*?\b(?:words?|sentences?|paragraphs?|notes?|poems?|letters?|captions?)\b/i
           QUESTION = /\A(?:what|which|when|where|why|who|how|is|are|will|does|do|can (?:we|I)|should (?:we|I))\b/i
+          REQUESTED_REPLY = /\A(?:give (?:me|us)|provide|return) (?:an?|your|the) (?:[\w-]+ )?(?:answer|reply)(?:[.!?]?\z|:\s*(?=\S))/i
           EXTERNAL = %r{https?://|[/\\]|\b(?:files?|folder|directory|repo(?:sitory)?|on\s+disk|hostname|machine|subnet|shell|server|processes|devices|installed|running|logs?|backups?|database|configuration|settings|calendar)\b|
             \b(?:save|store|export|publish|send|upload|download|email|execute|install|schedule|scan|wait|monitor)\b}ix
           INSTRUCTIONS = <<~TEXT
@@ -411,14 +412,15 @@ module PWN
             return if Thread.current[:pwn_request_runtime] || Thread.current[:pwn_swarm_depth].to_i.positive? || TurnFinalizer.user_path?
 
             text = opts[:request].to_s.strip
-            return if text.empty? || text.match?(OpenGoal::CONTINUE_RX) || text.match?(EXTERNAL) || text.match?(Loop::BROWSER_REQUEST_RX)
+            return if text.empty? || text.match?(OpenGoal::CONTINUE_RX) || text.match?(EXTERNAL) || text.match?(Loop::BROWSER_REQUEST_RX) || text.match?(Loop::CURRENT_SOURCE_RX)
             return if InputPages.operands(request: text)
             return unless Loop.request_intent(request: text) == :act && !Loop.catalog_lookup?(request: text)
             return unless TurnFinalizer.output_paths(request: text).empty?
 
             clause = text.sub(/\A(?:(?:could|can|would) you )?(?:please )?/i, '')
             @no_sources = opts[:enabled_toolsets] == []
-            question = QUESTION.match?(clause)
+            subject = clause.sub(REQUESTED_REPLY, '')
+            question = subject.empty? || QUESTION.match?(subject)
             # A chat destination says where to answer, not where a fact comes from.
             @text_only = TEXT.match?(clause) || WRITING_FORMAT.match?(clause) || (!question && clause.match?(TurnNotice::CHAT_DESTINATION))
             effects = @text_only ? clause.sub(/\A(?:write|create)\b/i, '') : clause
@@ -445,7 +447,7 @@ module PWN
           end
 
           def unprocessed?(msg)
-            msg[:_thinking_promoted] || Array(msg[:tool_calls]).any?
+            msg[:_unprocessed] || msg[:_thinking_promoted] || Array(msg[:tool_calls]).any?
           end
 
           # Only already-configured provider retrieval, never local functions
@@ -474,7 +476,7 @@ module PWN
             text = msg[:content].to_s unless msg[:_thinking_promoted]
             visible = text.to_s.match?(Loop::DisplayReply::BLANK) ? 'No public answer was available.' : decode(text).fetch(:text)
             notice = TurnNotice.new(visible)
-            pending = Array(msg[:tool_calls]).any?
+            pending = msg[:_unprocessed] == 'unprocessed_action' || Array(msg[:tool_calls]).any?
             notice << "\n\nAn action from this reply was not processed." if pending
             save(runtime, 'notice', notice)
             runtime.finish!(status: 'incomplete', stage: 'provider', unmet: [pending ? 'unprocessed_action' : 'public_reply_missing'])
@@ -520,13 +522,13 @@ module PWN
           # Direct callers need not have a transcript. A returned string and a
           # persisted row are different observations; never invent the latter.
           def save(runtime, role, text)
-            PWN::Sessions.append(session_id: runtime.session_id, role: role, content: text) unless runtime.session_id.empty?
+            PWN::AI::Sessions.append(session_id: runtime.session_id, role: role, content: text) unless runtime.session_id.empty?
           rescue IOError, SystemCallError
             nil
           end
 
           def follows_question?(goal, sid)
-            rows = PWN::Sessions.load(session_id: sid).last(2)
+            rows = PWN::AI::Sessions.load(session_id: sid).last(2)
             return false unless rows in [{ role: 'user', content: String }, { role: 'assistant', content: String }]
 
             previous = goal[:reply_after] || Digest::SHA256.hexdigest(goal.fetch(:request))
@@ -600,7 +602,7 @@ module PWN
 
         # Supported Method Parameters::
         # result = PWN::AI::Agent::TurnFinalizer.defer(
-        #   session_id: 'required - PWN::Sessions id',
+        #   session_id: 'required - PWN::AI::Sessions id',
         #   request: 'optional - original user request',
         #   final: 'optional - user-visible final answer',
         #   predicted: 'optional - W3 predicted score',
@@ -617,7 +619,7 @@ module PWN
           return { skipped: :no_session } if session_id.to_s.strip.empty?
           return { skipped: :no_learning } unless defined?(Learning)
 
-          snapshot = Reward.prm_snapshot(session_id: session_id, request: opts[:request]) if defined?(Reward)
+          snapshot = Learning::Reward.prm_snapshot(session_id: session_id, request: opts[:request]) if defined?(Learning::Reward)
           episode = nil
           episode = Policy.detach_episode! if defined?(Policy) && Policy.respond_to?(:detach_episode!)
 
@@ -635,7 +637,7 @@ module PWN
             Thread.current[:pwn_prm_snapshot] = snapshot
             begin
               Policy.attach_episode!(episode: episode) if defined?(Policy) && Policy.respond_to?(:attach_episode!)
-              Learning.auto_introspect(payload)
+              Learning::Learning.auto_introspect(payload)
             rescue StandardError => e
               warn "[pwn-ai/turn_finalizer] background review swallowed: #{e.class}: #{e.message}"
               nil
@@ -666,7 +668,7 @@ module PWN
           warn "[pwn-ai/turn_finalizer] defer swallowed: #{e.class}: #{e.message}"
           # Never drop the learner — fall back to inline review.
           opts_inline = opts.merge(inline: true)
-          defined?(Learning) ? Learning.auto_introspect(opts_inline) : { error: e.message }
+          defined?(Learning) ? Learning::Learning.auto_introspect(opts_inline) : { error: e.message }
         end
 
         # Supported Method Parameters::
@@ -685,7 +687,7 @@ module PWN
           if should_defer?
             defer(opts)
           else
-            Learning.auto_introspect(opts.merge(inline: true))
+            Learning::Learning.auto_introspect(opts.merge(inline: true))
           end
         rescue StandardError => e
           warn "[pwn-ai/turn_finalizer] finalize swallowed: #{e.class}: #{e.message}"
@@ -983,6 +985,28 @@ module PWN
           "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
         end
 
+        private_class_method def self.track(opts = {})
+          thr = opts[:thr]
+          MUTEX.synchronize do
+            THREADS.select!(&:alive?)
+            THREADS << thr
+            THREADS.shift&.kill if THREADS.length > MAX_TRACKED
+          end
+        rescue StandardError
+          nil
+        end
+
+        private_class_method def self.agent_flag(opts = {})
+          key = opts[:key]
+          default = opts[:default]
+          return default unless defined?(PWN::Config::Env)
+
+          val = PWN::Config::Env.dig(:ai, :agent, key)
+          val.nil? ? default : val
+        rescue StandardError
+          opts[:default]
+        end
+
         public_class_method def self.help
           puts "USAGE:
             # Run enter user path and return its result
@@ -999,7 +1023,7 @@ module PWN
 
             # Run defer and return its result
             #{self}.defer(
-              session_id: 'required - PWN::Sessions id',
+              session_id: 'required - PWN::AI::Sessions id',
               request: 'optional - original user request',
               final: 'optional - user-visible final answer',
               predicted: 'optional - W3 predicted score',
@@ -1085,28 +1109,6 @@ module PWN
             #{self}.authors
           "
           constants.sort
-        end
-
-        private_class_method def self.track(opts = {})
-          thr = opts[:thr]
-          MUTEX.synchronize do
-            THREADS.select!(&:alive?)
-            THREADS << thr
-            THREADS.shift&.kill if THREADS.length > MAX_TRACKED
-          end
-        rescue StandardError
-          nil
-        end
-
-        private_class_method def self.agent_flag(opts = {})
-          key = opts[:key]
-          default = opts[:default]
-          return default unless defined?(PWN::Env)
-
-          val = PWN::Env.dig(:ai, :agent, key)
-          val.nil? ? default : val
-        rescue StandardError
-          opts[:default]
         end
       end
     end

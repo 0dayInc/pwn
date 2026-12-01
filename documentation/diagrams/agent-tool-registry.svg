@@ -10,7 +10,7 @@
 <title>PWN_Agent_Tool_Registry</title>
 <polygon fill="#0f172a" stroke="none" points="-43.2,43.2 -43.2,-1264.84 778.95,-1264.84 778.95,43.2 -43.2,43.2"/>
 <text xml:space="preserve" text-anchor="start" x="102.38" y="-1199.64" font-family="sans-Serif" font-weight="bold" font-size="20.00" fill="#e2e8f0">PWN::AI::Agent::Registry &#45; Toolsets exposed to the LLM</text>
-<text xml:space="preserve" text-anchor="start" x="237.75" y="-1188.19" font-family="sans-Serif" font-size="11.00" fill="#94a3b8">16 toolsets · 150 callable tools · lib/pwn/ai/agent/tools/*</text>
+<text xml:space="preserve" text-anchor="start" x="237.75" y="-1188.19" font-family="sans-Serif" font-size="11.00" fill="#94a3b8">16 toolsets · 152 callable tools · lib/pwn/ai/agent/tools/*</text>
 <g id="clust1" class="cluster">
 <title>cluster_ts</title>
 <path fill="#022c22" stroke="#047857" stroke-width="2" d="M330,-129.64C330,-129.64 436.25,-129.64 436.25,-129.64 442.25,-129.64 448.25,-135.64 448.25,-141.64 448.25,-141.64 448.25,-1115.64 448.25,-1115.64 448.25,-1121.64 442.25,-1127.64 436.25,-1127.64 436.25,-1127.64 330,-1127.64 330,-1127.64 324,-1127.64 318,-1121.64 318,-1115.64 318,-1115.64 318,-141.64 318,-141.64 318,-135.64 324,-129.64 330,-129.64"/>

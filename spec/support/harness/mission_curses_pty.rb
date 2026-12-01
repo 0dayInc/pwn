@@ -10,12 +10,12 @@ PWN::AI::Agent::MissionNamespace.force_exec = true
 ENV['PWN_MISSION_FIXTURE_WORK'] = work
 ENV['PWN_MISSION_FIXTURE_COMMAND'] = ARGV[1] == 'command' ? '1' : '0'
 PWN::AI::Agent::MissionNamespace.bootstrap_requires = [File.expand_path('mission_fixture_preload.rb', __dir__)]
-PWN::Env[:ai] = { active: :openai, openai: { model: 'offline' }, agent: {} }
+PWN::Config::Env[:ai] = { active: :openai, providers: { openai: { model: 'offline' } }, agent: {} }
 pry = Pry.new
 pry.config.pwn_ai_session_id = 'offline-pty'
-PWN::Sessions.define_singleton_method(:provisional_title) { |**_opts| nil }
-PWN::Sessions.define_singleton_method(:refresh_title) { |**_opts| nil }
-console = PWN::Plugins::REPL::AIConsole::Console.new(pry: pry, input: $stdin, curses: Curses, getch: nil)
+PWN::AI::Sessions.define_singleton_method(:provisional_title) { |**_opts| nil }
+PWN::AI::Sessions.define_singleton_method(:refresh_title) { |**_opts| nil }
+console = PWN::Runtime::REPL::AIConsole::Console.new(pry: pry, input: $stdin, curses: Curses, getch: nil)
 console.define_singleton_method(:queue_title_update) { |*_args| nil }
 console.define_singleton_method(:add) do |type, text|
   super(type, text)
@@ -32,7 +32,7 @@ PWN::AI::Agent::Loop.define_singleton_method(:run) do |opts|
   end
 end
 if ARGV[1] == 'command'
-  PWN::Plugins::REPL.define_singleton_method(:pwn_ai_dispatch_slash!) do |**_opts|
+  PWN::Runtime::REPL.define_singleton_method(:pwn_ai_dispatch_slash!) do |**_opts|
     PWN::AI::Agent::Loop.run(request: 'first')
   end
 end

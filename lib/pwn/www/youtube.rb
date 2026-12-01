@@ -11,7 +11,7 @@ module PWN
       # )
 
       public_class_method def self.open(opts = {})
-        browser_obj = PWN::Plugins::TransparentBrowser.open(opts.dup)
+        browser_obj = PWN::HTTP::TransparentBrowser.open(opts.dup)
 
         browser = browser_obj[:browser]
         browser.goto('https://www.youtube.com')
@@ -22,9 +22,9 @@ module PWN
           if browser_obj
             # Teardown independently: a driver failure must not strand Tor.
             begin
-              PWN::Plugins::TransparentBrowser.close(browser_obj: browser_obj.reject { |key| key == :tor_obj })
+              PWN::HTTP::TransparentBrowser.close(browser_obj: browser_obj.reject { |key| key == :tor_obj })
             ensure
-              PWN::Plugins::TransparentBrowser.close(browser_obj: { tor_obj: browser_obj[:tor_obj] }) if browser_obj[:tor_obj]
+              PWN::HTTP::TransparentBrowser.close(browser_obj: { tor_obj: browser_obj[:tor_obj] }) if browser_obj[:tor_obj]
             end
           end
         rescue StandardError => cleanup_error
@@ -59,7 +59,7 @@ module PWN
 
       public_class_method def self.close(opts = {})
         browser_obj = opts[:browser_obj]
-        PWN::Plugins::TransparentBrowser.close(
+        PWN::HTTP::TransparentBrowser.close(
           browser_obj: browser_obj
         )
       rescue StandardError => e

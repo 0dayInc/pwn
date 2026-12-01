@@ -20,10 +20,10 @@ module PWN
       #
       #   ~/.pwn/agents.yml                    # persona registry
       #   ~/.pwn/swarm/<swarm_id>/bus.jsonl    # append-only message bus
-      #   ~/.pwn/swarm/<swarm_id>/personas.json# persona -> PWN::Sessions id
+      #   ~/.pwn/swarm/<swarm_id>/personas.json# persona -> PWN::AI::Sessions id
       #
       # Cross-session / cross-process communication == another pwn-ai (or a
-      # PWN::Cron job) calling Swarm.ask/debate with the same swarm_id and
+      # PWN::AI::Cron job) calling Swarm.ask/debate with the same swarm_id and
       # reading the same bus.jsonl. No daemon required.
       module Swarm
         AGENTS_FILE     = File.join(Dir.home, '.pwn', 'agents.yml')
@@ -126,8 +126,8 @@ module PWN
           if opts[:continuation]
             raise ArgumentError, 'Continuation retirement requires local and swarm_id' unless opts[:local] == true && !sid.empty?
 
-            require File.expand_path('../../../../etc/default_cron/session_cleanup', __dir__)
-            continuation = PWN::SessionCleanup.retire_continuation(root: SWARM_ROOT, swarm_id: sid, name: name)
+            require File.expand_path('../../../../lib/pwn/ai/sessions/cleanup', __dir__)
+            continuation = PWN::AI::Sessions::Cleanup.retire_continuation(root: SWARM_ROOT, swarm_id: sid, name: name)
           end
           if opts[:local] == true && !sid.empty?
             path = File.join(SWARM_ROOT, sid, 'agents.yml')
@@ -194,8 +194,8 @@ module PWN
             content: raw
           }
           if raw.bytesize > 400
-            stored = if defined?(PWN::Plugins::ArtifactRegistry)
-                       PWN::Plugins::ArtifactRegistry.put(bytes: raw, kind: 'swarm-bus', session_id: sid)
+            stored = if defined?(PWN::Runtime::ArtifactRegistry)
+                       PWN::Runtime::ArtifactRegistry.put(bytes: raw, kind: 'swarm-bus', session_id: sid)
                      else
                        { sha256: Digest::SHA256.hexdigest(raw), path: bus_path(swarm_id: sid) }
                      end
@@ -258,7 +258,7 @@ module PWN
 
           if depth >= max_depth
             raise "swarm recursion depth #{depth} >= max_depth #{max_depth} " \
-                  '(PWN::Env[:ai][:agent][:max_depth])'
+                  '(PWN::Config::Env[:ai][:agent][:max_depth])'
           end
 
           bus_append(swarm_id: sid, from: opts[:from] || caller_label,
@@ -297,7 +297,7 @@ module PWN
           (Thread.current[:pwn_swarm_honesty] ||= []) << honesty.merge(name: name) unless empty_tools
           { ok: true, swarm_id: sid, name: name, session_id: session_id, reply: reply, inbox: inbox, honesty: honesty }
         ensure
-          Array(session_leases).each { |lease| PWN::Sessions.deactivate(lease: lease) }
+          Array(session_leases).each { |lease| PWN::AI::Sessions.deactivate(lease: lease) }
           Thread.current[:pwn_swarm_depth] = depth
           if empty_tools
             Thread.current[:pwn_swarm_id] = prior_id
@@ -425,26 +425,26 @@ module PWN
           sid  = opts[:swarm_id].to_s
           name = opts[:name].to_s
           map_path = File.join(SWARM_ROOT, sid, 'personas.json')
-          require File.expand_path('../../../../etc/default_cron/session_cleanup', __dir__)
-          PWN::SessionCleanup.with_continuation_lock(root: File.dirname(SWARM_ROOT)) do
+          require File.expand_path('../../../../lib/pwn/ai/sessions/cleanup', __dir__)
+          PWN::AI::Sessions::Cleanup.with_continuation_lock(root: File.dirname(SWARM_ROOT)) do
             raise IOError, 'Unsafe continuation map' if File.symlink?(map_path)
 
             map = File.exist?(map_path) ? JSON.parse(File.read(map_path)) : {}
             raise IOError, 'Unknown continuation map' unless map.is_a?(Hash)
 
             if map[name]
-              opts[:leases] << PWN::Sessions.activate(session_id: map[name]) if opts[:leases]
+              opts[:leases] << PWN::AI::Sessions.activate(session_id: map[name]) if opts[:leases]
               next map[name]
             end
 
-            sess = PWN::Sessions.create(
+            sess = PWN::AI::Sessions.create(
               title: "swarm:#{sid} persona:#{name}",
               source: 'pwn-ai-swarm',
               active: !opts[:leases].nil?
             )
             opts[:leases] << sess[:lease] if opts[:leases]
             map[name] = sess[:id]
-            PWN::SessionCleanup.publish(map_path, JSON.pretty_generate(map))
+            PWN::AI::Sessions::Cleanup.publish(path: map_path, bytes: JSON.pretty_generate(map))
             sess[:id]
           end
         end
@@ -512,7 +512,7 @@ module PWN
         end
 
         private_class_method def self.max_depth
-          v = (PWN::Env.dig(:ai, :agent, :max_depth) if defined?(PWN::Env))
+          v = (PWN::Config::Env.dig(:ai, :agent, :max_depth) if defined?(PWN::Config::Env))
           v.to_i.positive? ? v.to_i : DEFAULT_DEPTH
         rescue StandardError
           DEFAULT_DEPTH
@@ -540,8 +540,8 @@ module PWN
           hosts = opts[:targets].to_s.split(/[,\s]+/).reject(&:empty?)
           ports = opts[:ports].to_s.split(/[,\s]+/).map(&:to_i).reject(&:zero?)
           ports = [80, 443] if ports.empty?
-          if defined?(PWN::Plugins::Packet) && PWN::Plugins::Packet.respond_to?(:tcp_connect_scan)
-            row = PWN::Plugins::Packet.tcp_connect_scan(hosts: hosts, ports: ports)
+          if defined?(PWN::Net::Packet) && PWN::Net::Packet.respond_to?(:tcp_connect_scan)
+            row = PWN::Net::Packet.tcp_connect_scan(hosts: hosts, ports: ports)
             return Array(row[:results])
           end
 
@@ -656,13 +656,13 @@ module PWN
 
         public_class_method def self.child_inbox(opts = {})
           sid = opts[:session_id].to_s
-          findings = if defined?(PWN::Plugins::Findings)
-                       Array(PWN::Plugins::Findings.report).select { |r| r[:session_id].to_s == sid || sid.empty? }
+          findings = if defined?(PWN::Triage::Findings)
+                       Array(PWN::Triage::Findings.report).select { |r| r[:session_id].to_s == sid || sid.empty? }
                      else
                        []
                      end
-          arts = if defined?(PWN::Plugins::ArtifactRegistry)
-                   Array(PWN::Plugins::ArtifactRegistry.list(session_id: sid))
+          arts = if defined?(PWN::Runtime::ArtifactRegistry)
+                   Array(PWN::Runtime::ArtifactRegistry.list(session_id: sid))
                  else
                    []
                  end
@@ -901,7 +901,7 @@ module PWN
 
             # World-object inbox for a child session (finding ids, artifact shas).
             #{self}.child_inbox(
-              session_id: 'optional - child PWN::Sessions id',
+              session_id: 'optional - child PWN::AI::Sessions id',
               name: 'optional - persona name'
             )
 

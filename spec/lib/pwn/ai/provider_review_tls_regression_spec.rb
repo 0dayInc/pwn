@@ -6,17 +6,17 @@ require 'net/http'
 require 'stringio'
 
 {
-  PWN::AI::OpenAI => %i[openai open_ai_rest_call],
-  PWN::AI::Gemini => %i[gemini gemini_rest_call],
-  PWN::AI::Grok => %i[grok grok_rest_call],
-  PWN::AI::Anthropic => %i[anthropic anthropic_rest_call],
-  PWN::AI::Ollama => %i[ollama ollama_rest_call],
-  PWN::AI::OpenWebUI => %i[openwebui openwebui_rest_call]
+  PWN::AI::Providers::OpenAI => %i[openai open_ai_rest_call],
+  PWN::AI::Providers::Gemini => %i[gemini gemini_rest_call],
+  PWN::AI::Providers::Grok => %i[grok grok_rest_call],
+  PWN::AI::Providers::Anthropic => %i[anthropic anthropic_rest_call],
+  PWN::AI::Providers::Ollama => %i[ollama ollama_rest_call],
+  PWN::AI::Providers::OpenWebUI => %i[openwebui openwebui_rest_call]
 }.each do |provider, (key, helper)|
   RSpec.describe provider, 'PR-SEC-01 peer verification' do
     before do
-      stub_const('PWN::Env', { ai: { key => { model: 'fixture', key: 'fixture-key', base_uri: 'https://example.invalid' } } })
-      allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
+      stub_const('PWN::Config::Env', { ai: { key => { model: 'fixture', key: 'fixture-key', base_uri: 'https://example.invalid' } } })
+      allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
       @modes = []
       allow_any_instance_of(Net::HTTP).to receive(:start) do |http, &block|
         @modes << http.verify_mode

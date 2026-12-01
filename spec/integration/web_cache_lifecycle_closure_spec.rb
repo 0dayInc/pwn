@@ -19,12 +19,12 @@ RSpec.describe 'web cache CLI lifecycle closure' do
   before do
     allow(Dir).to receive(:home).and_return(@tmp)
     stub_const('ARGV', args.dup)
-    allow(PWN::Env).to receive(:[]).and_call_original
-    allow(PWN::Env).to receive(:[]).with(:driver_opts).and_return({})
-    allow(PWN::Config).to receive(:refresh_env)
-    allow(PWN::Plugins::TransparentBrowser).to receive(:open).and_return(handle)
-    allow(PWN::Plugins::TransparentBrowser).to receive(:close).and_return(nil)
-    allow(PWN::Plugins::AuthenticationHelper).to receive(:mask_password).and_raise('unexpected credential prompt')
+    allow(PWN::Config::Env).to receive(:[]).and_call_original
+    allow(PWN::Config::Env).to receive(:[]).with(:driver_opts).and_return({})
+    allow(PWN::Config::Mgmt).to receive(:refresh_env)
+    allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(handle)
+    allow(PWN::HTTP::TransparentBrowser).to receive(:close).and_return(nil)
+    allow(PWN::Auth::Prompt).to receive(:mask_password).and_raise('unexpected credential prompt')
     allow(password_field).to receive(:wait_until).and_return(password_field)
     username = double('username field', set: nil)
     allow(username).to receive(:wait_until).and_return(username)
@@ -39,8 +39,8 @@ RSpec.describe 'web cache CLI lifecycle closure' do
     it "R09 rejects missing #{flag} before opening or prompting" do
       ARGV.reject! { |arg| arg.start_with?("--#{flag}=", '--password=') }
       expect { load script, true }.to raise_error(ArgumentError, /required/i)
-      expect(PWN::Plugins::TransparentBrowser).not_to have_received(:open)
-      expect(PWN::Plugins::AuthenticationHelper).not_to have_received(:mask_password)
+      expect(PWN::HTTP::TransparentBrowser).not_to have_received(:open)
+      expect(PWN::Auth::Prompt).not_to have_received(:mask_password)
     end
   end
 
@@ -48,7 +48,7 @@ RSpec.describe 'web cache CLI lifecycle closure' do
     it "R09 rejects unsupported URL #{url} before opening" do
       ARGV[0] = "--target-url=#{url}"
       expect { load script, true }.to raise_error(ArgumentError, /URL/)
-      expect(PWN::Plugins::TransparentBrowser).not_to have_received(:open)
+      expect(PWN::HTTP::TransparentBrowser).not_to have_received(:open)
     end
   end
 
@@ -56,29 +56,29 @@ RSpec.describe 'web cache CLI lifecycle closure' do
     ARGV.reject! { |arg| arg.start_with?('--password=') }
     ARGV.map! { |arg| arg == '--pwn-www-mod=GitHub' ? '--pwn-www-mod=MissingFixtureAdapter' : arg }
     expect { load script, true }.to raise_error(ArgumentError, /Invalid module/)
-    expect(PWN::Plugins::AuthenticationHelper).not_to have_received(:mask_password)
-    expect(PWN::Plugins::TransparentBrowser).not_to have_received(:open)
+    expect(PWN::Auth::Prompt).not_to have_received(:mask_password)
+    expect(PWN::HTTP::TransparentBrowser).not_to have_received(:open)
   end
 
   it 'R09 rejects an unusable output parent before prompting or opening' do
     ARGV[1] = "--output-results=#{File.join(@tmp, 'absent', 'results')}"
     ARGV.reject! { |arg| arg.start_with?('--password=') }
     expect { load script, true }.to raise_error(ArgumentError, /output/)
-    expect(PWN::Plugins::TransparentBrowser).not_to have_received(:open)
-    expect(PWN::Plugins::AuthenticationHelper).not_to have_received(:mask_password)
+    expect(PWN::HTTP::TransparentBrowser).not_to have_received(:open)
+    expect(PWN::Auth::Prompt).not_to have_received(:mask_password)
   end
 
   it 'R08 closes its opened handle even when real adapter login and logout both fail' do
     allow(browser).to receive(:goto).with('https://github.com/login').and_raise(IOError, 'primary login failure')
     allow(browser).to receive(:goto).with('https://github.com/logout').and_raise(IOError, 'secondary logout failure')
     expect { load script, true }.to raise_error(IOError, 'primary login failure')
-    expect(PWN::Plugins::TransparentBrowser).to have_received(:close).with(browser_obj: handle)
+    expect(PWN::HTTP::TransparentBrowser).to have_received(:close).with(browser_obj: handle)
   end
 
   it 'R08 closes its original handle when login returns nil' do
-    allow(PWN::WWW::GitHub).to receive(:login).and_return(nil)
+    allow(PWN::SCM::Github).to receive(:login).and_return(nil)
     expect { load script, true }.to raise_error(NoMethodError)
-    expect(PWN::Plugins::TransparentBrowser).to have_received(:close).with(browser_obj: handle)
+    expect(PWN::HTTP::TransparentBrowser).to have_received(:close).with(browser_obj: handle)
   end
 
   it 'R07 preserves explicit password characters through the actual GitHub adapter' do

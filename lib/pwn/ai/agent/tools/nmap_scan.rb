@@ -24,9 +24,9 @@ PWN::AI::Agent::Registry.register(
     args = args.transform_keys(&:to_sym)
     xml = args[:xml] || args[:xml_file]
     if xml.to_s.empty?
-      PWN::Plugins::NmapIt.changes(since: args[:since] || 'yesterday', engagement: args[:engagement])
+      PWN::Scan::NmapIt.changes(since: args[:since] || 'yesterday', engagement: args[:engagement])
     else
-      PWN::Plugins::NmapIt.scan(xml: xml, engagement: args[:engagement], override: args[:override], at: args[:at])
+      PWN::Scan::NmapIt.scan(xml: xml, engagement: args[:engagement], override: args[:override], at: args[:at])
     end
   }
 )

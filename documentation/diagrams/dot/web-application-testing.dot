@@ -16,8 +16,8 @@ digraph "PWN_Web" {
     label="Drive Traffic"; fontcolor="#a7f3d0"; style=rounded;
     color="#047857"; bgcolor="#022c22";
     TB     [label="TransparentBrowser\nheadless · watir · devtools", fillcolor="#6ee7b7"];
-    Spider [label="Plugins::Spider\nURI buster",                     fillcolor="#6ee7b7"];
-    WWW    [label="PWN::WWW::*\n22 site drivers",                    fillcolor="#6ee7b7"];
+    Spider [label="HTTP::Spider\nURI buster",                     fillcolor="#6ee7b7"];
+    WWW    [label="PWN::WWW::*\n11 site drivers",                    fillcolor="#6ee7b7"];
   }
   subgraph cluster_proxy {
     label="Intercept + Scan"; fontcolor="#fde68a"; style=rounded;
@@ -28,9 +28,9 @@ digraph "PWN_Web" {
   subgraph cluster_deep {
     label="Deep Analysis"; fontcolor="#ddd6fe"; style=rounded;
     color="#6d28d9"; bgcolor="#2e1065";
-    SAST [label="PWN::SAST\n48 modules; source tree input",     fillcolor="#c4b5fd"];
+    SAST [label="PWN::SAST\n49 modules incl. Semgrep",     fillcolor="#c4b5fd"];
     XSS  [label="pwn_xss_dom_vectors\nweb_cache_deception", fillcolor="#c4b5fd"];
-    API  [label="Plugins::OpenAPI\nGraphQL introspection",  fillcolor="#c4b5fd"];
+    API  [label="HTTP::OpenAPI\nGraphQL introspection",  fillcolor="#c4b5fd"];
   }
   Report [label="PWN::Reports\nDefectDojo import", fillcolor="#7dd3fc"];
 

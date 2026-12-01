@@ -407,7 +407,7 @@ module PWN
       end
 
       private_class_method def self.repository_grants(opts = {})
-        library = PWN::Config.pwn_skills_path
+        library = PWN::Config::Mgmt.pwn_skills_path
         protected = opts.fetch(:roots) | controller_state_roots(library: library)
         # An ordinary grant (including an explicitly named ancestor) must never
         # supply normal filesystem rights to the library or its canonical alias.
@@ -488,10 +488,11 @@ module PWN
       # before the controller's first append. Honour test/custom store constants.
       private_class_method def self.controller_state_roots(opts = {})
         agent = PWN::AI::Agent
-        stores = [PWN::Sessions, PWN::Memory, PWN::MemoryIndex, PWN::Plugins::ArtifactRegistry,
-                  agent::Learning, agent::Policy, agent::Metrics, agent::Reward, agent::Mistakes,
-                  agent::OpenGoal, agent::Mission, agent::TaskDAG, agent::SkillReview, agent::Engagement,
-                  agent::Curriculum, agent::ToolGuard, agent::Extrospection, agent::Swarm]
+        stores = [PWN::AI::Sessions, PWN::AI::Memory, PWN::AI::Memory::Index, PWN::Runtime::ArtifactRegistry,
+                  PWN::AI::Agent::Learning::Learning, PWN::AI::Agent::Learning::Reward,
+                  PWN::AI::Agent::Learning::Mistakes, PWN::AI::Agent::Learning::Curriculum,
+                  agent::Policy, agent::Metrics, agent::OpenGoal, agent::Mission, agent::TaskDAG,
+                  agent::SkillReview, PWN::Engagement, agent::ToolGuard, agent::Extrospection, agent::Swarm]
         paths = stores.flat_map do |store|
           store.constants(false).filter_map do |name|
             next unless name.to_s.match?(/(?:_FILE|_DIR|_ROOT|LEDGER|ROOT)\z/)
@@ -503,16 +504,16 @@ module PWN
         paths.concat(%w[artifacts logs learning metrics .swarm-continuations.lock pwn.yaml pwn.yaml.decryptor vault-secrets.json].map { |name| File.join(Dir.home, '.pwn', name) })
         paths << File.join(Dir.home, '.pwn-vault.key')
         library = opts.fetch(:library)
-        catalogs = [PWN::Config.active_skill_root].compact
-        if defined?(PWN::Env) && PWN::Env.is_a?(Hash)
+        catalogs = [PWN::Config::Mgmt.active_skill_root].compact
+        if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
           %i[pwn_env_path pwn_dec_path].each do |key|
-            path = PWN::Env.dig(:driver_opts, key)
+            path = PWN::Config::Env.dig(:driver_opts, key)
             paths << path unless path.to_s.empty?
           end
-          catalogs.concat([PWN::Env[:pwn_skills_path], PWN::Env.dig(:driver_opts, :pwn_skills_path)].reject { |path| path.to_s.empty? })
+          catalogs.concat([PWN::Config::Env[:pwn_skills_path], PWN::Config::Env.dig(:driver_opts, :pwn_skills_path)].reject { |path| path.to_s.empty? })
         end
         paths.concat(catalogs.reject { |path| File.expand_path(path) == library })
-        entries = defined?(PWN::Skills) && PWN::Skills.is_a?(Hash) ? PWN::Skills.values : []
+        entries = defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash) ? PWN::AI::Skills.values : []
         parents = entries.filter_map { |meta| File.dirname(meta[:path]) if meta.is_a?(Hash) && meta[:path].is_a?(String) }
         store_locations(paths: paths) | store_locations(paths: parents).reject { |path| protected_path?(path: path, roots: [library]) }
       end
@@ -694,98 +695,11 @@ module PWN
         "AUTHOR(S):\n  0day Inc. <support@0dayinc.com>\n"
       end
 
-      public_class_method def self.help
-        puts "USAGE:
-          # Pin controller ancestry with no-follow openat directory descriptors.
-          #{self}.control_directory(
-            path: 'required - controller directory, created with mode 0700 if absent'
-          ) { |fd_path| persist_with_nofollow(fd_path) }
-
-          # Execute a runtime handler behind mandatory Linux source protection.
-          #{self}.protect_call(
-            roots: 'optional - host-owned protected roots; defaults to checkout and loaded package',
-            workspace: 'optional - host-owned cwd; defaults to ~/.pwn/workspaces/runtime',
-            write_roots: 'optional - destinations named by the original operator request',
-            runtime: 'optional - host-owned request runtime; child checkpoint writes stay isolated'
-          ) { handler.call }
-
-          # Request one typed swarm operation from the supervising controller.
-          #{self}.swarm_control(
-            operation: 'required - spawn or ask; no arbitrary method or handler dispatch',
-            args: 'required - JSON-compatible allowlisted swarm tool arguments'
-          )
-
-          # Return the default directory for unnamed new files.
-          #{self}.workspace
-
-          # Return the task directory used for relative reads.
-          #{self}.task_directory
-
-          # Create and return grants for operator-named write destinations.
-          #{self}.prepare_write_roots(
-            paths: 'required - absolute or expandable destinations from the original request'
-          )
-
-          # Return detected checkout and installed package source roots.
-          #{self}.protected_roots
-
-          # List host binaries this module expects to be installed.
-          #{self}.required_bins
-
-          # Read the ai_sandbox key as strict, permissive, or off.
-          #{self}.mode(
-            mode: 'optional - strict, permissive, or off overlay',
-            ai_sandbox: 'optional - alias for mode'
-          )
-
-          # Classify payload as read, write, or network for profile selection.
-          #{self}.classify(
-            payload: 'optional - shell command or Ruby source',
-            command: 'optional - alias for payload',
-            code: 'optional - alias for payload',
-            side_effect: 'optional - declared class read, write, or network',
-            class: 'optional - alias for side_effect'
-          )
-
-          # Run shell or Ruby in a forked worker under the selected profile.
-          #{self}.exec(
-            kind: 'optional - shell or ruby (defaults to shell); strict mode refuses execution until both isolation profiles are implemented',
-            payload: 'optional - command or Ruby source',
-            command: 'optional - alias for payload',
-            code: 'optional - alias for payload',
-            mode: 'optional - strict, permissive, or off overlay',
-            timeout: 'optional - worker seconds budget',
-            side_effect: 'optional - declared class read, write, or network',
-            scope: 'optional - Array of hostnames allowed for network egress'
-          )
-
-          # Intercept shell when ai_sandbox is not off; nil means the caller runs host Open3.
-          #{self}.wrap_shell(
-            command: 'optional - shell command to sandbox',
-            payload: 'optional - alias for command',
-            mode: 'optional - strict, permissive, or off overlay',
-            timeout: 'optional - worker seconds budget'
-          )
-
-          # Intercept pwn_eval when ai_sandbox is not off; nil means in-process eval.
-          #{self}.wrap_ruby(
-            code: 'optional - Ruby source to sandbox',
-            payload: 'optional - alias for code',
-            mode: 'optional - strict, permissive, or off overlay',
-            timeout: 'optional - worker seconds budget'
-          )
-
-          # Print the AUTHOR(S) string for this module.
-          #{self}.authors
-        "
-        constants.sort
-      end
-
       private_class_method def self.env_mode(opts = {})
         _n = opts[:n]
-        return nil unless defined?(PWN::Env)
+        return nil unless defined?(PWN::Config::Env)
 
-        PWN::Env[:ai_sandbox] || PWN::Env.dig(:ai, :sandbox) || PWN::Env.dig(:ai, :agent, :sandbox)
+        PWN::Config::Env.dig(:ai, :sandbox) || PWN::Config::Env.dig(:ai, :agent, :sandbox)
       rescue StandardError
         nil
       end
@@ -895,6 +809,93 @@ module PWN
       private_class_method def self.seccomp_restrict!(opts = {})
         _profile = opts[:profile]
         nil
+      end
+
+      public_class_method def self.help
+        puts "USAGE:
+          # Pin controller ancestry with no-follow openat directory descriptors.
+          #{self}.control_directory(
+            path: 'required - controller directory, created with mode 0700 if absent'
+          ) { |fd_path| persist_with_nofollow(fd_path) }
+
+          # Execute a runtime handler behind mandatory Linux source protection.
+          #{self}.protect_call(
+            roots: 'optional - host-owned protected roots; defaults to checkout and loaded package',
+            workspace: 'optional - host-owned cwd; defaults to ~/.pwn/workspaces/runtime',
+            write_roots: 'optional - destinations named by the original operator request',
+            runtime: 'optional - host-owned request runtime; child checkpoint writes stay isolated'
+          ) { handler.call }
+
+          # Request one typed swarm operation from the supervising controller.
+          #{self}.swarm_control(
+            operation: 'required - spawn or ask; no arbitrary method or handler dispatch',
+            args: 'required - JSON-compatible allowlisted swarm tool arguments'
+          )
+
+          # Return the default directory for unnamed new files.
+          #{self}.workspace
+
+          # Return the task directory used for relative reads.
+          #{self}.task_directory
+
+          # Create and return grants for operator-named write destinations.
+          #{self}.prepare_write_roots(
+            paths: 'required - absolute or expandable destinations from the original request'
+          )
+
+          # Return detected checkout and installed package source roots.
+          #{self}.protected_roots
+
+          # List host binaries this module expects to be installed.
+          #{self}.required_bins
+
+          # Read the ai_sandbox key as strict, permissive, or off.
+          #{self}.mode(
+            mode: 'optional - strict, permissive, or off overlay',
+            ai_sandbox: 'optional - alias for mode'
+          )
+
+          # Classify payload as read, write, or network for profile selection.
+          #{self}.classify(
+            payload: 'optional - shell command or Ruby source',
+            command: 'optional - alias for payload',
+            code: 'optional - alias for payload',
+            side_effect: 'optional - declared class read, write, or network',
+            class: 'optional - alias for side_effect'
+          )
+
+          # Run shell or Ruby in a forked worker under the selected profile.
+          #{self}.exec(
+            kind: 'optional - shell or ruby (defaults to shell); strict mode refuses execution until both isolation profiles are implemented',
+            payload: 'optional - command or Ruby source',
+            command: 'optional - alias for payload',
+            code: 'optional - alias for payload',
+            mode: 'optional - strict, permissive, or off overlay',
+            timeout: 'optional - worker seconds budget',
+            side_effect: 'optional - declared class read, write, or network',
+            scope: 'optional - Array of hostnames allowed for network egress'
+          )
+
+          # Intercept shell when ai_sandbox is not off; nil means the caller runs host Open3.
+          #{self}.wrap_shell(
+            command: 'optional - shell command to sandbox',
+            payload: 'optional - alias for command',
+            mode: 'optional - strict, permissive, or off overlay',
+            timeout: 'optional - worker seconds budget'
+          )
+
+          # Intercept pwn_eval when ai_sandbox is not off; nil means in-process eval.
+          #{self}.wrap_ruby(
+            code: 'optional - Ruby source to sandbox',
+            payload: 'optional - alias for code',
+            mode: 'optional - strict, permissive, or off overlay',
+            timeout: 'optional - worker seconds budget'
+          )
+
+          # Print the AUTHOR(S) string for this module.
+          #{self}.authors
+        "
+        constants.sort
       end
     end
   end

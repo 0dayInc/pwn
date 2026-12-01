@@ -7,8 +7,8 @@ require 'rbconfig'
 work = ENV.fetch('PWN_MISSION_FIXTURE_WORK')
 raise 'isolated fixture work required' unless work.start_with?("#{ENV.fetch('TMPDIR', '/tmp')}/") || work.start_with?('/tmp/')
 
-PWN::Sessions.define_singleton_method(:provisional_title) { |**_opts| nil }
-PWN::Sessions.define_singleton_method(:refresh_title) { |**_opts| nil }
+PWN::AI::Sessions.define_singleton_method(:provisional_title) { |**_opts| nil }
+PWN::AI::Sessions.define_singleton_method(:refresh_title) { |**_opts| nil }
 PWN::AI::Agent::Loop.define_singleton_method(:run) do |opts|
   if opts[:request] == 'second'
     'second completed'
@@ -18,7 +18,7 @@ PWN::AI::Agent::Loop.define_singleton_method(:run) do |opts|
   end
 end
 if ENV['PWN_MISSION_FIXTURE_COMMAND'] == '1'
-  PWN::Plugins::REPL.define_singleton_method(:pwn_ai_dispatch_slash!) do |**_opts|
+  PWN::Runtime::REPL.define_singleton_method(:pwn_ai_dispatch_slash!) do |**_opts|
     PWN::AI::Agent::Loop.run(request: 'first')
   end
 end

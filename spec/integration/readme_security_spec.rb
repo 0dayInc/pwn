@@ -36,7 +36,7 @@ RSpec.describe 'README security overview', :aggregate_failures do
   end
 
   it 'links implementation and boundary documentation with existing local targets' do
-    expect(security).to include('(lib/pwn/plugins/vault.rb)', '(lib/pwn/ai/agent/dispatch.rb)',
+    expect(security).to include('(lib/pwn/vault.rb)', '(lib/pwn/ai/agent/dispatch.rb)',
                                 '(documentation/Runtime-Source-Protection.md)',
                                 '(documentation/Mission-Cancellation.md)',
                                 '(documentation/Configuration.md)', '(documentation/YubiKey-Vaults.md)')

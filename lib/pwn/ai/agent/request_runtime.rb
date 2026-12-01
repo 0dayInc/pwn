@@ -8,8 +8,8 @@ require 'securerandom'
 require 'time'
 require 'uri'
 require 'pwn/ai/agent/profiles'
-require 'pwn/ai/agent/engagement_memory'
-require 'pwn/session_trace'
+require 'pwn/engagement/memory'
+require 'pwn/ai/sessions/trace'
 
 module PWN
   module AI
@@ -45,7 +45,7 @@ module PWN
           @events = []
           @effects = {}
           @evidence = []
-          @provider_config = Marshal.load(Marshal.dump(opts[:provider_config] || (defined?(PWN::Env) ? PWN::Env[:ai] : {}) || {}))
+          @provider_config = Marshal.load(Marshal.dump(opts[:provider_config] || (defined?(PWN::Config::Env) ? PWN::Config::Env[:ai] : {}) || {}))
           @engine = opts[:engine] || Thread.current[:pwn_swarm_engine] || @provider_config[:active] || :openai
           @model = opts[:model] || Thread.current[:pwn_swarm_model]
           @explicit_route = opts[:engine] || opts[:model] || Thread.current[:pwn_swarm_engine] || Thread.current[:pwn_swarm_model]
@@ -58,16 +58,16 @@ module PWN
           @started_at = Time.now
           @trace = opts.fetch(:trace, true)
           @retrieve = opts.fetch(:retrieve, true)
-          root = opts[:artifact_root] || File.join(PWN::Sessions.sessions_dir, 'requests')
+          root = opts[:artifact_root] || File.join(PWN::AI::Sessions.sessions_dir, 'requests')
           @checkpoint_path = File.join(root, Digest::SHA256.hexdigest(@session_id), "#{Digest::SHA256.hexdigest(@request_id)}.json")
           prior_destinations = restore! if opts[:resume]
           rebuild_contract!(prior_destinations)
           @profile = opts[:profile]
           @router = Profiles.new(profiles: opts[:profiles] || {})
           @engine = @router.lookup(name: @profile)[:provider] if @profile && !@explicit_route
-          @memory = EngagementMemory.new(original_goal: @request, session_id: @session_id,
-                                         root: root,
-                                         window: opts[:window] || 128_000, tool_cap: opts[:tool_cap] || 8192)
+          @memory = PWN::Engagement::Memory.new(original_goal: @request, session_id: @session_id,
+                                                root: root,
+                                                window: opts[:window] || 128_000, tool_cap: opts[:tool_cap] || 8192)
           @route = {}
           @retrieval = nil
           checkpoint!
@@ -123,7 +123,7 @@ module PWN
           contract.fetch(:skill_destinations).freeze
           contract.freeze
           runtime = allocate
-          { memory: EngagementMemory, router: Profiles }.each do |key, klass|
+          { memory: PWN::Engagement::Memory, router: Profiles }.each do |key, klass|
             object = klass.allocate
             state.delete(key).each { |name, value| object.instance_variable_set(name, value) }
             runtime.instance_variable_set(:"@#{key}", object)
@@ -187,7 +187,14 @@ module PWN
 
         # Private copies keep credentials and defaults out of checkpoints.
         def provider_config(engine)
-          Marshal.load(Marshal.dump(@provider_config[engine.to_sym] || {}))
+          name = engine.to_sym
+          source = @provider_config
+          slot = if source.is_a?(Hash)
+                   source.dig(:providers, name) || source[name] || {}
+                 else
+                   {}
+                 end
+          Marshal.load(Marshal.dump(slot))
         end
 
         def update_provider_oauth(engine, oauth)
@@ -574,6 +581,7 @@ module PWN
         end
 
         def provider_transient?(error)
+          return false if PWN::AI::HttpRetry.denial_status(error: error)
           return false if PWN::AI::HttpRetry.quota_exhausted?(error: error)
 
           status = error.respond_to?(:http_code) ? error.http_code.to_i : 0
@@ -639,7 +647,7 @@ module PWN
         end
 
         def rebuild_contract!(prior_destinations = nil)
-          library = File.expand_path(PWN::Config.pwn_skills_path)
+          library = File.expand_path(PWN::Config::Mgmt.pwn_skills_path)
           destinations = skill_destinations(library)
           # A checkpoint can only narrow freshly parsed wording. In particular
           # a missing file that became a directory must not gain a subtree.
@@ -726,8 +734,8 @@ module PWN
 
           engine = @route[:provider] || @engine
           model = @route[:model] || @model || @provider_config.dig(engine.to_s.to_sym, :model)
-          PWN::SessionTrace.append(session_id: @session_id, event: event, data: data, model: model,
-                                   params: @route.merge(provider: engine))
+          PWN::AI::Sessions::Trace.append(session_id: @session_id, event: event, data: data, model: model,
+                                          params: @route.merge(provider: engine))
         end
 
         def retrieval_context(messages)

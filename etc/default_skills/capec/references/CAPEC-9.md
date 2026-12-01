@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-9 test. Comp
 
 ## Tooling (PWN)
 
-PWN::SAST BannedFunctionCallsC / UseAfterFree, PWN::Plugins::Assembly
+PWN::SAST BannedFunctionCallsC / UseAfterFree, PWN::RE::Assembly
 
 ## Procedure
 

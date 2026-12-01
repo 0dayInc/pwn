@@ -12,7 +12,7 @@ RSpec.describe 'SAST explicit test-path convention' do
     end
   end
 
-  before { stub_const('PWN::Env', { ai: { module_reflection: false } }) }
+  before { stub_const('PWN::Config::Env', { ai: { module_reflection: false } }) }
 
   def write_source(name, contents)
     path = File.join(@sources, name)

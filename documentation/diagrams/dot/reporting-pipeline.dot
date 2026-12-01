@@ -14,7 +14,7 @@ digraph "PWN_Reports" {
     label="Finding Sources"; fontcolor="#a7f3d0"; style=rounded;
     color="#047857"; bgcolor="#022c22";
     Sast [label="PWN::SAST",     fillcolor="#6ee7b7"];
-    Fuzz [label="Plugins::Fuzz", fillcolor="#6ee7b7"];
+    Fuzz [label="PWN::Fuzz::Fuzz", fillcolor="#6ee7b7"];
     Uri  [label="URI Buster",    fillcolor="#6ee7b7"];
     Phone[label="BareSIP recon", fillcolor="#6ee7b7"];
     Obs  [label="Nuclei · SBOM\nrecon observations\nnot findings", fillcolor="#6ee7b7"];

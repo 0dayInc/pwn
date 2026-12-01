@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-619 test. Co
 
 ## Tooling (PWN)
 
-PWN::SDR, extro_rf_tune
+PWN::Hardware::SDR, extro_rf_tune
 
 ## Procedure
 

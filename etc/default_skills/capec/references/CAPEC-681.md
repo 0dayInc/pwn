@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-681 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::Serial, PWN::Plugins::BusPirate; PWN::Bounty::LifecycleAuthzReplay, PWN::Plugins::BurpSuite
+PWN::Hardware::Serial, PWN::Hardware::BusPirate; PWN::Scan::BurpSuite
 
 ## Procedure
 

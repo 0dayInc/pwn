@@ -15,7 +15,7 @@ describe 'PWN::AI::Agent::Tools nmap_scan' do
   end
 
   it 'queries yesterday\'s scan diff in one Dispatch call' do
-    expect(PWN::Plugins::NmapIt).to receive(:changes).with(hash_including(since: 'yesterday')).and_return(added_ports: [{ port: 80 }])
+    expect(PWN::Scan::NmapIt).to receive(:changes).with(hash_including(since: 'yesterday')).and_return(added_ports: [{ port: 80 }])
     raw = PWN::AI::Agent::Dispatch.call(
       tool_call: { function: { name: 'nmap_scan', arguments: JSON.generate(since: 'yesterday', engagement: 'lab') } },
       scope_path: File.join(Dir.tmpdir, 'absent.yaml')

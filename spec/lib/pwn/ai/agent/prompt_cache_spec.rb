@@ -62,9 +62,9 @@ describe PWN::AI::Agent::PromptCache do
 
   describe '.enabled?' do
     it 'is on for anthropic, openai, grok, and gemini when prompt_cache is true' do
-      PWN::Env[:ai] ||= {}
-      PWN::Env[:ai][:agent] ||= {}
-      PWN::Env[:ai][:agent][:prompt_cache] = true
+      PWN::Config::Env[:ai] ||= {}
+      PWN::Config::Env[:ai][:agent] ||= {}
+      PWN::Config::Env[:ai][:agent][:prompt_cache] = true
       expect(described_class.enabled?(engine: :anthropic)).to be true
       expect(described_class.enabled?(engine: :openai)).to be true
       expect(described_class.enabled?(engine: :grok)).to be true
@@ -73,9 +73,9 @@ describe PWN::AI::Agent::PromptCache do
     end
 
     it 'is off for every engine when prompt_cache is false' do
-      PWN::Env[:ai] ||= {}
-      PWN::Env[:ai][:agent] ||= {}
-      PWN::Env[:ai][:agent][:prompt_cache] = false
+      PWN::Config::Env[:ai] ||= {}
+      PWN::Config::Env[:ai][:agent] ||= {}
+      PWN::Config::Env[:ai][:agent][:prompt_cache] = false
       expect(described_class.enabled?(engine: :anthropic)).to be false
       expect(described_class.enabled?(engine: :openai)).to be false
       expect(described_class.enabled?(engine: :grok)).to be false

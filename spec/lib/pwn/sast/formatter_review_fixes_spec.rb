@@ -35,7 +35,7 @@ RSpec.describe PWN::SAST::TestCaseEngine, 'formatter review safeguards' do
     end
   end
 
-  before { stub_const('PWN::Env', { ai: { module_reflection: false } }) }
+  before { stub_const('PWN::Config::Env', { ai: { module_reflection: false } }) }
 
   let(:options) do
     { dir_path: @sources, security_references: { sast_module: 'Fixture' },

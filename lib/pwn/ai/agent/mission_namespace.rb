@@ -81,7 +81,7 @@ module PWN
             raise ArgumentError, 'mission snapshot is too deep or cyclic' if depth > 30
 
             case value
-            when PWN::Config::SkillCatalog then ['skill_catalog', encode(value.root, depth + 1), encode(value.to_h, depth)]
+            when PWN::Config::Mgmt::SkillCatalog then ['skill_catalog', encode(value.root, depth + 1), encode(value.to_h, depth)]
             when Hash then ['hash', value.map { |key, item| [encode(key, depth + 1), encode(item, depth + 1)] }]
             when Array then ['array', value.map { |item| encode(item, depth + 1) }]
             when Time then ['time', value.to_i, value.nsec, value.utc_offset, value.utc?]
@@ -97,7 +97,7 @@ module PWN
           def decode(value)
             type, body, encoding = value
             case type
-            when 'skill_catalog' then PWN::Config::SkillCatalog.new(decode(body)).replace(decode(value.fetch(2))).freeze
+            when 'skill_catalog' then PWN::Config::Mgmt::SkillCatalog.new(decode(body)).replace(decode(value.fetch(2))).freeze
             when 'hash' then body.to_h { |key, item| [decode(key), decode(item)] }
             when 'array' then body.map { |item| decode(item) }
             when 'time' then value[4] ? Time.at(body, encoding, :nanosecond).utc : Time.at(body, encoding, :nanosecond).getlocal(value[3])
@@ -128,10 +128,10 @@ module PWN
               reader.close
               self.owned = true
               self.bootstrap_requires = snapshot.fetch(:requires, [])
-              PWN::Env.replace(decode(encode(snapshot.fetch(:env))))
+              PWN::Config::Env.replace(decode(encode(snapshot.fetch(:env))))
               bootstrap_requires.each { |path| require path }
-              PWN::Env.replace(snapshot.fetch(:env))
-              PWN.const_set(:Skills, snapshot[:skills]) if snapshot[:skills] && !PWN.const_defined?(:Skills)
+              PWN::Config::Env.replace(snapshot.fetch(:env))
+              PWN::AI.const_set(:Skills, snapshot[:skills]) if snapshot[:skills] && !PWN::AI.const_defined?(:Skills, false)
               snapshot.fetch(:locals).each { |key, value| Thread.current[key] = value }
               begin
                 Thread.handle_interrupt(Exception => :immediate) { execute(snapshot.fetch(:descriptor)) }
@@ -193,11 +193,11 @@ module PWN
             when :protected
               PWN::AI::Sandbox.send(:mission_entry, descriptor)
             when :console, :slash
-              PWN::Plugins::REPL::AIConsole::Console.send(:mission_entry, descriptor: descriptor)
+              PWN::Runtime::REPL::AIConsole::Console.send(:mission_entry, descriptor: descriptor)
             when :legacy, :steerable
-              PWN::Plugins::REPL.pwn_ai_mission_entry(descriptor)
+              PWN::Runtime::REPL.pwn_ai_mission_entry(descriptor)
             when :swarm
-              PWN::Plugins::REPL::AISwarm::Controller.send(:mission_entry, descriptor: descriptor)
+              PWN::Runtime::REPL::AISwarm::Controller.send(:mission_entry, descriptor: descriptor)
             else
               raise ArgumentError, 'unknown mission operation'
             end
@@ -224,9 +224,9 @@ module PWN
             @pidfd = IO.new(self.class.checked(self.class.native('pidfd_open', [Fiddle::TYPE_INT, Fiddle::TYPE_INT]).call(@pid, 0), 'pidfd_open'))
             return
           end
-          snapshot = { requires: trusted_bootstrap_paths, descriptor: opts.fetch(:descriptor), env: PWN::Env, locals: CONTEXT_KEYS.to_h { |key| [key, Thread.current[key]] } }
+          snapshot = { requires: trusted_bootstrap_paths, descriptor: opts.fetch(:descriptor), env: PWN::Config::Env.to_h, locals: CONTEXT_KEYS.to_h { |key| [key, Thread.current[key]] } }
           # The writable catalog is reference data, never a source of bootstrap requires.
-          snapshot[:skills] = PWN::Skills if PWN.const_defined?(:Skills)
+          snapshot[:skills] = PWN::AI::Skills if PWN::AI.const_defined?(:Skills, false)
           mode = opts[:containment] == :host ? :host : :namespace
           payload = JSON.generate(self.class.encode(snapshot))
           start_supervisor(payload, opts, mode)
@@ -300,7 +300,7 @@ module PWN
           paths = Array(self.class.bootstrap_requires)
           return [] if paths.empty?
 
-          library = PWN::Config.pwn_skills_path
+          library = PWN::Config::Mgmt.pwn_skills_path
           roots = [library]
           roots << File.realpath(library) if File.directory?(library)
           paths.map do |path|

@@ -20,7 +20,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-213 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::FileFu, PWN::Plugins::BurpSuite
+PWN::Runtime::FileFu, PWN::Scan::BurpSuite
 
 ## Procedure
 

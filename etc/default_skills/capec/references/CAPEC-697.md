@@ -17,7 +17,7 @@ A scanner hit or a single blocked request is inventory, not a CAPEC-697 test. Co
 
 ## Tooling (PWN)
 
-PWN::Plugins::TransparentBrowser, PWN::Plugins::URIScheme; PWN::Plugins::Packet, extro_packet, PWN::Plugins::Tor
+PWN::HTTP::TransparentBrowser, PWN::HTTP::URIScheme; PWN::Net::Packet, extro_packet, PWN::Net::Tor
 
 ## Procedure
 
