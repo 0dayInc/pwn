@@ -476,8 +476,11 @@ describe 'PWN module conventions' do
     parents = Dir.children(root).select { |name| File.directory?(File.join(root, name)) }
     loose = Dir[File.join(root, '*.rb')].map { |path| File.basename(path, '.rb') }
     parents_without_children = loose - parents - %w[banner version]
+    # Acronym parents (PWN::FFI) spell the constant in capitals; compare the
+    # module name case-insensitively so a fresh checkout (which carries no
+    # empty lib/pwn/<name>/ directory) judges the file, not a leftover dir.
     misplaced = parents_without_children.reject do |name|
-      File.read(File.join(root, "#{name}.rb")).match?(/module\s+#{name.split('_').map(&:capitalize).join}/)
+      File.read(File.join(root, "#{name}.rb")).match?(/module\s+#{Regexp.escape(name.delete('_'))}\b/i)
     end
     expect(misplaced).to be_empty, "loose files must be their own parent module:\n#{misplaced.join("\n")}"
   end

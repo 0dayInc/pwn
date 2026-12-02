@@ -2,9 +2,9 @@
 
 require 'ffi'
 
-# Top-level alias so PWN::FFI::* modules can `extend PubFFI::Library`
-# without the PWN::FFI ↔ ::FFI (gem) namespace collision. Every binding
-# under lib/pwn/ffi/*.rb reuses this — define exactly once.
+# Top-level alias so the native bindings registered in PWN::FFI::HOMES can
+# `extend PubFFI::Library` without the PWN::FFI ↔ ::FFI (gem) namespace
+# collision. Every binding reuses this — define exactly once.
 PubFFI = ::FFI unless defined?(PubFFI) # rubocop:disable Style/RedundantConstantBase
 
 module PWN
