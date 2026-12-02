@@ -180,19 +180,32 @@ describe PWN::AI::Agent::Result do
   # A local engine at the 1024-byte inline floor used to get 32-byte pages and
   # a 32-byte preview: a 4.5 KB curl result took 142 artifact_read calls and
   # the mission stalled blind. Pages and previews must stay usable while every
-  # read envelope and spill summary still fits the inline budget.
+  # read envelope and spill summary still fits the inline budget, and the
+  # budget itself follows the engine's context window (num_ctx / 16), not only
+  # the shipped result_max of 4 000 chars.
   describe 'page and preview sizing at the local inline floor' do
     before do
       allow(PWN::Config::Env).to receive(:dig).and_call_original
       allow(PWN::Config::Env).to receive(:dig).with(:ai, :active).and_return('ollama')
       allow(PWN::Config::Env).to receive(:dig).with(:ai, :providers, :ollama, :result_max).and_return(4_000)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :providers, :ollama, :num_ctx).and_return(nil)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :ollama, :num_ctx).and_return(nil)
       allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :artifact_max_tokens).and_return(nil)
     end
 
     it 'keeps pages and previews usable instead of 32 bytes' do
-      expect(described_class.token_limit).to eq(1024)
+      expect(described_class.context_floor).to eq(2048)
+      expect(described_class.token_limit).to eq(2048)
       expect(described_class.page_length).to be >= 256
       expect(described_class.preview_length).to be >= 128
+    end
+
+    it 'keeps the 1024-byte floor when the context window is small and lets artifact_max_tokens override it' do
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :providers, :ollama, :num_ctx).and_return(8_192)
+      expect(described_class.context_floor).to eq(512)
+      expect(described_class.token_limit).to eq(1024)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :artifact_max_tokens).and_return(4_096)
+      expect(described_class.token_limit).to eq(4_096)
     end
 
     it 'keeps an artifact_read envelope for a full page under the inline budget in both modes' do

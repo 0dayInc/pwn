@@ -92,8 +92,15 @@ module PWN
 
         public_class_method def self.help
           puts "USAGE:
-            # Run generate and return its result
-            #{self}.generate
+            # Write a minimal PDF 1.4 report without wkhtmltopdf and return the written path.
+            #{self}.generate(
+              results_hash: 'required - Hash with title, optional executive_summary, and findings as an Array of finding hashes',
+              path: 'optional - output file such as /tmp/engagement/report.pdf; parent directories are created and the file is written exactly there, overriding dir_path and report_name',
+              dir_path: 'optional - output directory used when path is omitted (defaults to the current directory)',
+              report_name: 'optional - output basename without the .pdf extension used when path is omitted (defaults to the current directory name)',
+              title: 'optional - report title that overrides the title inside results_hash',
+              executive_summary: 'optional - executive summary paragraph that overrides the one inside results_hash'
+            )
 
             # Print the AUTHOR(S) string for this module.
             #{self}.authors

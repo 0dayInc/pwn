@@ -107,11 +107,31 @@ PWN::AI::Agent::Registry.register(
   toolset: 'pwn',
   schema: {
     name: 'finding_report',
-    description: 'List recorded findings from ~/.pwn/findings.jsonl.',
-    parameters: { type: 'object', properties: {} }
+    description: 'List recorded findings from ~/.pwn/findings.jsonl (format list, the default), or write the engagement report deliverable as md, html, json, or pdf through PWN::Reports::Engagement.render. Pass path when the request names the report file (absolute path; parent directories are created; the file is written exactly there), otherwise dir_path and report_name. A rendered report returns path, format, bytes, sha256, and the findings count so the write can be verified.',
+    parameters: {
+      type: 'object',
+      properties: {
+        format: { type: 'string', enum: %w[list md html json pdf], description: 'list returns the finding rows (default). md, html, json, or pdf writes one report file. When path is given without format, the format is inferred from the path extension.' },
+        path: { type: 'string', description: 'Absolute output file for the rendered report, for example /tmp/engagement/report.pdf. A relative or empty path is rejected. Its extension must agree with format.' },
+        dir_path: { type: 'string', description: 'Output directory used when path is omitted (defaults to ~/.pwn/exports).' },
+        report_name: { type: 'string', description: 'Output basename without extension used when path is omitted (defaults to engagement-<engagement>).' },
+        engagement: { type: 'string', description: 'Engagement name whose findings are reported or listed (defaults to default, which also covers findings recorded without an engagement_id).' }
+      },
+      required: %w[]
+    }
   },
-  handler: lambda { |_args|
-    PWN::Triage::Findings.report
+  handler: lambda { |args|
+    args = (args || {}).transform_keys(&:to_sym)
+    format = args[:format].to_s.strip
+    format = 'list' if format.empty? && args[:path].nil?
+    if format == 'list'
+      args[:engagement].to_s.empty? ? PWN::Triage::Findings.report : PWN::Reports::Engagement.findings(engagement: args[:engagement])
+    else
+      options = args.slice(:path, :dir_path, :report_name, :engagement)
+      options[:format] = format unless format.empty?
+      count = PWN::Reports::Engagement.findings(engagement: args[:engagement]).length
+      PWN::Reports::Engagement.render(options).merge(findings: count)
+    end
   }
 )
 PWN::AI::Agent::Registry.register(

@@ -23,16 +23,27 @@ tree disagree, the tree wins; this page is a map, not a contract.
 3. Prompt. `PWN::AI::Agent::PromptBuilder.build` assembles the system prompt:
    a static head (role, ENVIRONMENT, SKILLS index) that `PromptCache` marks
    cacheable for Anthropic, OpenAI, xAI and Gemini, then the dynamic blocks:
-   RECENT TURNS, MEMORY, LEARNING (recent outcomes and failures with a cause
-   crumb), KNOWN FIXES (`Mistakes.to_context`), MISSION PRIORS (new, see
-   section 3), TOOL EFFECTIVENESS, POLICY and EXTROSPECTION when the run is
-   stuck or the harness is expanded, then TOOL USE.
+   RECENT TURNS, MEMORY, TASK SKILLS (see "Retrieved skills" below), LEARNING
+   (recent outcomes and failures with a cause crumb, those sharing the
+   request's vocabulary first), KNOWN FIXES (`Mistakes.to_context`), MISSION
+   PRIORS (see section 3), TOOL EFFECTIVENESS, POLICY and EXTROSPECTION when
+   the run is stuck or the harness is expanded, then TOOL USE. The TOOL USE
+   section names only the DOMAIN TOOLS actually offered for this request and
+   which offensive CLIs are present on the host (`HOST TOOLCHAIN`), so no hop
+   is spent on `which nmap`.
 4. Tool schema. `PWN::AI::Agent::Registry.definitions` ranks tools for the
    request text (`Registry.rank`: keyword fit, tool advantage, UCB
    exploration, PRM advantage, policy Q and operator preference) and filters
    by prerequisites and trusted context, so the model sees a slim, relevant
-   schema rather than the whole catalog. The schema is refreshed after every
-   observation so routing changes reach the next hop.
+   schema rather than the whole catalog. Offensive wording (vulnerabilities,
+   black box, CVE, firmware, fuzz, exploit, report) selects work classes
+   (`Registry.domain_classes`), and the evidence chain of each class
+   (`DOMAIN_PINS`: engagement_open, recon_run, nmap_scan, nuclei_scan,
+   http_replay, finding_record, verify, chain_score, finding_report, ...)
+   rides beside `CORE_TOOLS` with or without the keyword router; local
+   engines get the lean spine (`DOMAIN_PINS_LEAN`, about 9 KB of schema)
+   instead of the full set. The schema is refreshed after every observation
+   so routing changes reach the next hop.
 5. Provider hop. `Loop.call_engine` -> `RequestRuntime#call` (timeout
    mutation, transient retry, provider hop debug line) -> the engine module's
    `chat_with_tools`. Usage is published to the TUI and to the mission
@@ -99,11 +110,52 @@ metric; a mission that stayed correct but became slow, expensive or stopped
 completing did not count as a regression anywhere.
 
 Breadth. New work is absorbed through module skills (one per PWN module),
-operator skills, `skills_recall`, `pwn_eval` over the whole `PWN` namespace,
-host preflight (`PreflightChecker`, living off the land), and escalation to a
-frontier engine when a local one is stuck. No gap was closed here in this
-pass; the ledger's class label now also tells which request classes have
-never completed, which is the input for the next round.
+operator skills, retrieved `TASK SKILLS` and `skills_recall`, `pwn_eval` over
+the whole `PWN` namespace, host preflight (`PreflightChecker`, living off the
+land, `HOST TOOLCHAIN`), and escalation to a frontier engine when a local one
+is stuck. The ledger's class label tells which request classes have never
+completed and which skills ride on their failures, which is the input for the
+next round.
+
+### Retrieved skills (RAG) and their feedback (RSI)
+
+Before the first hop, `PWN::AI::Agent::SkillLoader` ranks every SKILL.md
+under `~/.pwn/skills` (operator and bundled domain skills plus the `pwn/`
+module cards) against the original request: lexical BM25 over name,
+description, trigger lines, headings and body head; negated clauses ("ensure
+no source code is reviewed") are dropped from the query so code-review skills
+do not win a black-box pentest; offensive vocabulary is expanded at half
+weight so "analyze ... for vulnerabilities" reaches the pentest procedures;
+thresholds scale with the catalog so chit-chat loads nothing. The best few
+(`ai.agent.skill_rag`, engine defaults 3 procedure skills + 2 module cards in
+20 000 bytes, 2 + 1 in 6 000 bytes for local engines) are inlined as the
+`TASK SKILLS` block, Procedure/Pitfalls/Verification sections first, with a
+`skills_recall / skill_view <name>` pointer when a skill was trimmed.
+`skills_recall` uses the same ranker, so the model's manual search and the
+harness's automatic load agree.
+
+The loaded names are written to the mission row (`skills_loaded`). From
+there: `Metrics.mission_priors` lists the proven skills of the cheapest
+host-verified completions; `SkillLoader.priors` reweights the next ranking
+(a skill that rode on completions ranks up, one that rode on failures ranks
+down); `SkillReview.note_reuse` counts every ride as a retrieval and every
+completion as reuse; and `Learning.rsi_tick` writes one failed outcome
+(`RSI skill review <name>`) per window for a skill that keeps riding on
+failed missions of a class the harness completes without it, pointing
+`skills_update` / `skill_view` at the procedure to fix. The next mission
+loads the revised text.
+
+### Time to first action
+
+One planning hop: when `plan_first` runs it asks for `TASKS:` (plain-English
+tasks the TUI shows) and `CALLS:` (the tool outline) in the same reply, so
+the task compass no longer costs a separate provider call. A reply that
+carries an action the adapter could only display (no native `tool_calls`)
+is bounced once with a nudge to re-issue it as native calls instead of
+ending the mission with "an action was not processed"; chat turns and
+tool-less turns never bounce. Local engines keep at least `num_ctx / 16`
+bytes of a tool result inline (`Result.context_floor`), so a 4 KB curl
+response is read in two pages, not 142.
 
 ## 3. The mission efficiency loop
 

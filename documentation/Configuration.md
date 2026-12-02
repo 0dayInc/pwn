@@ -9,9 +9,9 @@ nested settings are mutable) with a redacted copy at `PWN::Config::Env::Redacted
 the `PWN::` root dropped: `PWN::AI::Providers::Grok` reads `ai.providers.grok`,
 `PWN::Bounty::HackerOne` reads `bounty.hackerone`, `PWN::SCM::Github` reads
 `scm.github`, `PWN::Runtime::REPL::Mesh` reads `runtime.repl.mesh`. `pwn setup
---migrate --fix` (schema 24) moves older `ai.<engine>`, `plugins.*`, `ai.tui`,
+--migrate --fix` (schema 25) moves older `ai.<engine>`, `plugins.*`, `ai.tui`,
 `ai_sandbox`, `memory` / `sessions` / `cron` keys onto those paths without
-changing their values.
+changing their values (schema 24) and seeds `ai.agent.skill_rag` (schema 25).
 
 The file is **AES-encrypted at rest** by `PWN::Vault`. Legacy CBC key/IV
 values live in a sibling **`~/.pwn/pwn.yaml.decryptor`** file (or in
@@ -183,6 +183,11 @@ ai:
     shell_bash: false              # true -> run shell via bash -lc. Default is /bin/sh.
     plan_first: ~                  # Plan-then-act pre-pass. nil = auto (true when ai.active is ollama or openwebui).
     tool_router: ~                 # Dynamic tool-set slimming. nil = auto (true for ollama / openwebui).
+    skill_rag:                     # TASK SKILLS retrieval (schema 25): skills under ~/.pwn/skills that match the request ride in the prompt.
+      enabled: true                # false = no retrieval; skills_recall / skill_view stay available on demand.
+      top_k: ~                     # Procedure skills per request. nil = engine default (3; 2 for ollama / openwebui).
+      module_k: ~                  # PWN module cards per request. nil = engine default (2; 1 for ollama / openwebui).
+      budget_bytes: ~              # Bytes for the whole block. nil = engine default (20000; 6000 for ollama / openwebui).
     tool_preference:               # Same order as CORE_TOOLS: memory_recall, session_recall, skills_recall, pwn_eval, shell, mistakes_record, mistakes_resolve, learning_note_outcome, memory_remember, skills_update. Current session is injected separately.
       - memory_recall
       - session_recall
@@ -458,6 +463,8 @@ is the default schema, and migrations preserve existing operator values.
 | `ai.agent.shell_bash` | Boolean | `false` | `PWN::AI::Agent::ToolGuard.shell_bash?` | When true, `shell` runs via `bash -lc` so bash-only syntax is allowed. Default is POSIX `/bin/sh` and bashisms are rejected with a rewrite hint. |
 | `ai.agent.plan_first` | Boolean \| `nil` | `nil` (auto: `true` when `ai.active` is `ollama` or `openwebui`) | `PWN::AI::Agent::Loop.plan_first` | Plan-then-act pre-pass: the model must emit a numbered tool plan (as an assistant message) *before* it may dispatch anything. Cheap chain-of-thought scaffolding for local models. |
 | `ai.agent.tool_router` | Boolean \| `nil` | `nil` (auto: `true` for `ollama` / `openwebui`) | `PWN::AI::Agent::Registry.definitions` | Dynamic tool-set slimming: expose only `Registry::CORE_TOOLS` + the top-K keyword-relevant schemas for *this* request. Ties break on historical `Metrics` success rate, then `ai.agent.tool_preference`. |
+| `ai.agent.skill_rag.enabled` | Boolean | `true` | `PWN::AI::Agent::PromptBuilder` → `SkillLoader.load` | Retrieval-augmented skills (schema 25): every SKILL.md under `~/.pwn/skills` (domain skills and `pwn/` module cards) is ranked against the original request (lexical BM25, negated clauses dropped, offensive vocabulary expanded) and the best few ride in the prompt as a `TASK SKILLS` block after the cache breakpoint. Names are written to the mission ledger (`skills_loaded`), so completions and failures reweight the next retrieval. `false` disables the block; `skills_recall` / `skill_view` stay on demand. |
+| `ai.agent.skill_rag.top_k` / `module_k` / `budget_bytes` | Integer \| `nil` | `nil` (engine defaults 3 / 2 / 20000; 2 / 1 / 6000 for `ollama` / `openwebui`) | `PWN::AI::Agent::PromptBuilder.budget` | Procedure skills, PWN module cards and total bytes of the `TASK SKILLS` block. Procedure/Pitfalls/Verification sections are kept first when a skill is trimmed; trimmed skills end with a `skills_recall / skill_view <name>` pointer. `ai.providers.<engine>.prompt_budget.skills` overrides the byte budget per engine. |
 | `ai.agent.tool_preference` | Array\<String\> | `memory_recall`, `session_recall`, `skills_recall`, `pwn_eval`, `shell`, `mistakes_record`, `mistakes_resolve`, `learning_note_outcome`, `memory_remember`, `skills_update` | `PWN::AI::Agent::Registry.preference_order` / `.rank` / `.apply_preference`, `Policy` | Same order as `CORE_TOOLS`. Current session is injected as RECENT TURNS. Explicit empty list disables preference. |
 | `ai.agent.defer_introspect` | Boolean | `true` | `PWN::AI::Agent::TurnFinalizer` | Run `Learning::Learning.auto_introspect` on a background thread after the user-visible reply. Specs and cron stay inline. |
 | `ai.agent.prompt_cache` | Boolean | `true` | `PWN::AI::Agent::PromptCache` | Engine-native prefix cache. Anthropic uses `cache_control`; OpenAI uses `prompt_cache_key`; Grok uses `x-grok-conv-id`; Gemini splits `systemInstruction`. Ollama and Open WebUI have no native prefix-cache field. |

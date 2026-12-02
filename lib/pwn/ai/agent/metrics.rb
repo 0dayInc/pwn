@@ -33,6 +33,10 @@ module PWN
         CUSUM_K        = 0.15
         CUSUM_H        = 0.6
         WINDOW         = 30
+        # Per-call telemetry rows; a load-time constant so the spec sandbox can
+        # redirect it like METRICS_FILE instead of appending fixture tools to
+        # the operator's ledger.
+        TOOL_METRICS_FILE = File.join(Dir.home, '.pwn', 'logs', 'tool_metrics.jsonl')
 
         # Supported Method Parameters::
         # metrics = PWN::AI::Agent::Metrics.load
@@ -104,7 +108,7 @@ module PWN
         end
 
         public_class_method def self.append_jsonl(opts = {})
-          path = File.join(Dir.home, '.pwn', 'logs', 'tool_metrics.jsonl')
+          path = TOOL_METRICS_FILE
           FileUtils.mkdir_p(File.dirname(path))
           row = {
             ts: Time.now.utc.iso8601,
@@ -777,6 +781,10 @@ module PWN
           previous = Thread.current[:pwn_mission_counters]
           return previous if opts[:nested] && previous
 
+          # A new top-level mission starts with no retrieved skills; TASK SKILLS
+          # fills the list when the prompt is built for this request.
+          Thread.current[:pwn_skills_loaded] = nil
+          Thread.current[:pwn_task_skills] = nil
           Thread.current[:pwn_mission_counters] = {
             request: opts[:request].to_s,
             request_class: request_class(request: opts[:request], intent: opts[:intent]),
@@ -839,6 +847,9 @@ module PWN
                     else
                       false
                     end
+          skills = Array(Thread.current[:pwn_skills_loaded]).map(&:to_s)
+          Thread.current[:pwn_skills_loaded] = nil
+          note_skill_reuse(skills: skills, success: success)
           record_mission(
             request: counters[:request],
             request_class: counters[:request_class],
@@ -849,10 +860,23 @@ module PWN
             tool_calls: counters[:tool_calls],
             tokens: counters[:tokens],
             tools: counters[:tools],
+            skills_loaded: skills,
             status: status,
             success: success,
             session_id: opts[:session_id]
           )
+        end
+
+        # Every skill that rode along on a mission is a retrieval; a completed
+        # mission counts as reuse, a failed one as a regression candidate.
+        private_class_method def self.note_skill_reuse(opts = {})
+          return if opts[:success].nil? || !defined?(SkillReview) || !SkillReview.respond_to?(:note_reuse)
+
+          Array(opts[:skills]).each do |name|
+            SkillReview.note_reuse(name: name, retrieved: true, reused: opts[:success] == true, regressed: opts[:success] == false)
+          end
+        rescue StandardError
+          nil
         end
 
         # Supported Method Parameters::
@@ -866,6 +890,7 @@ module PWN
         #   tool_calls: 'required - tool dispatches',
         #   tokens: 'optional - total tokens the provider reported',
         #   tools: 'optional - tool names in dispatch order',
+        #   skills_loaded: 'optional - skill names TASK SKILLS retrieved for the request',
         #   status: 'required - RequestRuntime outcome status',
         #   success: 'optional - true only for a host-verified completion, nil when cancelled',
         #   session_id: 'optional - session id the mission ran in (defaults to the current session)'
@@ -890,6 +915,7 @@ module PWN
             tool_calls: opts[:tool_calls].to_i,
             tokens: opts[:tokens].to_i,
             tools: Array(opts[:tools]).map(&:to_s).reject(&:empty?).first(64),
+            skills_loaded: Array(opts[:skills_loaded]).map(&:to_s).reject(&:empty?).uniq.first(16),
             status: opts[:status].to_s,
             success: opts[:success]
           }
@@ -986,6 +1012,8 @@ module PWN
           lines = ["MISSION PRIORS (requests like this one: #{done.length} host-verified completions of #{rows.length})"]
           lines << "  typical cost : #{stats[:hops].to_i} provider hops, #{stats[:tool_calls].to_i} tool calls, ~#{stats[:elapsed].round}s"
           lines << "  proven tools : #{proven.join(', ')}" unless proven.empty?
+          skills = cheapest.flat_map { |row| Array(row[:skills_loaded]).uniq }.tally.sort_by { |name, n| [-n, name] }.first(limit).map(&:first)
+          lines << "  proven skills: #{skills.join(', ')}" unless skills.empty?
           lines << "  weak tool    : #{weak[0]} completed in #{weak[1][:ok]} of #{weak[1][:used]} missions that used it" if weak && (weak[1][:ok].to_f / weak[1][:used]) < 0.5
           "#{lines.join("\n")}\n"
         rescue StandardError
@@ -1326,6 +1354,8 @@ module PWN
               tokens: 'optional - total tokens the provider reported',
 
               tools: 'optional - tool names in dispatch order',
+
+              skills_loaded: 'optional - skill names TASK SKILLS retrieved for the request',
 
               status: 'required - RequestRuntime outcome status',
 

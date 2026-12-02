@@ -24,6 +24,7 @@ module PWN
         DYNAMIC_HEADS = [
           'MEMORY',
           'RECENT TURNS',
+          'TASK SKILLS',
           'LEARNING',
           'OPERATOR INBOX',
           'KNOWN MISTAKES',

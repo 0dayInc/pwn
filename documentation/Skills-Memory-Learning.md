@@ -60,6 +60,30 @@ Flags: `ai.agent.mission_ledger` and `ai.agent.mission_priors` (both default
 true, read through `Loop.agent_flag`). See
 [MISSION CONTROL autonomy](Mission-Control-Autonomy.md).
 
+## Retrieved skills (TASK SKILLS)
+
+Skills are not only searched on demand. Before the first hop of a request,
+`PWN::AI::Agent::SkillLoader` ranks every SKILL.md under `~/.pwn/skills`
+(operator and bundled domain skills plus the generated `pwn/` module cards)
+against the original request and inlines the best few as the `TASK SKILLS`
+prompt block: lexical BM25 over name, description, trigger lines, headings
+and body head; negated clauses are dropped from the query; offensive
+vocabulary is expanded at half weight; thresholds scale with the catalog so a
+greeting loads nothing. `ai.agent.skill_rag` sets `enabled`, `top_k`,
+`module_k` and `budget_bytes` (engine defaults 3 / 2 / 20 000; 2 / 1 / 6 000
+for `ollama` and `openwebui`). A trimmed skill keeps its Procedure, Pitfalls
+and Verification sections and ends with a `skills_recall / skill_view <name>`
+pointer; `skills_recall` uses the same ranker.
+
+The loaded names are written to the mission row (`skills_loaded`), which
+closes the loop: `Metrics.mission_priors` lists the proven skills of the
+cheapest host-verified completions, `SkillLoader.priors` reweights the next
+ranking from completions and failures, `SkillReview.note_reuse` counts rides
+and reuse, and `Learning.rsi_tick` writes one `RSI skill review <name>`
+failed outcome per window for a skill that keeps riding on failed missions of
+a class the harness completes without it. Fix the procedure with
+`skills_update` / `skill_view`; the next mission loads the revised text.
+
 ## Memory write guard
 
 `PWN::AI::Memory.save` will not replace a non-empty `memory.json` with an empty

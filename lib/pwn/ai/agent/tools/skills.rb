@@ -75,31 +75,45 @@ PWN::AI::Agent::Registry.register(
       end
       return { catalog: catalog, other_installed: other }
     end
-    hits = []
-    PWN::AI::Skills.each do |name, meta|
-      next unless meta.is_a?(Hash)
+    # Same ranker TASK SKILLS uses: name/description/trigger hits admit,
+    # body overlap only re-orders, negated clauses are ignored and mission
+    # outcomes of this class reweight. Exact-name queries always hit.
+    exact = PWN::AI::Skills[query.to_sym] || PWN::AI::Skills[query]
+    ranked = if defined?(PWN::AI::Agent::SkillLoader)
+               PWN::AI::Agent::SkillLoader.rank(
+                 request: args[:query].to_s,
+                 limit: limit,
+                 request_class: (PWN::AI::Agent::Metrics.current_mission_class if defined?(PWN::AI::Agent::Metrics) && PWN::AI::Agent::Metrics.respond_to?(:current_mission_class))
+               )
+             else
+               []
+             end
+    ranked.unshift(name: query, kind: :domain, score: 0, description: exact[:description].to_s) if exact.is_a?(Hash) && ranked.none? { |hit| hit[:name] == query }
+    if ranked.empty?
+      ranked = PWN::AI::Skills.filter_map do |name, meta|
+        next unless meta.is_a?(Hash)
 
-      blob = [
-        name.to_s,
-        meta[:description],
-        meta[:content],
-        Array(meta[:references]).join(' ')
-      ].join("\n").downcase
-      score = 0
-      score += 5 if !query.empty? && blob.include?(query)
-      tokens.each { |tok| score += 1 if blob.include?(tok) }
-      score = 1 if query.empty?
-      next if score <= 0
+        blob = [name.to_s, meta[:description], meta[:content], Array(meta[:references]).join(' ')].join("\n").downcase
+        score = 0
+        score += 5 if !query.empty? && blob.include?(query)
+        tokens.each { |tok| score += 1 if blob.include?(tok) }
+        next if score <= 0
 
-      body = meta[:content].to_s
-      hits << {
-        name: name.to_s,
-        description: meta[:description].to_s,
-        score: score,
-        snippet: body.length > trunc ? "#{body[0, trunc]}…[truncated]" : body
+        { name: name.to_s, kind: name.to_s.start_with?('pwn/') ? :module : :domain, score: score, description: meta[:description].to_s }
+      end
+      ranked = ranked.sort_by { |h| -h[:score].to_i }.first(limit)
+    end
+    ranked.first(limit).map do |hit|
+      meta = PWN::AI::Skills[hit[:name].to_sym] || PWN::AI::Skills[hit[:name]] || {}
+      body = meta[:content].to_s.sub(/\A---\s*\n.*?\n---\s*\n/m, '').strip
+      {
+        name: hit[:name],
+        kind: hit[:kind].to_s,
+        description: hit[:description].to_s,
+        score: hit[:score],
+        snippet: body.length > trunc ? "#{body[0, trunc]}…[truncated — skill_view #{hit[:name]} for the whole skill]" : body
       }
     end
-    hits.sort_by { |h| -h[:score].to_i }.first(limit)
   }
 )
 

@@ -12,7 +12,7 @@ metadata:
 
 # PWN::Reports::Engagement
 
-Compile engagement findings into a client-ready HTML/Markdown report.
+Compile engagement findings into a client-ready Markdown, HTML, JSON, or PDF report.
 
 ## When to use
 
@@ -35,6 +35,7 @@ PWN::Reports::Engagement.render(opts)
 
 - `render`
 - `generate`
+- `findings`
 - `authors`
 - `help`
 

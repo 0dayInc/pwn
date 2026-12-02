@@ -1763,6 +1763,25 @@ module PWN
         # plan rides along as an assistant message so every subsequent
         # iteration attends over it — cheap chain-of-thought scaffolding
         # without leaking to the user.
+        PLAN_TASKS_PREAMBLE = 'First write a line "TASKS:" followed by 3-8 numbered plain-English tasks that complete the goal ' \
+                              '(what gets done and verified; no tool names, no arguments, no code). Then write a line "CALLS:" and continue: '
+
+        # → [tasks_text or nil, remaining plan text]. The TASKS section is the
+        # English compass TaskSummarizer shows; the rest is the tool outline.
+        private_class_method def self.split_plan_tasks(opts = {})
+          text = opts[:text].to_s
+          m = text.match(/\A\s*(?:#+\s*)?TASKS:?\s*\n(?<tasks>.*?)(?:^\s*(?:#+\s*)?CALLS:?\s*$|\z)(?<rest>.*)\z/mi)
+          return [nil, text] unless m
+
+          tasks = m[:tasks].to_s.strip
+          rest = m[:rest].to_s.strip
+          rest = text if rest.empty?
+          numbered = tasks.lines.count { |line| line.match?(/\A\s*(?:\d+[.)]|[-*•])\s+\S/) }
+          return [nil, text] if numbered < 2
+
+          [tasks, rest]
+        end
+
         private_class_method def self.plan_first(opts = {})
           messages = opts[:messages]
           # P17 — under budget_exhaustion_hot the plan must be ultra-short:
@@ -1782,11 +1801,22 @@ module PWN
                         else
                           'Before acting: (1) list the exact tool calls (name + key args) that FULLY finish the user goal, in order — do not stop at a checkpoint for confirmation; (2) on the LAST line write "p(success)=<0.0-1.0>". Reply ONLY with the numbered plan + that line — do NOT call any tool yet.'
                         end
+          # The same reply carries the English task list the TUI shows, so the
+          # task compass and the tool outline cost one provider hop, not two.
+          plan_prompt = "#{PLAN_TASKS_PREAMBLE}#{plan_prompt}" if opts[:tasks_too]
           plan_msg = PlanWindow.new.read(nested: opts[:nested], handoff: opts[:handoff]) { call_engine(messages: messages + [{ role: 'user', content: plan_prompt }], tools: nil) }
           return plan_msg if plan_msg.is_a?(DeniedPlan)
           return nil unless plan_msg && !plan_msg[:content].to_s.strip.empty?
 
           plan = plan_msg[:content].to_s.strip
+          tasks_text, plan = split_plan_tasks(text: plan) if opts[:tasks_too]
+          if tasks_text && defined?(TaskSummarizer) && opts[:ts_state].is_a?(Hash)
+            begin
+              TaskSummarizer.unify_plan!(state: opts[:ts_state], outline: tasks_text, source: :plan_first)
+            rescue StandardError => e
+              warn "[pwn-ai/loop] unify_plan! (tasks) swallowed: #{e.class}: #{e.message}"
+            end
+          end
           # TUI-only. Do not put PLAN: or red-team text on the model wire —
           # original request stays the only user goal.
           rt = nil
@@ -2265,6 +2295,32 @@ module PWN
             append_session(session_id: opts[:session_id], role: 'notice', content: reply.present(nil, verification, blocker))
           end
           reply.present(opts[:on_notice], verification, blocker)
+        end
+
+        # plan_first runs for host work when forced by calibration, enabled for
+        # the engine (default on for local models) or when budgets are hot.
+        private_class_method def self.plan_first_wanted?(opts = {})
+          return false if opts[:skip_plan] || Array(opts[:tools]).empty?
+
+          opts[:force_plan] || agent_flag(key: :plan_first, default: opts[:local]) || budget_exhaustion_hot?
+        end
+
+        # One display-only pending action per request may be re-issued as
+        # native tool_calls; chat turns and tool-less turns never bounce.
+        private_class_method def self.claim_display_bounce?(opts = {})
+          reply = opts[:reply]
+          return false unless reply.pending && !opts[:chat] && !opts[:no_tools]
+          return false unless opts[:turn_fails]['display_pending'].zero?
+
+          opts[:turn_fails]['display_pending'] += 1
+          true
+        end
+
+        private_class_method def self.display_pending_nudge(opts = {})
+          '[pwn-ai] Your previous reply requested an action the harness could not run: it arrived as display text, ' \
+            'so no tool was called and nothing changed on the host. Re-issue the same action(s) now as NATIVE tool_calls ' \
+            '(function calling), one call per action, with no prose around them. The original request is still the goal: ' \
+            "#{opts[:request].to_s[0, 300]}"
         end
 
         private_class_method def self.empty_final_nudge(opts = {})
@@ -3619,19 +3675,24 @@ module PWN
           # Trivia / catalog / browse do not get an implement-shaped
           # English compass. Inventing "apply code/host changes" there
           # keeps the model on a Navigate task after the page already loaded.
-          task_summary_plan!(state: ts_state, request: request, on_tool: on_tool) if defined?(TaskSummarizer) && !skip_compass
-          refresh = -> { advisory_tools(state: ts_state, request: request, pool: pool, fallback: tools) }
-          tools = refresh.call
-          # English-task-as-primary: inject tangible tasks only for host work.
-          inject_task_focus!(messages: messages, state: ts_state, force: true, request: request) unless skip_compass
           predicted = nil
           Thread.current[:pwn_plan_predicted] = nil
           cal_state = calibration_state
           force_plan = cal_state[:force_plan]
           skip_plan = %i[howto recall greeting].include?(intent) || skip_compass
+          will_plan = plan_first_wanted?(skip_plan: skip_plan, force_plan: force_plan, local: local, tools: tools)
+          # One planning call before the first action: when plan_first runs,
+          # its reply carries the English task list as well, so the TUI task
+          # line does not cost a second provider hop (70 s on a local model)
+          # ahead of any tool. Without plan_first the task list is planned here.
+          task_summary_plan!(state: ts_state, request: request, on_tool: on_tool) if defined?(TaskSummarizer) && !skip_compass && !will_plan
+          refresh = -> { advisory_tools(state: ts_state, request: request, pool: pool, fallback: tools) }
+          tools = refresh.call
+          # English-task-as-primary: inject tangible tasks only for host work.
+          inject_task_focus!(messages: messages, state: ts_state, force: true, request: request) unless skip_compass
           did_plan = false
-          if !skip_plan && (force_plan || agent_flag(key: :plan_first, default: local) || budget_exhaustion_hot?) && !Array(tools).empty?
-            predicted = plan_first(messages: messages, request: request, ts_state: ts_state, nested: nested, handoff: opts[:solve_handoff])
+          if will_plan
+            predicted = plan_first(messages: messages, request: request, ts_state: ts_state, nested: nested, handoff: opts[:solve_handoff], tasks_too: !skip_compass)
             if predicted.is_a?(DeniedPlan)
               predicted.record!
               append_session(session_id: session_id, role: 'notice', content: predicted)
@@ -3642,6 +3703,7 @@ module PWN
             did_plan = true
             # P22 — prefer explicit return; fall back to thread stash
             predicted = Thread.current[:pwn_plan_predicted] if predicted.nil?
+            task_summary_plan!(state: ts_state, request: request, on_tool: on_tool) if defined?(TaskSummarizer) && !skip_compass
             tools = refresh.call
             inject_task_focus!(messages: messages, state: ts_state, force: true, request: request) unless skip_compass
           end
@@ -3713,6 +3775,17 @@ module PWN
             PWN::Log::TTYSpinner.halt_all! if defined?(PWN::Log::TTYSpinner)
             wait_trace_step!(label: 'engine', nested: nested)
             if msg.is_a?(DisplayReply)
+              # A reply that asked for an action the adapter could not replay
+              # is not the end of the mission: once per request, when tools
+              # were offered, tell the model its action was dropped and let it
+              # re-issue native tool_calls. The display-only text is never
+              # replayed as assistant history. A second display-only action
+              # ends the turn.
+              if claim_display_bounce?(reply: msg, chat: chat, no_tools: no_tools, turn_fails: turn_fails)
+                messages << { role: 'user', content: display_pending_nudge(request: request) }
+                debug_progress(msg: "bounce display_pending text:\n#{msg.text}", keep_newlines: true)
+                next
+              end
               txt = finish_display_reply(opts.slice(:conversation, :force_tools, :verification_contract, :on_notice, :session_id, :steering, :request)
                                              .merge(reply: msg, messages: messages, trivia: trivia))
               final_chars = txt.length
