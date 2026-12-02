@@ -53,7 +53,7 @@ module PWN
       # Bump this whenever the shape of any file under ~/.pwn changes in a
       # way that requires a one-time transform.  Add the transform as an
       # entry in MIGRATIONS keyed by the NEW schema number.
-      SCHEMA_VERSION = 24
+      SCHEMA_VERSION = 25
 
       OK   = "\e[32mok\e[0m"
       BAD  = "\e[31mFAIL\e[0m"
@@ -438,6 +438,10 @@ module PWN
           io.puts '    · fold settings an earlier backfill left under a nested ai key back onto their paths'
           PWN::Config::Migrate.relocate_vault(vault_opts.merge(io: io))
           io.puts '    · pwn.yaml runtime.repl.mesh.theme local and peer sender colors'
+          PWN::Config::Migrate.backfill_vault(vault_opts.merge(io: io))
+        },
+        25 => lambda { |_root, io, vault_opts = {}|
+          io.puts '    · pwn.yaml ai.agent.skill_rag (TASK SKILLS retrieval: enabled, top_k, module_k, budget_bytes)'
           PWN::Config::Migrate.backfill_vault(vault_opts.merge(io: io))
         }
       }.freeze

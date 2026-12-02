@@ -4,7 +4,7 @@ require 'spec_helper'
 
 describe 'Ollama and Open WebUI system-message placement' do
   it 'puts a later Ollama system message first so the chat template does not 500' do
-    engine = { model: 'mini-mythos-mission-ready', num_ctx: 2048, keep_alive: '1m', temp: 0.1, tool_temp: 0.1 }
+    engine = { model: 'owl:latest', num_ctx: 2048, keep_alive: '1m', temp: 0.1, tool_temp: 0.1 }
     allow(PWN::Config::Env).to receive(:[]).and_call_original
     allow(PWN::Config::Env).to receive(:[]).with(:ai).and_return({ providers: { ollama: engine }, active: 'ollama' })
     captured = nil
@@ -13,7 +13,7 @@ describe 'Ollama and Open WebUI system-message placement' do
       '{"message":{"role":"assistant","content":"ok"}}'
     end
     PWN::AI::Providers::Ollama.chat_with_tools(
-      model: 'mini-mythos-mission-ready',
+      model: 'owl:latest',
       messages: [
         { role: 'user', content: 'hello' },
         { role: 'system', content: 'must lead' },
@@ -25,7 +25,7 @@ describe 'Ollama and Open WebUI system-message placement' do
   end
 
   it 'folds Open WebUI system text into the user message when the template rejects a second system role' do
-    engine = { model: 'mini-mythos-mission-ready:latest', num_ctx: 2048, keep_alive: '1m', temp: 0.1, tool_temp: 0.1 }
+    engine = { model: 'owl:latest', num_ctx: 2048, keep_alive: '1m', temp: 0.1, tool_temp: 0.1 }
     allow(PWN::Config::Env).to receive(:[]).and_call_original
     allow(PWN::Config::Env).to receive(:[]).with(:ai).and_return({ providers: { openwebui: engine }, active: 'openwebui' })
     PWN::AI::Providers::OpenWebUI.instance_variable_set(:@strict_system_cache, nil)
@@ -39,7 +39,7 @@ describe 'Ollama and Open WebUI system-message placement' do
       end
     end
     PWN::AI::Providers::OpenWebUI.chat_with_tools(
-      model: 'mini-mythos-mission-ready:latest',
+      model: 'owl:latest',
       messages: [
         { role: 'system', content: 'operator rules' },
         { role: 'user', content: 'ping' },

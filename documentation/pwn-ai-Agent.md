@@ -577,9 +577,13 @@ after upgrading these files.
 
 1. **PromptBuilder** assembles the system prompt: your request + **engine-budgeted
  blocks** - MEMORY (relevance-ranked via `PWN::AI::Memory::Index` when a local embedding
- model is reachable) · SKILLS · LEARNING · **KNOWN MISTAKES / KNOWN FIXES** ·
+ model is reachable) · SKILLS · **TASK SKILLS** (the SKILL.md files under
+ `~/.pwn/skills` that `PWN::AI::Agent::SkillLoader` ranks for *this* request —
+ operator/domain procedures and `pwn/` module cards, budgeted per engine,
+ `ai.agent.skill_rag`; the names land on the mission row as `skills_loaded`) ·
+ LEARNING (outcomes sharing the request's words first) · **KNOWN MISTAKES / KNOWN FIXES** ·
  **MISSION PRIORS** (act/recon requests only: what host-verified completions of
- requests like this one cost and used, from the mission ledger; advisory, never a
+ requests like this one cost, used and loaded, from the mission ledger; advisory, never a
  goal) · TOOL EFFECTIVENESS (**per-engine**) · **POLICY** (live Q / REINFORCE snapshot,
  advisory only) · **EXTROSPECTION** (live host fp + drift + fresh observations
  including `:rf` now-playing and `:web` DOM watches) · RECENT TURNS. `PromptBuilder.budget`
@@ -594,18 +598,30 @@ after upgrading these files.
  `success:false`, fingerprinted, **and recorded as a `(prompt, rejected,
  chosen)` DPO preference pair** in `~/.pwn/preferences.jsonl`.
 3. **Registry** hands Loop the tool schemas. Normal Loop requests core-only
- schemas (with request-relevant MCP exposure); explicit broader callers can use
+ schemas (with request-relevant MCP exposure) **plus the domain pins of every
+ work class the request wording matches** (`Registry.domain_classes` →
+ `DOMAIN_PINS`: pentest, re, fuzzing, exploitation, reporting — engagement,
+ recon/nmap/nuclei/http, finding_record, verify, chain_score, finding_report,
+ binary_triage, decompile, fuzz_campaign, ...; local engines get the lean
+ `DOMAIN_PINS_LEAN` spine); explicit broader callers can use
  `CORE_TOOLS` + top-K keyword-relevant when
- `ai.agent.tool_router` is on (default on for `ollama` / `openwebui`). Rank
+ `ai.agent.tool_router` is on (default on for `ollama` / `openwebui`). TOOL USE
+ names only the domain tools actually offered and the offensive CLIs present
+ on the host (`HOST TOOLCHAIN`). Rank
  can include a Q-advantage term from `Policy` after a pair has been visited
  at least twice, plus `ai.agent.tool_preference` as a smaller tie-break.
  Planning still owns the task list. *(local)* `Learning.exemplars_for` splices a compressed
  prior-success trace as few-shot; *(local)* `plan_first` forces a numbered
  tool plan before the first dispatch (optionally red-teamed by
- `Curriculum.red_team_plan`).
+ `Curriculum.red_team_plan`). The plan reply also carries a `TASKS:` section
+ (plain-English tasks) ahead of `CALLS:`, so the task list below costs no
+ second provider hop. A reply whose action arrived as display text instead of
+ native `tool_calls` is bounced once ("re-issue as native tool_calls") before
+ the turn may end on it.
 4. **TaskSummarizer** (if `ai.agent.task_summary` is on, default true):
  `emit_plan!` prints the full goal + numbered tangible tasks once on
- submit. Before each tool *collection*, `about_to` emits a single
+ submit (from the `TASKS:` section when `plan_first` ran, otherwise from its
+ own decompose call). Before each tool *collection*, `about_to` emits a single
  `name='task'` brief built from `capability_label` +
  `tool_counts_phrase` + `intent_phrase` (e.g. `search`/`edit`/`read`/
  `test`/`mutate-ruby`), tied to the active plan item. Identical briefs

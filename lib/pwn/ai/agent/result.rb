@@ -41,7 +41,7 @@ module PWN
           raw = opts[:content].to_s
           utf = raw.dup.force_encoding(Encoding::UTF_8)
           content = utf.valid_encoding? ? utf : raw
-          content = JSON.generate(spill_summary(content: content, session_id: opts[:session_id])) if content.bytesize > token_limit(entry: opts[:entry]) || !utf.valid_encoding?
+          content = JSON.generate(spill_summary(content: content, session_id: opts[:session_id], entry: opts[:entry])) if content.bytesize > token_limit(entry: opts[:entry]) || !utf.valid_encoding?
           redact(content: content)
         end
 
@@ -58,7 +58,7 @@ module PWN
           end
           return safe_value if content.bytesize <= token_limit(entry: opts[:entry]) && content.dup.force_encoding('UTF-8').valid_encoding?
 
-          summary = spill_summary(content: content, session_id: opts[:session_id])
+          summary = spill_summary(content: content, session_id: opts[:session_id], entry: opts[:entry])
           summary[:serialization] = value.is_a?(String) ? 'raw' : 'json (binary strings use encoding/base64 wrappers)'
           if value.is_a?(Hash)
             %w[success ok exit exit_code exit_status timed_out error code].each do |key|
@@ -98,10 +98,30 @@ module PWN
         # per token for arbitrary strings/hex/binary dumps. No tokenizer needed.
         public_class_method def self.token_limit(opts = {})
           configured = PWN::Config::Env.dig(:ai, :agent, :artifact_max_tokens).to_i if defined?(PWN::Config::Env)
-          limit = configured.to_i.positive? ? configured : default_max / 4
+          limit = configured.to_i.positive? ? configured : [default_max / 4, context_floor].max
           cap = opts[:entry]&.max_chars.to_i
           limit = [limit, cap].min if cap.positive?
           [limit, 1024].max
+        end
+
+        # Local engines declare their context window (ollama num_ctx, default
+        # 32 768 tokens). One sixteenth of it is the least a tool result may
+        # keep inline: at the shipped result_max of 4 000 chars the old budget
+        # was 1 000 bytes against a 32k window, so every HTTP response, scan
+        # listing and skill text spilled to artifacts the model then paged
+        # through. Only an explicit ai.agent.artifact_max_tokens overrides it.
+        public_class_method def self.context_floor
+          return 0 unless defined?(PWN::Config::Env)
+
+          engine = PWN::Config::Env.dig(:ai, :active)
+          engine = engine.to_s.downcase.to_sym unless engine.nil?
+          return 0 unless %i[ollama openwebui].include?(engine)
+
+          num_ctx = (PWN::Config::Env.dig(:ai, :providers, engine, :num_ctx) || PWN::Config::Env.dig(:ai, engine, :num_ctx)).to_i
+          num_ctx = 32_768 unless num_ctx.positive?
+          (num_ctx / 16).clamp(0, 8_192)
+        rescue StandardError
+          0
         end
 
         # Bytes per artifact_read page. The read envelope (handle, path, sha256,
@@ -115,9 +135,10 @@ module PWN
         end
 
         # Bytes of the spilled result shown inline beside the handle, sized so
-        # the spill summary itself stays well under token_limit.
-        public_class_method def self.preview_length
-          ((token_limit - 640) / 2).clamp(32, 768)
+        # the spill summary itself stays well under token_limit — the entry's
+        # own cap when the registry entry carries a smaller one.
+        public_class_method def self.preview_length(opts = {})
+          ((token_limit(entry: opts[:entry]) - 640) / 2).clamp(32, 768)
         end
 
         private_class_method def self.spill_summary(opts = {})
@@ -126,7 +147,7 @@ module PWN
           {
             artifact: artifact,
             summary: 'Full result saved without truncation. Use artifact_read(handle, offset, length) or artifact_grep(handle, regex); offsets are bytes.',
-            preview: redact(content: content.byteslice(0, preview_length).to_s.dup.force_encoding('UTF-8').scrub)
+            preview: redact(content: content.byteslice(0, preview_length(entry: opts[:entry])).to_s.dup.force_encoding('UTF-8').scrub)
           }
         end
 
@@ -238,11 +259,16 @@ module PWN
             # Conservative byte-based token bound, configurable through ai.agent.artifact_max_tokens.
             #{self}.token_limit(entry: 'optional - registry entry imposing a smaller cap')
 
+            # Least inline bytes a local engine keeps: its num_ctx / 16 (0 for hosted engines).
+            #{self}.context_floor
+
             # Maximum page bytes with space reserved for response metadata.
             #{self}.page_length
 
             # Inline preview bytes kept beside a spilled result's handle.
-            #{self}.preview_length
+            #{self}.preview_length(
+              entry: 'optional - registry entry imposing a smaller cap'
+            )
 
             # Retag a binary string whose bytes are already UTF-8, or scrub invalid bytes.
             #{self}.utf8_text(

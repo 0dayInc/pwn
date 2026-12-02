@@ -113,7 +113,7 @@ module PWN
         # Supported Method Parameters::
         # tools = PWN::AI::Agent::Registry.definitions(
         #   enabled: 'optional - Array of toolset names to include; nil = all whose check passes',
-        #   relevance: 'optional - user request; when set AND :tool_router is enabled, slim to CORE + top-K keyword matches',
+        #   relevance: 'optional - user request; pins DOMAIN_PINS tools for the classes it matches; when :tool_router is enabled also slims to CORE + top-K keyword matches',
         #   top_k: 'optional - keyword-ranked tools to keep beyond CORE (default 10)',
         #   order: 'optional - preference list forwarded only when this key is present',
         #   preference: 'optional - alias of :order; same key-present rule'
@@ -136,7 +136,8 @@ module PWN
           pref_fwd[:trusted_context] = opts[:trusted_context] if opts.key?(:trusted_context)
 
           if opts[:core_only]
-            pool = pool.select { |e| (CORE_TOOLS + relevant).include?(e.name) }
+            pinned = domain_pin_names(query: opts[:relevance])
+            pool = pool.select { |e| (CORE_TOOLS + pinned + relevant).include?(e.name) }
           elsif opts[:relevance] && router_enabled?
             keep = rank({ query: opts[:relevance], entries: pool }.merge(pref_fwd)).first(opts[:top_k] || 10).map(&:name)
             pinned = domain_pin_names(query: opts[:relevance])
@@ -444,23 +445,77 @@ module PWN
           {}
         end
 
+        # Tools a request class needs beyond CORE_TOOLS. Pins ride along with
+        # the core set whenever the request matches a class, with or without
+        # the keyword router: the structured evidence chain (recon → finding
+        # → verify → report) must be reachable as native tools, not only
+        # through pwn_eval Ruby the model has to know by heart.
         DOMAIN_PINS = {
-          re: %w[pty_open pty_send pty_read pty_close binary_triage exploitdev job_run decompile],
-          pentest: %w[pty_open job_run finding_record binary_triage fuzz_campaign exploitdev],
-          fuzzing: %w[fuzz_campaign job_run job_status job_result],
-          exploitation: %w[exploitdev pty_open job_run finding_record],
-          reporting: %w[finding_record finding_report artifacts_list]
+          re: %w[pty_open pty_send pty_read pty_expect pty_close binary_triage decompile r2_functions r2_disasm
+                 gdb_run_to_crash crash_triage debug_session emulate exploitdev finding_record finding_report verify],
+          pentest: %w[engagement_open engagement_status engagement_close recon_run nmap_scan nuclei_scan http_replay
+                      http_proxy_start http_proxy_stop http_proxy_entries browser_goto browser_act intel_lookup loot_query
+                      finding_record finding_report verify chain_score exploitdev fuzz_campaign pty_open],
+          fuzzing: %w[fuzz_campaign sandbox_fuzz crash_triage gdb_run_to_crash job_run job_status job_result finding_record],
+          exploitation: %w[exploitdev sandbox_run detonate pty_open pty_send pty_expect finding_record verify chain_score],
+          reporting: %w[finding_record finding_report chain_score verify artifacts_list]
         }.freeze
 
-        private_class_method def self.domain_pin_names(opts = {})
-          q = opts[:query].to_s.downcase
-          classes = []
-          classes << :re if q.match?(/reverse.?engineer|binary.?analy|decompile/)
-          classes << :pentest if q.match?(/penet|bug.?bounty|offensive|red.?team|pentest/)
-          classes << :fuzzing if q.match?(/\bfuzz|afl/)
-          classes << :exploitation if q.match?(/exploit|payload/)
-          classes << :reporting if q.match?(/finding|report|severity/)
-          classes.flat_map { |c| Array(DOMAIN_PINS[c]) }.uniq
+        DOMAIN_CLASS_RX = {
+          re: /reverse.?engineer|binary.?analy|decompil|disassembl|firmware|\bELF\b|\bPE32|\.bin\b|ghidra|radare|\bgdb\b/i,
+          pentest: /penet|bug.?bounty|offensive|red.?team|pentest|vulnerab|owasp|black.?box|white.?box|grey.?box|gray.?box|
+                    attack.?surface|\bcve-?\d|web.?app|\brecon|enumerat|nmap|nuclei|burp|\bzap\b|sqli|\bxss\b|
+                    injection|security\s+(test|assess|audit|review)|\bhack(ing|er|ers)?\b|exploit/ix,
+          fuzzing: /\bfuzz|afl|libfuzzer|honggfuzz|crash.?triage/i,
+          exploitation: /exploit|payload|shellcode|\brop\b|privilege.?escalat|post.?exploit|c2\b|beacon/i,
+          reporting: /finding|report|severity|cvss|deliverable/i
+        }.freeze
+
+        # Supported Method Parameters::
+        # classes = PWN::AI::Agent::Registry.domain_classes(
+        #   query: 'required - original operator request text'
+        # )
+        #
+        # → Array of DOMAIN_PINS keys the request text matches (empty when none).
+
+        public_class_method def self.domain_classes(opts = {})
+          q = opts[:query].to_s
+          return [] if q.strip.empty?
+
+          DOMAIN_CLASS_RX.filter_map { |klass, rx| klass if q.match?(rx) }
+        end
+
+        # Local models pay for every schema byte on every hop (the pentest
+        # pins alone are ~15 KB). They get the spine of each class: the
+        # evidence chain and the scanners, not the proxy/browser/pty extras.
+        DOMAIN_PINS_LEAN = {
+          re: %w[binary_triage decompile r2_functions gdb_run_to_crash crash_triage finding_record verify],
+          pentest: %w[engagement_open recon_run nmap_scan nuclei_scan http_replay finding_record finding_report verify chain_score engagement_close],
+          fuzzing: %w[fuzz_campaign crash_triage job_status job_result finding_record],
+          exploitation: %w[exploitdev pty_open pty_send pty_expect finding_record verify],
+          reporting: %w[finding_record finding_report chain_score verify]
+        }.freeze
+
+        # Supported Method Parameters::
+        # names = PWN::AI::Agent::Registry.domain_pin_names(
+        #   query: 'required - original operator request text',
+        #   lean: 'optional - true for the local-model subset (default: true when ai.active is ollama or openwebui)'
+        # )
+        #
+        # → tool names pinned for every class the request matches.
+
+        public_class_method def self.domain_pin_names(opts = {})
+          lean = opts.key?(:lean) ? opts[:lean] == true : local_engine?
+          table = lean ? DOMAIN_PINS_LEAN : DOMAIN_PINS
+          domain_classes(query: opts[:query]).flat_map { |c| Array(table[c]) }.uniq
+        end
+
+        private_class_method def self.local_engine?
+          return false unless defined?(PWN::Config::Env)
+
+          %w[ollama openwebui].include?(PWN::Config::Env.dig(:ai, :active).to_s.downcase)
+        rescue StandardError
+          false
         end
 
         # Author(s):: 0day Inc. <support@0dayinc.com>
@@ -504,7 +559,7 @@ module PWN
               preference: 'optional - alias of :order; same key-present rule',
               kind: 'optional - kind value consumed by #definitions',
               intent: 'optional - intent value consumed by #definitions',
-              core_only: 'optional - restrict to CORE_TOOLS plus the MCP broker when client metadata matches relevance',
+              core_only: 'optional - restrict to CORE_TOOLS plus DOMAIN_PINS for the request classes in relevance plus the MCP broker when client metadata matches relevance',
               trusted_context: 'optional - caller observations accepted by Policy.observed_context; defaults to live episode observations'
             )
 
@@ -551,6 +606,17 @@ module PWN
             # Schema/handler contract check for every registered tool.
             #{self}.selftest(
               dry_run: 'optional - reserved dry-run flag'
+            )
+
+            # Offensive work classes (:re, :pentest, :fuzzing, :exploitation, :reporting) the request wording matches.
+            classes = #{self}.domain_classes(
+              query: 'required - original operator request text'
+            )
+
+            # Tool names pinned beside CORE_TOOLS for every class the request matches.
+            names = #{self}.domain_pin_names(
+              query: 'required - original operator request text',
+              lean: 'optional - true for the local-model subset (default: true when ai.active is ollama or openwebui)'
             )
 
             # Print the AUTHOR(S) string for this module.

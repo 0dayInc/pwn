@@ -774,7 +774,7 @@ module PWN
         end
 
         # One system role is only safe when the server does not already prepend one.
-        # mini-mythos-mission-ready has a Modelfile SYSTEM prompt and a template that
+        # owl:latest has a Modelfile SYSTEM prompt and a template that
         # raises if any later message has role system. Fold those rows into the
         # first user message instead of sending a second system role.
         private_class_method def self.lead_system(opts = {})

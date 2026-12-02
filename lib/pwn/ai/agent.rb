@@ -10,6 +10,7 @@ module PWN
       # Agentic AI Modules
       autoload :SkillConsolidation, 'pwn/ai/agent/skill_consolidation'
       autoload :SkillReview, 'pwn/ai/agent/skill_review'
+      autoload :SkillLoader, 'pwn/ai/agent/skill_loader'
       autoload :Tasks, 'pwn/ai/agent/tasks'
 
       # ---- pwn-ai native tool-calling harness ----

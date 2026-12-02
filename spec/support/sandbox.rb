@@ -65,6 +65,7 @@ RSpec.shared_context 'pwn tmp sandbox' do
       'PWN::AI::Agent::Learning::Learning::FINETUNE_DIR' => 'finetune',
       'PWN::AI::Agent::Metrics::METRICS_FILE' => 'metrics.json',
       'PWN::AI::Agent::Metrics::MISSION_FILE' => 'mission_metrics.jsonl',
+      'PWN::AI::Agent::Metrics::TOOL_METRICS_FILE' => File.join('logs', 'tool_metrics.jsonl'),
       'PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE' => 'mistakes.json',
       'PWN::AI::Agent::Learning::Reward::PREFERENCES_FILE' => 'preferences.jsonl',
       'PWN::AI::Agent::Learning::Reward::SENTINEL_FILE' => 'sentinel.json',

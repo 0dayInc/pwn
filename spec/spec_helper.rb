@@ -49,6 +49,7 @@ RSpec.configure do |config|
     # Loop.run appends a mission row on every exit path; no example may append
     # to the operator's real ledger, sandboxed or not.
     stub_const('PWN::AI::Agent::Metrics::MISSION_FILE', File.join(@pwn_spec_backup_root, 'mission_metrics.jsonl')) if defined?(PWN::AI::Agent::Metrics::MISSION_FILE)
+    stub_const('PWN::AI::Agent::Metrics::TOOL_METRICS_FILE', File.join(@pwn_spec_backup_root, 'tool_metrics.jsonl')) if defined?(PWN::AI::Agent::Metrics::TOOL_METRICS_FILE)
   end
 
   config.after(:each) do

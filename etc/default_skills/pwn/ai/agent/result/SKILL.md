@@ -38,6 +38,7 @@ PWN::AI::Agent::Result.condition(opts)
 - `utf8_text`
 - `utf8_value`
 - `token_limit`
+- `context_floor`
 - `page_length`
 - `preview_length`
 - `default_max`

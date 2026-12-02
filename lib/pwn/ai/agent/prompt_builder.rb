@@ -77,9 +77,9 @@ module PWN
           # Expand METRICS/POLICY/EXTRO when stuck or expand_harness.
           expand = opts[:expand_harness] == true || opts[:stuck] == true
           harness = if expand
-                      "#{skills_block}#{recent_turns_block(session_id: session_id, request: request, limit: b[:recent_turns])}#{memory_block(limit: b[:memory], request: request)}#{learning_block(limit: b[:learning])}#{mistakes_block(limit: b[:mistakes], request: request)}#{mission_priors_block(request: request, intent: opts[:intent])}#{metrics_block(limit: b[:metrics], engine: engine)}#{policy_block if b[:policy].to_i.positive?}#{extrospection_block if b[:extro]}"
+                      "#{skills_block}#{task_skills_block(request: request, budget: b)}#{recent_turns_block(session_id: session_id, request: request, limit: b[:recent_turns])}#{memory_block(limit: b[:memory], request: request)}#{learning_block(limit: b[:learning], request: request)}#{mistakes_block(limit: b[:mistakes], request: request)}#{mission_priors_block(request: request, intent: opts[:intent])}#{metrics_block(limit: b[:metrics], engine: engine)}#{policy_block if b[:policy].to_i.positive?}#{extrospection_block if b[:extro]}"
                     else
-                      "#{recent_turns_block(session_id: session_id, request: request, limit: b[:recent_turns])}#{memory_block(limit: b[:memory], request: request)}#{skills_block}#{learning_block(limit: b[:learning])}#{mistakes_block(limit: b[:mistakes], request: request)}#{mission_priors_block(request: request, intent: opts[:intent])}"
+                      "#{recent_turns_block(session_id: session_id, request: request, limit: b[:recent_turns])}#{memory_block(limit: b[:memory], request: request)}#{skills_block}#{task_skills_block(request: request, budget: b)}#{learning_block(limit: b[:learning], request: request)}#{mistakes_block(limit: b[:mistakes], request: request)}#{mission_priors_block(request: request, intent: opts[:intent])}"
                     end
           <<~PROMPT
             #{base}
@@ -112,7 +112,7 @@ module PWN
               TransparentBrowser: open once, reuse browser_obj, close once.
               If Open WebUI lists a Jev model, browser_act uses Jev for the
               click/type/select decision and the active model only for field text.
-              #{workspace_prompt(engine: engine)}
+              #{workspace_prompt(engine: engine)}#{domain_tools_line(request: request)}
 
             HOST LOAD
               #{host_load_block}
@@ -171,14 +171,18 @@ module PWN
         #
         # Per-engine caps for each injected block. Override any key via
         # PWN::Config::Env[:ai][<engine>][:prompt_budget][:memory|:metrics|:mistakes|
-        # :learning|:extro]. :extro is a Boolean gate — Extrospection is the
-        # heaviest block and rarely useful to a local model.
+        # :learning|:extro|:skills]. :extro is a Boolean gate — Extrospection is the
+        # heaviest block and rarely useful to a local model. :skills is the byte
+        # budget of the retrieved TASK SKILLS block (ai.agent.skill_rag sets the
+        # catalog-wide default and how many skills ride along).
 
         public_class_method def self.budget
           eng = active_engine
           b = engine_value(key: :prompt_budget)
           b = {} unless b.is_a?(Hash)
           local = %i[ollama openwebui].include?(eng)
+          rag = PWN::Config::Env.dig(:ai, :agent, :skill_rag)
+          rag = {} unless rag.is_a?(Hash)
           {
             memory: (b[:memory] || (local ? 6 : 25)).to_i,
             metrics: (b[:metrics] || (local ? 3 : 8)).to_i,
@@ -187,10 +191,14 @@ module PWN
             # Always inject prior user/assistant pairs from this session.
             recent_turns: (b[:recent_turns] || (local ? 3 : 6)).to_i,
             policy: (b[:policy] || 1).to_i,
-            extro: b[:extro].nil? ? !local : b[:extro]
+            extro: b[:extro].nil? ? !local : b[:extro],
+            # Retrieved TASK SKILLS: bytes, procedure skills, PWN module cards.
+            skills: (b[:skills] || rag[:budget_bytes] || (local ? 6_000 : 20_000)).to_i,
+            skills_top_k: (rag[:top_k] || (local ? 2 : 3)).to_i,
+            skills_module_k: (rag[:module_k] || (local ? 1 : 2)).to_i
           }
         rescue StandardError
-          { memory: 25, metrics: 8, mistakes: 6, learning: 5, recent_turns: 6, policy: 1, extro: true }
+          { memory: 25, metrics: 8, mistakes: 6, learning: 5, recent_turns: 6, policy: 1, extro: true, skills: 20_000, skills_top_k: 3, skills_module_k: 2 }
         end
 
         private_class_method def self.engine_value(opts = {})
@@ -264,9 +272,57 @@ module PWN
             'LONG WORK: run fuzzers, full scans and Ghidra analysis through job_run, not blocking shell timeouts. ' \
             'Use max_runtime for the campaign lifetime (21600 for six hours; 0 unlimited). Retain its id; poll job_status(id) and ' \
             'read job_tail(id, offset) using next_offset. Current log eof is not job completion. Never relaunch a running job or apply the +180 timeout retry ladder to it. ' \
-            'Use job_status without id to recover jobs from earlier sessions. DOMAIN TOOLS for pentest/RE: binary_triage, pty_open, job_run, exploitdev, fuzz_campaign, finding_record, decompile.'
+            'Use job_status without id to recover jobs from earlier sessions.'
         rescue StandardError
           'load unknown — pass a conservative timeout on pwn_eval/shell anyway.'
+        end
+
+        # The offensive tools pinned for this request (Registry::DOMAIN_PINS
+        # for the classes the request matches). Naming them here keeps the
+        # prompt honest: only tools that are actually in the tools array are
+        # advertised, and the evidence chain they form is spelled out.
+        private_class_method def self.domain_tools_line(opts = {})
+          request = opts[:request].to_s
+          return '' if request.strip.empty? || !defined?(PWN::AI::Agent::Registry) || !PWN::AI::Agent::Registry.respond_to?(:domain_classes)
+
+          classes = PWN::AI::Agent::Registry.domain_classes(query: request)
+          return '' if classes.empty?
+
+          names = PWN::AI::Agent::Registry.domain_pin_names(query: request)
+          return '' if names.empty?
+
+          chain = ''
+          if classes.include?(:pentest) || classes.include?(:reporting)
+            chain = ' Evidence chain: engagement_open once, recon_run / nmap_scan / nuclei_scan / http_replay for coverage, ' \
+                    'finding_record for every confirmed issue, verify to prove it, chain_score to combine related issues, ' \
+                    'finding_report (format pdf|html|md, path) for the written deliverable.'
+          end
+          "\nDOMAIN TOOLS offered for this request (#{classes.join(', ')}): #{names.join(', ')}.#{chain}#{toolchain_line}"
+        rescue StandardError
+          ''
+        end
+
+        # Offensive CLI tools on PATH, so a mission never spends a provider
+        # hop on `which nmap nikto sqlmap`. Read from DetectOS.living_off_the_land.
+        OFFENSIVE_BINS = %w[
+          nmap masscan nikto sqlmap ffuf gobuster feroxbuster dirb wfuzz nuclei httpx subfinder amass whatweb wpscan
+          testssl.sh sslscan hydra medusa john hashcat msfconsole searchsploit burpsuite zaproxy mitmproxy curl wget
+          nc ncat socat tcpdump tshark responder enum4linux-ng smbclient netexec crackmapexec impacket-secretsdump
+          ghidraRun r2 radare2 gdb ropper ROPgadget objdump binwalk checksec afl-fuzz honggfuzz semgrep trivy grype syft docker
+        ].freeze
+
+        private_class_method def self.toolchain_line
+          return '' unless defined?(PWN::Runtime::DetectOS) && PWN::Runtime::DetectOS.respond_to?(:living_off_the_land)
+
+          native = Array(PWN::Runtime::DetectOS.living_off_the_land[:native]).map(&:to_s)
+          present = OFFENSIVE_BINS & native
+          missing = OFFENSIVE_BINS - native
+          line = " HOST TOOLCHAIN present: #{present.empty? ? 'none of the usual offensive CLIs' : present.join(', ')}."
+          more = missing.length > 12 ? ', …' : ''
+          line += " absent: #{missing.first(12).join(', ')}#{more} (do not call these; use pwn_eval or job_run alternatives)." unless missing.empty?
+          line
+        rescue StandardError
+          ''
         end
 
         private_class_method def self.pwn_version
@@ -356,10 +412,44 @@ module PWN
           ''
         end
 
+        # TASK SKILLS: the procedure skills and PWN module cards under
+        # ~/.pwn/skills that match the original request, retrieved by
+        # SkillLoader and budgeted per engine. Computed once per request
+        # (the same names are what the mission ledger records) and refreshed
+        # only when the request text changes. Dynamic: lives after the cache
+        # breakpoint.
+        private_class_method def self.task_skills_block(opts = {})
+          request = opts[:request].to_s.strip
+          return '' if request.empty? || !defined?(PWN::AI::Agent::SkillLoader)
+          return '' if PWN::Config::Env.dig(:ai, :agent, :skill_rag, :enabled) == false
+
+          b = opts[:budget] || budget
+          memo = Thread.current[:pwn_task_skills]
+          if memo.is_a?(Hash) && memo[:request] == request && memo[:budget] == b[:skills]
+            # Same request, new hop or new mission: the ledger must still see the names.
+            renote = PWN::AI::Agent::SkillLoader.loaded.empty? && !Array(memo[:loaded]).empty?
+            PWN::AI::Agent::SkillLoader.note_loaded!(names: memo[:loaded]) if renote
+            return memo[:block]
+          end
+
+          klass = PWN::AI::Agent::Metrics.current_mission_class if defined?(PWN::AI::Agent::Metrics) && PWN::AI::Agent::Metrics.respond_to?(:current_mission_class)
+          loaded = PWN::AI::Agent::SkillLoader.load(
+            request: request,
+            budget_bytes: b[:skills],
+            top_k: b[:skills_top_k],
+            module_k: b[:skills_module_k],
+            request_class: klass
+          )
+          Thread.current[:pwn_task_skills] = { request: request, budget: b[:skills], block: loaded[:block].to_s, loaded: loaded[:loaded] }
+          loaded[:block].to_s
+        rescue StandardError
+          ''
+        end
+
         private_class_method def self.learning_block(opts = {})
           return '' unless defined?(PWN::AI::Agent::Learning::Learning)
 
-          ctx = PWN::AI::Agent::Learning::Learning.to_context(limit: opts[:limit] || 5).to_s
+          ctx = PWN::AI::Agent::Learning::Learning.to_context(limit: opts[:limit] || 5, request: opts[:request]).to_s
           ctx.strip.empty? ? '' : "LEARNING\n#{ctx}"
         rescue StandardError
           ''

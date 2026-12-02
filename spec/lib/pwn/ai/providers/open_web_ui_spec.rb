@@ -533,7 +533,7 @@ describe PWN::AI::Providers::OpenWebUI do
   end
 
   it 'merges later system and developer messages into one leading system message' do
-    engine = { model: 'mini-mythos-mission-ready', num_ctx: 2048, keep_alive: '1m', temp: 0.1, tool_temp: 0.1 }
+    engine = { model: 'owl:latest', num_ctx: 2048, keep_alive: '1m', temp: 0.1, tool_temp: 0.1 }
     allow(PWN::Config::Env).to receive(:[]).and_call_original
     allow(PWN::Config::Env).to receive(:[]).with(:ai).and_return({ providers: { openwebui: engine }, active: 'openwebui' })
     captured = nil
@@ -549,7 +549,7 @@ describe PWN::AI::Providers::OpenWebUI do
         { role: 'developer', content: 'mid-turn reminder' },
         { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'shell', arguments: '{"cmd":"id"}' } }] }
       ],
-      model: 'mini-mythos-mission-ready'
+      model: 'owl:latest'
     )
     roles = captured[:messages].map { |row| row[:role] }
     expect(roles).to eq(%w[system user assistant])

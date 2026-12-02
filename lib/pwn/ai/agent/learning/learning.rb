@@ -689,15 +689,16 @@ module PWN
 
           # Supported Method Parameters::
           # ctx = PWN::AI::Agent::Learning::Learning.to_context(
-          #   limit: 'optional - number of recent outcomes to surface (default 5)'
+          #   limit: 'optional - number of recent outcomes to surface (default 5)',
+          #   request: 'optional - original operator request; outcomes sharing its vocabulary are listed before unrelated recent ones'
           # )
 
           public_class_method def self.to_context(opts = {})
             limit = opts[:limit] || 5
             # Fetch a wider window so prefer_primary_tasks can drop critic/red_team
             # envelope rows (REQUEST:/GOAL: prefixes) without starving the block.
-            rows  = prefer_primary_tasks(rows: outcomes(limit: limit * 4)).first(limit)
-            fails = prefer_primary_tasks(rows: outcomes(limit: 200, success: false))
+            rows  = relevant_first(rows: prefer_primary_tasks(rows: outcomes(limit: limit * 4)), request: opts[:request]).first(limit)
+            fails = relevant_first(rows: prefer_primary_tasks(rows: outcomes(limit: 200, success: false)), request: opts[:request])
             fails = fails.reject { |r| r[:status].to_s == 'conflicted' }
             fails = fails.reject { |r| r[:verifier_verdict].to_s == 'pass' }
             fails = fails.reject { |r| r[:details].to_s.match?(/\bPASS\b/) && r[:success] == true }
@@ -1041,9 +1042,47 @@ module PWN
             end
             Metrics.snapshot_rates(esr: current_esr[:rate], asr: current_asr[:rate])
             efficiency = mission_efficiency_tick(request: request, request_class: opts[:request_class])
-            { esr: current_esr, asr: current_asr, regressed: regressed, efficiency: efficiency, request: request }
+            skills = skill_review_tick(request: request, request_class: opts[:request_class])
+            { esr: current_esr, asr: current_asr, regressed: regressed, efficiency: efficiency, skills: skills, request: request }
           rescue StandardError
             { skipped: true, regressed: false, request: request }
+          end
+
+          # The third RSI signal: a skill that keeps riding along on failed
+          # missions of this class while the class completes more often without
+          # it. One failed outcome per skill and window points skills_update /
+          # skill_view at the procedure to fix; the next mission loads the
+          # revised text.
+          private_class_method def self.skill_review_tick(opts = {})
+            return [] unless defined?(SkillLoader) && SkillLoader.respond_to?(:review_candidates)
+
+            klass = opts[:request_class] || Metrics.current_mission_class
+            klass = Metrics.request_class(request: opts[:request]) if klass.to_s.empty? && !opts[:request].to_s.empty?
+            return [] if klass.to_s.empty?
+
+            rows = SkillLoader.review_candidates(request_class: klass)
+            rows.each do |row|
+              next if skill_review_noted?(name: row[:name], klass: klass, n: row[:n])
+
+              note_outcome(
+                task: "RSI skill review #{row[:name]}",
+                success: false,
+                details: "skill=#{row[:name]} class=#{klass} completed #{row[:ok]}/#{row[:n]} missions it was loaded for (class rate #{row[:baseline]}); review the procedure with skill_view and fold the fix in with skills_update"[0, 400],
+                tags: %w[rsi skill] + [row[:name]]
+              )
+            end
+            rows
+          rescue StandardError
+            []
+          end
+
+          private_class_method def self.skill_review_noted?(opts = {})
+            marker = "skill=#{opts[:name]} class=#{opts[:klass]} completed"
+            outcomes(limit: 200).any? do |row|
+              row[:task].to_s == "RSI skill review #{opts[:name]}" && row[:details].to_s.include?(marker) && row[:details].to_s.match?(%r{/#{opts[:n]} missions})
+            end
+          rescue StandardError
+            false
           end
 
           # The second RSI signal: speed, cost and host-verified completion of
@@ -1627,6 +1666,27 @@ module PWN
 
           # Prefer bare user goals over REQUEST:/GOAL: swarm envelopes when both
           # describe the same underlying attempt (offline_judge + critic sessions).
+          # A pentest request should not spend its LEARNING lines on an OSINT
+          # skill edit: rows that share request vocabulary come first (newest
+          # first within each group); unrelated recent rows still fill the
+          # block when nothing related exists.
+          private_class_method def self.relevant_first(opts = {})
+            rows = Array(opts[:rows])
+            request = opts[:request].to_s
+            return rows if request.strip.empty? || !defined?(SkillLoader)
+
+            query = SkillLoader.tokens(text: request).uniq
+            return rows if query.empty?
+
+            related, other = rows.partition do |row|
+              hay = SkillLoader.tokens(text: "#{row[:task]} #{row[:details]}")
+              (hay & query).length >= 2 || (hay & query).any? { |tok| tok.length >= 6 }
+            end
+            related + other
+          rescue StandardError
+            Array(opts[:rows])
+          end
+
           private_class_method def self.prefer_primary_tasks(opts = {})
             rows = Array(opts[:rows])
             return rows if rows.empty?
@@ -2587,7 +2647,8 @@ module PWN
 
               # Run to context and return its result
               #{self}.to_context(
-                limit: 'optional - number of recent outcomes to surface (default 5)'
+                limit: 'optional - number of recent outcomes to surface (default 5)',
+                request: 'optional - original operator request; related outcomes are listed first'
               )
 
               # Run exemplars for and return its result

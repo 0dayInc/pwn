@@ -45,6 +45,8 @@ PWN::AI::Agent::Registry.register(opts)
 - `eager_load!`
 - `selftest`
 - `available?`
+- `domain_classes`
+- `domain_pin_names`
 - `authors`
 - `help`
 

@@ -156,6 +156,17 @@ module PWN
               auto_extrospect: true,
               # engine-agnostic scaffolding (defaults tuned for local models)
               plan_first: nil, # nil = auto (true when :active is :ollama or :openwebui)
+              # Retrieval-augmented skills: before the first hop the request is
+              # ranked against every SKILL.md under ~/.pwn/skills and the best
+              # procedure skills plus PWN module cards are loaded into the
+              # TASK SKILLS prompt block. nil counts/bytes = engine defaults
+              # (3 / 2 / 20_000 bytes; 2 / 1 / 6_000 for ollama and openwebui).
+              skill_rag: {
+                enabled: true,
+                top_k: nil,
+                module_k: nil,
+                budget_bytes: nil
+              },
               # LLM request-kind classifier (statement|question|autonomous_goal).
               # nil = follow :task_summary_llm (default on). false = heuristic-only.
               request_kind_llm: nil,
