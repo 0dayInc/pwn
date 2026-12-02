@@ -138,7 +138,11 @@ caps can lower the default. This is a runtime fallback; existing config files
 are not rewritten.
 
 `artifact_read(handle, offset, length)` uses byte offsets, clamps page length
-to the inline budget, and returns `next_offset`/`eof`. Handle pages default to
+to the inline budget, and returns `next_offset`/`eof`. The page is
+`Result.page_length` bytes: two thirds of the budget after ~450 bytes of
+envelope, clamped to 256-2048 (384 at the 1024 local floor, 2048 at the 6000
+default), so a read never spills again; the spill preview is
+`Result.preview_length` bytes (192 at the floor, 768 at the default). Handle pages default to
 base64 for exact reconstruction; request `mode: text` for inspection. Legacy
 path/ref readers remain available. `artifact_grep(handle, regex, offset)` returns
 bounded per-line search results with byte offsets and a continuation cursor.

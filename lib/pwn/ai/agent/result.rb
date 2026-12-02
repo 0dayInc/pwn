@@ -104,9 +104,20 @@ module PWN
           [limit, 1024].max
         end
 
-        # Reserve room for JSON escaping, metadata, and the dispatch envelope.
+        # Bytes per artifact_read page. The read envelope (handle, path, sha256,
+        # offsets, base64 body at 4/3 or JSON-escaped text) must itself stay
+        # under token_limit or the page would spill again; ~450 bytes of
+        # metadata plus a 3/2 escaping allowance leaves 384 bytes at the 1024
+        # local floor and 2048 for frontier budgets. The old /8 formula left
+        # local engines 32 bytes per page, 142 reads for a 4.5 KB curl result.
         public_class_method def self.page_length
-          ((token_limit - 768) / 8).clamp(32, 2048)
+          ((token_limit - 448) * 2 / 3).clamp(256, 2048)
+        end
+
+        # Bytes of the spilled result shown inline beside the handle, sized so
+        # the spill summary itself stays well under token_limit.
+        public_class_method def self.preview_length
+          ((token_limit - 640) / 2).clamp(32, 768)
         end
 
         private_class_method def self.spill_summary(opts = {})
@@ -115,7 +126,7 @@ module PWN
           {
             artifact: artifact,
             summary: 'Full result saved without truncation. Use artifact_read(handle, offset, length) or artifact_grep(handle, regex); offsets are bytes.',
-            preview: redact(content: content.byteslice(0, 32).to_s.dup.force_encoding('UTF-8').scrub)
+            preview: redact(content: content.byteslice(0, preview_length).to_s.dup.force_encoding('UTF-8').scrub)
           }
         end
 
@@ -229,6 +240,9 @@ module PWN
 
             # Maximum page bytes with space reserved for response metadata.
             #{self}.page_length
+
+            # Inline preview bytes kept beside a spilled result's handle.
+            #{self}.preview_length
 
             # Retag a binary string whose bytes are already UTF-8, or scrub invalid bytes.
             #{self}.utf8_text(

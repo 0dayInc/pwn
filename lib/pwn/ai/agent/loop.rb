@@ -437,17 +437,10 @@ module PWN
           "msgs=#{bits.length}[#{bits.join(',')}]"
         end
 
-        private_class_method def self.debug_snippet(opts = {})
-          text = opts[:text].to_s.tr("\n", ' ').strip
-          max = opts[:max].to_i
-          max = 400 unless max.positive?
-          text.length > max ? "#{text[0, max]}…" : text
-        end
-
         private_class_method def self.debug_final_text!(opts = {})
           return unless debug_on?(opts)
 
-          debug_progress(msg: "final text:\n#{opts[:text]}", keep_newlines: true, cap: 65_536, debug: opts[:debug])
+          debug_progress(msg: "final text:\n#{opts[:text]}", keep_newlines: true, cap: 0, debug: opts[:debug])
         end
 
         private_class_method def self.debug_tool_io!(opts = {})
@@ -3785,7 +3778,7 @@ module PWN
               last_empty = i
               messages << { role: 'user', content: empty_final_nudge(request: request, messages: messages, input_pages: input_pages) }
               turn_fails['empty_final'] += 1
-              debug_progress(msg: "bounce empty_final snippet=#{debug_snippet(text: text)}")
+              debug_progress(msg: "bounce empty_final text:\n#{text}", keep_newlines: true)
               next
             end
 
@@ -3824,7 +3817,7 @@ module PWN
                   return notice
                 end
                 warn "[pwn-ai/loop] original request not evidenced on iter=#{i} unmet=#{unmet.join(',')}; continuing"
-                debug_progress(msg: "bounce unsatisfied unmet=#{unmet.join(',')} snippet=#{debug_snippet(text: text)}")
+                debug_progress(msg: "bounce unsatisfied unmet=#{unmet.join(',')} text:\n#{text}", keep_newlines: true)
                 messages << { role: 'user', content: completion_nudge(unmet: unmet) }
                 next
               end

@@ -1809,7 +1809,7 @@ module PWN
 
               clipped << grapheme
             end
-            "#{clipped}\n[display truncated at 16 KiB; full event is not shown]"
+            "#{clipped}\n[display clipped at 16 KiB; the request log under ~/.pwn/logs holds the whole event when /debug is on]"
           end
 
           def timeline_rows(limit)

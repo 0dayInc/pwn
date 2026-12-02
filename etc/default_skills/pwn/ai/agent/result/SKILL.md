@@ -39,6 +39,7 @@ PWN::AI::Agent::Result.condition(opts)
 - `utf8_value`
 - `token_limit`
 - `page_length`
+- `preview_length`
 - `default_max`
 - `redact`
 - `authors`

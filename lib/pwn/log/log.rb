@@ -35,8 +35,6 @@ module PWN
         \b(?:sk|rk|pk|xai|xox[baprs]|ghp|gho|ghu|ghs|ghr|glpat|AKIA|ASIA|ya29)[-_][A-Za-z0-9\-_]{16,} |
         \b(?:api[_-]?key|token|secret|password|passwd)\s*[:=]\s*\S+
       }ix
-      DEBUG_VALUE_MAX = 240
-      DEBUG_ARGS_MAX = 1_800
 
       # Supported Method Parameters::
       # PWN::Log.create(
@@ -599,12 +597,10 @@ module PWN
         text
       end
 
+      # cap is opt-in: progress lines are written whole unless a caller passes a
+      # positive cap, so /debug and /trace keep the complete context.
       private_class_method def self.format_progress(opts = {})
-        cap = if opts.key?(:cap)
-                opts[:cap].to_i
-              else
-                4_000
-              end
+        cap = opts[:cap].to_i
         msg = opts[:msg].to_s
         msg = msg.tr("\n", ' ') unless opts[:keep_newlines]
         msg = msg[0, cap] if cap.positive? && msg.length > cap
@@ -667,9 +663,10 @@ module PWN
         return sanitize_debug_text(text: val) if val.is_a?(String) && val.match?(SECRET_VALUE_RX)
 
         val = PWN::Redaction.redact(value: val) if val.is_a?(Array)
-        raw = sanitize_debug_text(text: val.inspect)
-        raw = "#{raw[0, DEBUG_VALUE_MAX]}…" if raw.length > DEBUG_VALUE_MAX
-        raw
+        # Request logs are the troubleshooting record: values are redacted,
+        # never shortened, so a trace shows the whole request, prompt and
+        # tool arguments the model actually saw.
+        sanitize_debug_text(text: val.inspect)
       rescue StandardError
         "#<#{val.class}>"
       end
@@ -703,9 +700,7 @@ module PWN
 
           parts << "#{name}=#{inspect_debug(value: val, key: name)}"
         end
-        out = parts.join(', ')
-        out = "#{out[0, DEBUG_ARGS_MAX]}…" if out.length > DEBUG_ARGS_MAX
-        out
+        parts.join(', ')
       rescue StandardError
         ''
       end
