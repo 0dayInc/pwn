@@ -2879,7 +2879,7 @@ describe 'pwn-ai curses launch' do # rubocop:disable Metrics/BlockLength -- publ
     console.add(:result, 'evidence ' * 20_000)
     expect(console.instance_variable_get(:@timeline).first[1].bytesize).to be < 17_000
     rows = console.timeline_rows(40)
-    expect(rows.map(&:last).join).to include('[display truncated')
+    expect(rows.map(&:last).join).to include('[display clipped at 16 KiB')
     expect(console).not_to receive(:wrap)
     expect(console.timeline_rows(40)).to equal(rows)
   end
@@ -3321,19 +3321,27 @@ describe 'pwn-ai curses launch' do # rubocop:disable Metrics/BlockLength -- publ
     expect(PWN::AI::Agent::Submission.stats).to include(total: 1, by_delivery: { 'displayed' => 1 })
   end
 
-  def check_split_stream_preview(engine, adapter, label)
+  # Net::HTTP yields binary chunks and a multibyte character can straddle two of
+  # them. A tool reply assembled from such chunks is an ordinary provider
+  # message: its tool calls run and the mission continues. The old contract
+  # (preview the text, drop the actions, warn "action not processed") ended a
+  # real engagement the moment the model wrote an ellipsis.
+  def check_split_stream_tool_reply(engine, adapter, label)
     require 'rest-client'
-    PWN::Config::Env[:ai] = { active: engine, engine => { model: 'fixture', base_uri: 'https://example.invalid', key: 'fixture-key' }, agent: { toolsets: [], plan_first: false } }
+    PWN::Config::Env[:ai] = { active: engine, engine => { model: 'fixture', base_uri: 'https://example.invalid', key: 'fixture-key' }, agent: { toolsets: nil, plan_first: false } }
     calls = File.join(@tmp, 'preview-calls')
-    answer = 'Café — ready.'
-    msg = { role: 'assistant', content: answer, tool_calls: [{ function: { name: 'fixture', arguments: { value: 'private-fixture' } } }] }
+    answer = 'The directory holds README.md and spec/.'
+    msg = { role: 'assistant', content: 'Café — listing the directory…', tool_calls: [{ function: { name: 'shell', arguments: { command: 'ls' } } }] }
     wire = JSON.generate(message: msg, done: true).b
     cut = wire.index('é'.b) + 1
-    allow(PWN::AI::Router).to receive(:summarize).and_return('{"title":"Preview","summary":"A text preview."}')
+    allow(PWN::AI::Router).to receive(:summarize).and_return('{"title":"Lemon colour","summary":"A short answer."}')
     allow(adapter).to receive(:chat_with_tools).and_wrap_original do |chat, opts|
-      chat.call(opts.merge(tools: [{ type: 'function', function: { name: 'fixture', parameters: { type: 'object' } } }]))
-      File.open(calls, 'a') { |file| file.puts 'returned to caller' }
-      raise 'Unexpected normal return'
+      if File.exist?(calls)
+        File.open(calls, 'a') { |file| file.puts 'final hop' }
+        { choices: [{ message: { role: 'assistant', content: answer, tool_calls: [] } }] }
+      else
+        chat.call(opts)
+      end
     end
     allow(PWN::HTTP::TransparentBrowser).to receive(:open).and_return(browser: RestClient)
     allow(RestClient::Request).to receive(:execute) do |args|
@@ -3344,24 +3352,24 @@ describe 'pwn-ai curses launch' do # rubocop:disable Metrics/BlockLength -- publ
       allow(response).to receive(:read_body).and_yield(wire.byteslice(0, cut)).and_yield(wire.byteslice(cut..))
       args.fetch(:block_response).call(response)
     end
-    allow(PWN::AI::Agent::Dispatch).to receive(:call) do
-      File.open(calls, 'a') { |file| file.puts 'unexpected dispatch' }
-      raise 'Action must not be dispatched'
+    allow(PWN::AI::Agent::Dispatch).to receive(:call).and_wrap_original do |_dispatch, opts|
+      name = opts.fetch(:tool_call).dig(:function, :name)
+      File.open(calls, 'a') { |file| file.puts "dispatch #{name}" }
+      JSON.generate(success: true, result: { stdout: "README.md\nspec\n", stderr: '', exit: 0 })
     end
-    launch("what color is a lemon?\n".chars) { "\u0004" unless @console.send(:busy?) }
+    launch("List the files in this directory\n".chars) { "\u0004" unless @console.send(:busy?) }
     events = @console.instance_variable_get(:@timeline)
+    expect(File.readlines(calls, chomp: true)).to eq(['read', 'dispatch shell', 'final hop'])
     expect(events.filter_map { |type, text, *| text if type == :assistant }).to contain_exactly(answer)
-    expect(events.filter_map { |type, text, *| text if type == :warning }).to contain_exactly(a_string_matching(/#{Regexp.escape(label)}.*action.*not processed/i))
-    expect(events.to_s).not_to include('private-fixture')
-    expect(File.readlines(calls, chomp: true)).to eq(['read'])
+    expect(events.filter_map { |type, text, *| text if type == :warning }).not_to include(a_string_matching(/#{Regexp.escape(label)}.*action.*not processed/i))
   end
 
-  it 'shows a split UTF-8 Open WebUI preview once without returning actions to the worker' do
-    check_split_stream_preview(:openwebui, PWN::AI::Providers::OpenWebUI, 'Open WebUI')
+  it 'runs the tool calls of a split UTF-8 Open WebUI tool reply instead of previewing it' do
+    check_split_stream_tool_reply(:openwebui, PWN::AI::Providers::OpenWebUI, 'Open WebUI')
   end
 
-  it 'shows a split UTF-8 Ollama preview once without returning actions to the worker' do
-    check_split_stream_preview(:ollama, PWN::AI::Providers::Ollama, 'Ollama')
+  it 'runs the tool calls of a split UTF-8 Ollama tool reply instead of previewing it' do
+    check_split_stream_tool_reply(:ollama, PWN::AI::Providers::Ollama, 'Ollama')
   end
 
   it 'does not publish a planner stream as the main reply' do
@@ -3408,16 +3416,19 @@ describe 'pwn-ai curses launch' do # rubocop:disable Metrics/BlockLength -- publ
       launch("#{request}\n".chars, trace: toolsets.nil?) { "\u0004" unless @console.send(:busy?) }
       events = @console.instance_variable_get(:@timeline)
       warnings = events.filter_map { |type, text, *| text if type == :warning }
-      expect(warnings).to eq(toolsets.nil? ? ["#{label}: No actions from this reply were processed."] : [])
+      expect(warnings).to eq([])
       expect(events.filter_map { |type, text, *| text if type == :assistant }).to contain_exactly(answer)
       expect(@paint.join).to include(answer)
       session = PWN::AI::Sessions.load(session_id: @pry.config.pwn_ai_session_id)
       expect(session.filter_map { |row| row[:content] if row[:role] == 'assistant' }).to eq([answer])
-      expect([events, session].to_s).not_to match(/private-reasoning|private-wire-marker/)
+      # Trace mode shows provider thinking and debug tee rows on purpose; the
+      # answer rows and the saved session never carry wire-private fields.
+      shown = events.filter_map { |type, text, *| text if %i[assistant warning].include?(type) }
+      expect([shown, session].to_s).not_to match(/private-reasoning|private-wire-marker/)
       if toolsets.nil?
         log = File.read(Dir.glob(File.join(@tmp, 'pwn-ai-DEBUG-*-R1.log')).fetch(0))
-        expect(log).to include("final_chars=#{answer.length}", 'pending_action=false')
-        expect(log).not_to match(/private-reasoning|private-wire-marker/)
+        expect(log).to include("final_chars=#{answer.length}")
+        expect(log).not_to include('pending_action=')
       end
     end
   end

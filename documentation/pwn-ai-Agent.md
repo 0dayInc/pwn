@@ -437,7 +437,9 @@ At less than 48 columns or 14 rows, a compact
 resize notice replaces the panes; cancellation and exit remain available. The
 screen is repainted after a resize. Request history persists through Pry in
 `~/.pwn/pwn_history`. The timeline retains the most recent 2,000 events;
-each displayed event is capped at 16 KiB with an explicit truncation notice.
+each displayed event is clipped at 16 KiB with a notice pointing at the request
+log, which `/debug` and `/trace` write without any length cap: whole requests,
+prompts, tool arguments and results, redacted but never shortened.
 Scrollback stays pinned while new output arrives and shows a new-event count.
 The opaque command menu highlights selection even with color disabled. At tiny
 sizes hidden submissions are blocked and the draft is preserved until resize.

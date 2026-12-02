@@ -314,11 +314,7 @@ module PWN
                       stream_err = "ERROR: Open WebUI HTTP #{code} for #{rest_call}: #{buf.to_s[0, 800]}"
                       return
                     end
-                    unless http_body.key?(:tools) || http_body.key?(:tool_ids)
-                      # Text replies are UTF-8 on the wire. A character may span several reads.
-                      buf.force_encoding(Encoding::UTF_8)
-                      raise 'ERROR: Open WebUI text response contains invalid UTF-8' unless buf.valid_encoding?
-                    end
+                    retag_stream_body!(buf: buf, tool_reply: http_body.key?(:tools) || http_body.key?(:tool_ids))
                     if buf.to_s.strip.empty?
                       stream_err = "ERROR: Open WebUI empty stream body for #{rest_call} (HTTP #{code})"
                       return
@@ -432,6 +428,21 @@ module PWN
             end
           end
           thinking.strip
+        end
+
+        # Replies are UTF-8 on the wire and a character may span several reads,
+        # so the assembled buffer is retagged once, for text and tool replies
+        # alike: a binary-tagged tool reply holding any non-ASCII character would
+        # otherwise reach StreamPreview as display-only and lose its tool calls.
+        # Only bytes that are not valid UTF-8 stay binary: a text reply fails
+        # outright, a tool reply is recovered for display.
+        private_class_method def self.retag_stream_body!(opts = {})
+          buf = opts[:buf]
+          buf.force_encoding(Encoding::UTF_8)
+          return buf if buf.valid_encoding?
+          raise 'ERROR: Open WebUI text response contains invalid UTF-8' unless opts[:tool_reply]
+
+          buf.force_encoding(Encoding::BINARY)
         end
 
         # Merge an Open WebUI streaming body (NDJSON proxied /ollama/api/chat OR

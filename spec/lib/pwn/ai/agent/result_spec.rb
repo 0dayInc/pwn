@@ -101,8 +101,9 @@ describe PWN::AI::Agent::Result do
     PWN::AI::Agent::Registry.discover
     allow(PWN::Config::Env).to receive(:dig).and_call_original
     allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :artifact_max_tokens).and_return(1024)
-    raw = ("\x00\xff".b * 512) + "needle-at-end\n".b
+    raw = ("\x00\xff".b * 4096) + "needle-at-end\n".b
     expect(raw.bytesize).to be > described_class.token_limit
+    expect(raw.bytesize / described_class.page_length).to be > 6 # more pages than history_keep_tool_pairs
     summary = JSON.parse(described_class.condition(content: raw, session_id: 'roundtrip'))
     handle = summary.fetch('artifact').fetch('handle')
     reconstructed = +''.b
@@ -174,5 +175,45 @@ describe PWN::AI::Agent::Result do
     out = described_class.condition(content: big)
     expect(out.length).to be < 10_000
     expect(out).to include('artifact_read')
+  end
+
+  # A local engine at the 1024-byte inline floor used to get 32-byte pages and
+  # a 32-byte preview: a 4.5 KB curl result took 142 artifact_read calls and
+  # the mission stalled blind. Pages and previews must stay usable while every
+  # read envelope and spill summary still fits the inline budget.
+  describe 'page and preview sizing at the local inline floor' do
+    before do
+      allow(PWN::Config::Env).to receive(:dig).and_call_original
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :active).and_return('ollama')
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :providers, :ollama, :result_max).and_return(4_000)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :artifact_max_tokens).and_return(nil)
+    end
+
+    it 'keeps pages and previews usable instead of 32 bytes' do
+      expect(described_class.token_limit).to eq(1024)
+      expect(described_class.page_length).to be >= 256
+      expect(described_class.preview_length).to be >= 128
+    end
+
+    it 'keeps an artifact_read envelope for a full page under the inline budget in both modes' do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, 'result.bin')
+        File.binwrite(path, JSON.generate(stdout: "HTTP/1.1 200 OK\r\nServer: Kestrel\r\n<!DOCTYPE html>\n#{'<a href="/x?y=1">link</a>\n' * 200}", exit: 0))
+        %w[base64 text].each do |mode|
+          page = PWN::Runtime::ArtifactRegistry.read_page(path: path, offset: 0, length: described_class.page_length, max_length: described_class.page_length, mode: mode)
+          expect(page[:bytes]).to eq(described_class.page_length)
+          envelope = JSON.generate(success: true, result: page.merge(handle: '20261202_023630_5d14ecf7/d1d77b0b.bin'), effect: 'read')
+          expect(envelope.bytesize).to be < described_class.token_limit
+        end
+      end
+    end
+
+    it 'spills with a readable preview that still fits the inline budget' do
+      content = JSON.generate(stdout: "=== HEADERS ===\nHTTP/1.1 200 OK\r\nServer: Kestrel\r\n#{'x' * 3000}", exit: 0)
+      summary = JSON.parse(described_class.condition(content: content), symbolize_names: true)
+      expect(summary[:preview].bytesize).to be >= 128
+      expect(summary[:preview]).to include('Server: Kestrel')
+      expect(JSON.generate(summary).bytesize).to be < described_class.token_limit
+    end
   end
 end

@@ -109,6 +109,28 @@ completion fix: current Loop does not finalize merely because that count was
 reached. Preserve failure evidence and resume the unfinished objective; see
 [Session Workflow](Session-Workflow.md) and [Harness Evaluation](Harness-Evaluation.md).
 
+## `Ollama: A requested action was not processed.` ends a mission
+
+The reply carried tool calls that the provider adapter could not replay, so the
+Loop showed the text and finished the request instead of running them. The
+request log (`PWN_DEBUG_DIR`) shows `DisplayReply.initialize` right after the
+provider hop with `pending_action=true` and no `normalize_llm` line. Ollama and
+Open WebUI stream bodies arrive as binary chunks; current adapters retag every
+valid UTF-8 body (text and tool replies alike), so a `…` or `—` in a tool reply
+is replayed normally and only invalid bytes raise `response contains invalid
+UTF-8`. If you still see it, upgrade the gem; a mission cannot complete while
+its tool calls are being discarded.
+
+## Local model cannot read its own tool output
+
+With a local engine the inline tool-result budget is 1024 bytes, so a 2-5 KB
+`curl` or `nmap` result is spilled to an artifact and the model has to page it
+with `artifact_read`. Pages are sized from that budget (`Result.page_length`,
+384 bytes at the floor; previews `Result.preview_length`). If the model spends
+its iterations reading pages, raise `ai.agent.artifact_max_tokens` (for
+example `4096`: inline results up to 4 KB, ~2 KB pages) or
+`ai.providers.ollama.result_max` for a model with a larger `num_ctx`.
+
 ## A tool is stuck at 0 % success
 
 If you've since fixed the tool, wipe the stale telemetry so it stops steering

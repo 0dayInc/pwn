@@ -488,7 +488,6 @@
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.debug_on? Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.debug_on?`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.debug_progress Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.debug_progress`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.debug_provider_hop Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.debug_provider_hop`: "}]}
-{"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.debug_snippet Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.debug_snippet`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.debug_tool_io! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.debug_tool_io!`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.debug_tools_line Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.debug_tools_line`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.declared_contract Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.declared_contract`: "}]}
@@ -931,6 +930,7 @@
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Result.help Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Result.help`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Result.page Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Result.page`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Result.page_length Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Result.page_length`: "}]}
+{"messages":[{"role":"user","content":"PWN::AI::Agent::Result.preview_length Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Result.preview_length`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Result.redact Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Result.redact`: Supported Method Parameters\n\nsafe = PWN::AI::Agent::Result.redact(\n\ncontent: 'required - String to scrub of credential-shaped substrings'\n\n)\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Result.spill_summary Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Result.spill_summary`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Result.token_limit Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Result.token_limit`: "}]}
@@ -1684,6 +1684,7 @@
 {"messages":[{"role":"user","content":"PWN::AI::Providers::Ollama.parse_stream_payload Usage"},{"role":"assistant","content":"`PWN::AI::Providers::Ollama.parse_stream_payload`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Providers::Ollama.parse_tool_arguments_object Usage"},{"role":"assistant","content":"`PWN::AI::Providers::Ollama.parse_tool_arguments_object`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Providers::Ollama.real_config_value? Usage"},{"role":"assistant","content":"`PWN::AI::Providers::Ollama.real_config_value?`: "}]}
+{"messages":[{"role":"user","content":"PWN::AI::Providers::Ollama.retag_stream_body! Usage"},{"role":"assistant","content":"`PWN::AI::Providers::Ollama.retag_stream_body!`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Providers::Ollama.stream_records Usage"},{"role":"assistant","content":"`PWN::AI::Providers::Ollama.stream_records`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Providers::Ollama.strict_system_template? Usage"},{"role":"assistant","content":"`PWN::AI::Providers::Ollama.strict_system_template?`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Providers::Ollama.template_rejects_later_system? Usage"},{"role":"assistant","content":"`PWN::AI::Providers::Ollama.template_rejects_later_system?`: "}]}
@@ -1767,6 +1768,7 @@
 {"messages":[{"role":"user","content":"PWN::AI::Providers::OpenWebUI.parse_tool_arguments_object Usage"},{"role":"assistant","content":"`PWN::AI::Providers::OpenWebUI.parse_tool_arguments_object`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Providers::OpenWebUI.primary_catalog Usage"},{"role":"assistant","content":"`PWN::AI::Providers::OpenWebUI.primary_catalog`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Providers::OpenWebUI.real_config_value? Usage"},{"role":"assistant","content":"`PWN::AI::Providers::OpenWebUI.real_config_value?`: "}]}
+{"messages":[{"role":"user","content":"PWN::AI::Providers::OpenWebUI.retag_stream_body! Usage"},{"role":"assistant","content":"`PWN::AI::Providers::OpenWebUI.retag_stream_body!`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Providers::OpenWebUI.server_tool_ids Usage"},{"role":"assistant","content":"`PWN::AI::Providers::OpenWebUI.server_tool_ids`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Providers::OpenWebUI.stream_records Usage"},{"role":"assistant","content":"`PWN::AI::Providers::OpenWebUI.stream_records`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Providers::OpenWebUI.strict_system_template? Usage"},{"role":"assistant","content":"`PWN::AI::Providers::OpenWebUI.strict_system_template?`: "}]}
