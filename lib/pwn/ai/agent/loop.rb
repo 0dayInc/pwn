@@ -437,9 +437,14 @@ module PWN
           "msgs=#{bits.length}[#{bits.join(',')}]"
         end
 
+        # Idempotent per text: the accepted-final branch logs here, and run
+        # logs whatever run_turn returned on every other exit path (notices,
+        # verification refusals, provider-error returns) exactly once.
         private_class_method def self.debug_final_text!(opts = {})
           return unless debug_on?(opts)
+          return if Thread.current[:pwn_final_text_logged] == opts[:text].to_s
 
+          Thread.current[:pwn_final_text_logged] = opts[:text].to_s
           debug_progress(msg: "final text:\n#{opts[:text]}", keep_newlines: true, cap: 0, debug: opts[:debug])
         end
 
@@ -1198,6 +1203,20 @@ module PWN
           true
         rescue StandardError
           false
+        end
+
+        # 3.1 — compact fat tool dumps so remote ReadTimeout hops do not retry
+        # the same 70-message payload; the host-owned PROGRESS ledger then
+        # replaces what compaction dropped, so a short-context model keeps what
+        # it already did; finally the active plain-English task is restated.
+        private_class_method def self.refresh_history!(opts = {})
+          messages = opts[:messages]
+          compact_history!(messages: messages)
+          unless opts[:nested] || opts[:no_tools]
+            min_calls = (agent_flag(key: :history_keep_tool_pairs, default: 6) || 6).to_i.clamp(1, 50)
+            Progress.inject!(messages: messages, min_calls: min_calls)
+          end
+          inject_task_focus!(messages: messages, state: opts[:state], request: opts[:request]) unless opts[:skip_compass]
         end
 
         private_class_method def self.completion_nudge(opts = {})
@@ -2480,6 +2499,11 @@ module PWN
             role = msg[:role].to_s
             break if role == 'tool'
             break if role == 'assistant' && Array(msg[:tool_calls]).any?
+            # A bounced text reply and the nudge that answered it are run
+            # history, not the conversation: once the tool pairs before them
+            # age out they must age out too instead of being pinned forever.
+            break if role == 'assistant' && msg[:content].to_s.start_with?(Progress::BOUNCED_REPLY_MARK)
+            break if role == 'user' && msg[:content].to_s.start_with?('[pwn-ai]') && !msg[:content].to_s.start_with?(Progress::MARK)
 
             head << rest.shift
           end
@@ -3335,7 +3359,9 @@ module PWN
           lease = PWN::AI::Sessions.activate(session_id: sid) if !sid.empty? && File.file?(File.join(PWN::AI::Sessions.sessions_dir, "#{sid}.jsonl"))
           original_system = opts[:system_role_content]
           begin
-            run_turn(options)
+            final = run_turn(options)
+            debug_final_text!(text: final, debug: options[:debug]) if final.is_a?(String)
+            final
           rescue Steering::Restart => e
             maybe_finish_policy(close_role: :steering) if scope.owns?(Policy.current_episode)
             history = e.messages.dup
@@ -3357,6 +3383,7 @@ module PWN
           runtime&.finish!(status: 'cancelled') if failure.is_a?(Interrupt)
           raise
         ensure
+          Thread.current[:pwn_final_text_logged] = nil
           begin
             runtime&.finish!(status: 'incomplete', stage: :controller) unless runtime&.outcome
             row = scope&.close(runtime, opts[:request], interrupted: failure.is_a?(Interrupt))
@@ -3719,16 +3746,12 @@ module PWN
           maybe_park_budget_scars!
           maybe_extinguish_parked!
 
+          Progress.begin!(request: request)
           i = 0
           loop do
             steering&.checkpoint(messages: messages)
             i += 1
-            # 3.1 — compact fat tool dumps so remote ReadTimeout hops do not
-            # retry the same 70-message payload (R1 201215 Anthropic 180s×5).
-            compact_history!(messages: messages)
-            # English-task-as-primary: when plan_idx advanced, tell the model
-            # which plain-English task is active before the next tool batch.
-            inject_task_focus!(messages: messages, state: ts_state, request: request) unless skip_compass
+            refresh_history!(messages: messages, nested: nested, no_tools: no_tools, skip_compass: skip_compass, state: ts_state, request: request)
 
             begin
               # Observations update the policy's context during execution.
@@ -3891,6 +3914,8 @@ module PWN
                 end
                 warn "[pwn-ai/loop] original request not evidenced on iter=#{i} unmet=#{unmet.join(',')}; continuing"
                 debug_progress(msg: "bounce unsatisfied unmet=#{unmet.join(',')} text:\n#{text}", keep_newlines: true)
+                Progress.note_unmet!(unmet: unmet)
+                Progress.trim_bounced_reply!(messages: messages, text: text)
                 messages << { role: 'user', content: completion_nudge(unmet: unmet) }
                 next
               end
@@ -3954,6 +3979,7 @@ module PWN
               end
               tools_called += 1
               note_payload_result!(name: name, args: args, raw: raw)
+              Progress.note!(name: name, args: args, result: raw)
               if opts[:verification_contract]
                 after_artifacts = Verification.snapshot(opts[:verification_contract])
                 changes = after_artifacts.reject { |path, digest| before_artifacts[path] == digest }
@@ -4061,6 +4087,7 @@ module PWN
           unless nested
             Thread.current[:pwn_loop_active] = nil
             Thread.current[:pwn_loop_deliverables] = nil
+            Progress.reset!
             Thread.current[:pwn_loop_nested] = nil
             Thread.current[:pwn_last_tool_body] = nil
           end

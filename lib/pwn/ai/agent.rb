@@ -19,6 +19,7 @@ module PWN
       autoload :Submission, 'pwn/ai/agent/submission'
       autoload :Profiles, 'pwn/ai/agent/profiles'
       autoload :Dispatch, 'pwn/ai/agent/dispatch'
+      autoload :Progress, 'pwn/ai/agent/progress'
       autoload :Confirmation, 'pwn/ai/agent/confirmation'
       autoload :Result,        'pwn/ai/agent/result'
       autoload :PromptBuilder, 'pwn/ai/agent/prompt_builder'
