@@ -114,6 +114,21 @@ module PWN
             Digest::SHA256.hexdigest("#{tool}|#{klass}|#{norm}")[0, 12]
           end
 
+          POLICY_DENY_CODES = %w[SCOPE_DENY ROE_DENY].freeze
+
+          # Supported Method Parameters::
+          # bool = PWN::AI::Agent::Learning::Mistakes.policy_denial?(
+          #   raw: 'required - raw tool result string'
+          # )
+          # A scope/RoE refusal is the harness declining an action, not the tool
+          # failing: it must never become a failure signature that the
+          # extinguish rule later uses to forbid a correct command.
+
+          public_class_method def self.policy_denial?(opts = {})
+            raw = opts[:raw].to_s
+            POLICY_DENY_CODES.any? { |code| raw.include?("\"code\":\"#{code}\"") }
+          end
+
           public_class_method def self.error_class(opts = {})
             e = opts[:error].to_s
             return 'sandbox_deny' if e.match?(/repository protection/i)
@@ -986,7 +1001,12 @@ module PWN
                 error: 'required - raw error text (will be normalised)'
               )
 
-              # Classify an error into docker_daemon/docker_registry_auth/oom/auth_denied/name_conflict/parse_error/socket_perm/missing_path/net_unreach/perm_denied/timeout/other.
+              # True when a raw tool result is a scope/RoE refusal (SCOPE_DENY, ROE_DENY): a harness decision that is never recorded as a tool failure.
+              bool = #{self}.policy_denial?(
+                raw: 'required - raw tool result string'
+              )
+
+              # Classify an error into sandbox_deny/docker_daemon/docker_registry_auth/oom/auth_denied/name_conflict/parse_error/socket_perm/missing_path/net_unreach/perm_denied/timeout/other.
               #{self}.error_class(
                 error: 'required - raw error text'
               )

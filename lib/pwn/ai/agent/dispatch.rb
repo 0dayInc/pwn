@@ -84,7 +84,9 @@ module PWN
           denied = Manifest.check(opts.merge(name: entry.name, args: args))
           return JSON.generate(denied) if denied
 
-          if defined?(Engagement)
+          # engagement_* arguments define the scope; checking them against the
+          # previous engagement would make re-scoping impossible.
+          if defined?(Engagement) && !entry.name.start_with?('engagement_')
             denied = ToolGuard.scope_check!(args: args, command: blob) if defined?(ToolGuard) && ToolGuard.respond_to?(:scope_check!)
             denied ||= Engagement.deny_if_out_of_scope(args: args, command: blob)
             return JSON.generate(denied) if denied

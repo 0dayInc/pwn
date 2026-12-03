@@ -1462,7 +1462,7 @@ module PWN
             )
           end
           m = nil
-          if sem[:semantic_ok] == false && defined?(Learning::Mistakes) && sem[:shape].to_s != 'invalid_payload' && !raw.include?('extinguished_repeat')
+          if sem[:semantic_ok] == false && defined?(Learning::Mistakes) && sem[:shape].to_s != 'invalid_payload' && !raw.include?('extinguished_repeat') && !Learning::Mistakes.policy_denial?(raw: raw)
             cause = attribute_cause(name: name)
             err = sem[:err] || raw[0, 300]
             shape = sem[:shape]
