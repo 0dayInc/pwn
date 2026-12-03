@@ -121,6 +121,34 @@ is replayed normally and only invalid bytes raise `response contains invalid
 UTF-8`. If you still see it, upgrade the gem; a mission cannot complete while
 its tool calls are being discarded.
 
+## `repository protection: Errno::EACCES` from engagement_open / finding_record
+
+Every tool handler runs inside the mission sandbox, which grants writes only
+to the request workspace, scratch, the deliverable paths and a few `~/.pwn`
+state roots. The harness's own evidence stores (`~/.pwn/engagements`,
+`~/.pwn/findings.jsonl`) are *controller* persistence and are deliberately
+outside those grants, so a mission that called `engagement_open` used to get
+`repository protection: Errno::EACCES` and the Mistakes ledger then repeated
+"check permissions and ownership" — the host's permissions were never the
+problem. `PWN::AI::Agent::Dispatch::CONTROLLER_STORE_TOOLS` (`engagement_open`,
+`engagement_close`, `engagement_status`, `finding_record`, `chain_score`) now
+run on the controller; `finding_report` stays sandboxed because it writes the
+operator's deliverable path. A remaining `repository protection` error means
+a tool wrote outside its grants: it is classed `sandbox_denied` in the
+Mistakes ledger, not as a permission problem.
+
+## Long mission keeps re-fetching the same pages
+
+With `ai.agent.history_keep_tool_pairs` (default 6) the model only sees its
+last six tool results; a 32k-context local model has no memory of hour-one
+by hour-two. `PWN::AI::Agent::Progress` keeps a host-owned ledger of every
+dispatch (tool counts, URLs and hosts requested, files written, findings
+recorded, engagement state, the last unmet list) and re-injects it after each
+compaction as the `[pwn-ai] PROGRESS` message, so repeated recon shows up as
+"already requested". A text-only reply that failed the evidence check is kept
+only as a 1 200-character head (the full text is in the request log) and ages
+out of history instead of being pinned behind the request.
+
 ## Local model cannot read its own tool output
 
 With a local engine the inline tool-result budget is 1024 bytes, so a 2-5 KB

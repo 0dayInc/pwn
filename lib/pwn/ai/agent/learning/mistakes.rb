@@ -116,6 +116,7 @@ module PWN
 
           public_class_method def self.error_class(opts = {})
             e = opts[:error].to_s
+            return 'sandbox_deny' if e.match?(/repository protection/i)
             return 'socket_perm' if e.match?(/permission denied|eacces|eperm|operation not permitted/i) && e.match?(/docker|socket|sock\b/i)
             return 'docker_registry_auth' if e.match?(/unauthorized: authentication required|pull access denied/i)
             return 'parse_error' if e.match?(/template.*(?:pars|error)|parse error|parsererror|unexpected token/i)
@@ -140,6 +141,7 @@ module PWN
             when 'name_conflict' then 'name_conflict'
             when 'parse_error' then 'parse_error'
             when 'missing_path', 'enoent' then 'missing_path'
+            when 'sandbox_deny' then 'sandbox_denied'
             when 'perm_denied', 'socket_perm', 'eacces' then 'permission_capability'
             when 'net_unreach' then 'network_unreachable'
             when 'timeout' then 'timeout'
@@ -153,6 +155,7 @@ module PWN
             'parse_error' => 'fix template/JSON syntax; do NOT ls paths',
             'missing_path' => 'Path missing. ls/test -e the parent first, then run. Do not retry the same missing path.',
             'permission_capability' => 'Raw sockets need CAP_NET_RAW. Do not retry open_sockraw. Use connect-scan or Sock.',
+            'sandbox_denied' => 'The mission sandbox denied that path; host permissions are not the cause. Write under the runtime workspace, the scratch dir or the granted deliverable path; evidence stores go through finding_record / engagement_open.',
             'network_unreachable' => 'network unreachable; check routing/VPN, do not ls paths',
             'timeout' => 'deadline too short; retry same payload with timeout += 180',
             'other' => 'inspect the exact error class before retrying'

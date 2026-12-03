@@ -139,7 +139,16 @@ module PWN
           started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           begin
             runtime = Thread.current[:pwn_request_runtime]
-            result = if runtime
+            result = if runtime && controller_store_tool?(name: entry.name)
+                       # Evidence stores (~/.pwn/engagements, ~/.pwn/findings.jsonl) are
+                       # controller persistence: Sandbox.controller_state_roots keeps them
+                       # out of every tool grant, so the handler runs on the controller
+                       # like memory_remember's receipt path instead of failing EACCES
+                       # inside the mission worker.
+                       runtime.execute_tool(name: entry.name, args: args, effect: :store, action_id: tool_call[:id] || tool_call['id']) do
+                         entry.handler.call(args)
+                       end
+                     elsif runtime
                        runtime.execute_tool(name: entry.name, args: args, effect: effect(name: entry.name, args: args), action_id: tool_call[:id] || tool_call['id']) do
                          PWN::AI::Sandbox.protect_call(handler: { name: entry.name, args: args }, runtime: runtime, workspace: runtime.contract[:cwd], write_roots: runtime.contract[:required_artifacts]) do
                            entry.handler.call(args)
@@ -592,6 +601,15 @@ module PWN
           memory_recall session_recall skills_recall sessions_view
           sessions_list sessions_current
         ].freeze
+        # Harness evidence stores that only read/write the controller's own
+        # ~/.pwn persistence (engagement scope file, findings ledger, chain
+        # scores). They carry no operator-chosen output path, so they run on
+        # the controller; finding_report keeps the sandbox because it writes
+        # the deliverable path the mission granted.
+        CONTROLLER_STORE_TOOLS = %w[
+          engagement_open engagement_close engagement_status finding_record chain_score
+        ].freeze
+
         STORE_TOOLS = %w[
           memory_remember mistakes_record mistakes_resolve
           learning_note_outcome skill_create skill_add_reference skills_update
@@ -620,6 +638,12 @@ module PWN
           { exclusive: !PARALLEL_READS.include?(name) || resource.to_s.empty?, resources: ["handle:#{resource}"] }
         rescue JSON::ParserError, NoMethodError, ArgumentError, SystemCallError
           { exclusive: true, resources: ['*'] }
+        end
+
+        # True for tools whose handler must run on the controller because its
+        # store lives under Sandbox.controller_state_roots.
+        public_class_method def self.controller_store_tool?(opts = {})
+          CONTROLLER_STORE_TOOLS.include?(opts[:name].to_s)
         end
 
         public_class_method def self.effect(opts = {})
@@ -742,6 +766,11 @@ module PWN
             # Resolve audited read resources; unknown tools are exclusive barriers.
             #{self}.scheduling(
               tool_call: 'required - tool call with function name and arguments'
+            )
+
+            # True when the named tool's store is controller persistence and its handler runs on the controller instead of the mission worker.
+            bool = #{self}.controller_store_tool?(
+              name: 'required - tool name, e.g. finding_record'
             )
 
             # Run effect and return its result

@@ -157,6 +157,31 @@ tool-less turns never bounce. Local engines keep at least `num_ctx / 16`
 bytes of a tool result inline (`Result.context_floor`), so a 4 KB curl
 response is read in two pages, not 142.
 
+### Mission memory and the evidence stores
+
+`history_keep_tool_pairs` keeps the provider payload small, but a local
+model then forgets what it did an hour ago. `PWN::AI::Agent::Progress` is
+the host's memory: every dispatch updates a ledger (tool counts and failures,
+URLs and hosts requested, files written, findings recorded, engagement
+state, the last unmet list), and after each compaction the ledger is
+re-injected once as the `[pwn-ai] PROGRESS` message directly after the
+request, with a derived next step (record confirmed issues with
+`finding_record`, then `finding_report` to the deliverable path). A text-only
+reply that failed the evidence check is trimmed to a 1 200-character head
+and ages out of history with the tool pairs around it instead of being
+pinned for the rest of the run.
+
+The evidence stores themselves are controller persistence: the sandbox keeps
+`~/.pwn/engagements` and `~/.pwn/findings.jsonl` out of every tool grant, so
+`Dispatch::CONTROLLER_STORE_TOOLS` (`engagement_open`, `engagement_close`,
+`engagement_status`, `finding_record`, `chain_score`) run their handlers on
+the controller like `memory_remember`'s receipt path; `finding_report` stays
+sandboxed because it writes the operator's deliverable path. A sandbox
+denial is classed `sandbox_denied` in the Mistakes ledger, never as a host
+permission problem. Finally, every exit path of `Loop.run` writes its final
+text to the request log, so a mission that ends on a notice or a provider
+error is explained in `/debug` output.
+
 ## 3. The mission efficiency loop
 
 Record. `PWN::AI::Agent::Metrics.mission_begin!` installs per-mission

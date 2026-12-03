@@ -37,6 +37,7 @@ PWN::AI::Agent::Dispatch.call(opts)
 - `repair_name`
 - `tool_calls_from_text`
 - `scheduling`
+- `controller_store_tool?`
 - `effect`
 - `authors`
 - `help`
