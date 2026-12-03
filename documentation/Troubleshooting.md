@@ -137,6 +137,25 @@ operator's deliverable path. A remaining `repository protection` error means
 a tool wrote outside its grants: it is classed `sandbox_denied` in the
 Mistakes ledger, not as a permission problem.
 
+## `SCOPE_DENY: out_of_scope: swagger.json` (or a `.bin` handle, `index.html`, `127.0.0.0`)
+
+With an engagement active, every tool argument is checked against its scope.
+The free-text scanner used to treat any `name.ext` token as a hostname, so
+local files (`swagger.json`), artifact handles (`7d116810.bin`), code
+(`JSON.parse`) and a CIDR's network address (`127.0.0.0` from `127.0.0.0/8`)
+were refused as out-of-scope hosts, `engagement_open`'s own arguments were
+judged against the *previous* engagement (so re-scoping always failed), and
+each refusal was recorded as a tool failure that the extinguish rule then
+used to forbid the correct command. `PWN::Engagement.scope_targets` now reads
+URLs, typed `host`/`url`/`target` fields, bare IPv4/IPv6 and dotted names
+that are not path segments, method calls, files or one-letter receivers; an
+IPv4 CIDR is checked as a range; `engagement_*` tools are not scope-checked;
+and `SCOPE_DENY` / `ROE_DENY` results are policy decisions
+(`Mistakes.policy_denial?`), never failure signatures. A `SCOPE_DENY` you
+still see names a real network target outside `scope_cidrs` /
+`scope_domains`: widen the engagement with `engagement_open` or pass the
+host explicitly.
+
 ## Long mission keeps re-fetching the same pages
 
 With `ai.agent.history_keep_tool_pairs` (default 6) the model only sees its

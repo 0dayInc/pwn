@@ -182,6 +182,16 @@ permission problem. Finally, every exit path of `Loop.run` writes its final
 text to the request log, so a mission that ends on a notice or a provider
 error is explained in `/debug` output.
 
+The scope guard that protects those engagements reads real network targets
+only: URLs, typed `host` / `url` / `target` fields, bare IPv4 / IPv6 and
+dotted names that are not path segments, method calls, files or one-letter
+receivers; an IPv4 CIDR is checked as a range. `engagement_*` arguments
+define the scope and are not checked against the previous one, and a
+`SCOPE_DENY` / `ROE_DENY` result is a policy decision
+(`Learning::Mistakes.policy_denial?`), never a failure signature — otherwise
+one mission's local-file commands become the next mission's "extinguished"
+list.
+
 ## 3. The mission efficiency loop
 
 Record. `PWN::AI::Agent::Metrics.mission_begin!` installs per-mission

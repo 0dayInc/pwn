@@ -375,6 +375,7 @@
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.note_hint_outcome Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.note_hint_outcome`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.operator_inbox Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.operator_inbox`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.park Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.park`: "}]}
+{"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.policy_denial? Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.policy_denial?`: Supported Method Parameters\n\nbool = PWN::AI::Agent::Learning::Mistakes.policy_denial?(\n\nraw: 'required - raw tool result string'\n\n) A scope/RoE refusal is the harness declining an action, not the tool failing: it must never become a failure signature that the extinguish rule later uses to forbid a correct command.\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.previous_assistant Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.previous_assistant`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.previous_user Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.previous_user`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.rank_for_request Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.rank_for_request`: "}]}
@@ -3429,6 +3430,7 @@
 {"messages":[{"role":"user","content":"PWN::Engagement.current_name Usage"},{"role":"assistant","content":"`PWN::Engagement.current_name`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.deny_if_out_of_scope Usage"},{"role":"assistant","content":"`PWN::Engagement.deny_if_out_of_scope`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.engagement_enforce Usage"},{"role":"assistant","content":"`PWN::Engagement.engagement_enforce`: "}]}
+{"messages":[{"role":"user","content":"PWN::Engagement.file_like? Usage"},{"role":"assistant","content":"`PWN::Engagement.file_like?`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.help Usage"},{"role":"assistant","content":"`PWN::Engagement.help`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.hosts Usage"},{"role":"assistant","content":"`PWN::Engagement.hosts`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.in_scope? Usage"},{"role":"assistant","content":"`PWN::Engagement.in_scope?`: "}]}

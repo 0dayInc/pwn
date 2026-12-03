@@ -14,6 +14,21 @@ module PWN
     ROOT = File.join(Dir.home, '.pwn', 'engagements')
     ACTIVE_FILE = File.join(ROOT, 'active')
 
+    # A dotted name in free text is a host only when it is not a path segment
+    # (preceded by /), not a method call or index (followed by ( [ { }), not
+    # a file (known extension, or an underscore, which DNS labels cannot
+    # carry), not a one-letter receiver (d.dig, m.upcase) and not an artifact
+    # handle; an IPv4 followed by /n is kept whole as a CIDR so in_scope?
+    # checks the range, not its network address.
+    FREE_TEXT_TARGET_RX = %r{(?<![\w./@:-])((?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?|[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![\w(\[{}-])}
+    FILE_EXTENSIONS = %w[
+      json bin html htm txt js mjs cjs ts tsx jsx css scss log pdf md markdown rb py pyc sh bash zsh yaml yml xml csv tsv
+      png jpg jpeg gif svg ico webp bmp zip tar gz tgz bz2 xz 7z rar pem key crt cer der p12 pfx jks jar war ear class
+      php asp aspx jsp sql db sqlite sqlite3 conf cfg ini env toml lock bak old tmp out err lst dat map wasm so dll exe
+      elf img iso dmp core pcap pcapng har gem gemspec docx xlsx pptx doc xls ppt rtf odt mp3 mp4 wav avi mov woff woff2 ttf
+      eot otf swf dex apk ipa deb rpm msi cab patch diff orig swp pid sock txt~ bin~
+    ].to_set.freeze
+
     public_class_method def self.open(opts = {})
       name = validate_name(name: opts[:name] || opts[:engagement] || 'default')
       FileUtils.mkdir_p(ROOT)
@@ -291,15 +306,27 @@ module PWN
         rescue IPAddr::InvalidAddressError
           candidate
         end
-        (tokens + rest.scan(/(?:\d{1,3}\.){3}\d{1,3}|[A-Za-z0-9.-]+\.[A-Za-z]{2,}/)).reject(&:empty?).uniq
+        (tokens + rest.scan(FREE_TEXT_TARGET_RX).flatten.reject { |tok| file_like?(token: tok) }).reject(&:empty?).uniq
       else
         []
       end
     end
 
+    private_class_method def self.file_like?(opts = {})
+      token = opts[:token].to_s
+      return false if token.match?(%r{\A(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?\z})
+      return true if token.include?('_')
+
+      labels = token.split('.')
+      return true if labels.first.to_s.length == 1
+
+      FILE_EXTENSIONS.include?(labels.last.to_s.downcase)
+    end
+
     private_class_method def self.scope_host(opts = {})
       token = opts[:target].to_s
       return URI.parse(token).hostname.to_s if token.include?('://')
+      return token if token.match?(%r{\A(?:\d{1,3}\.){3}\d{1,3}/\d{1,2}\z})
 
       host = token.split('/').first.to_s
       return host[/\A\[([^\]]+)\]/, 1] if host.start_with?('[')
