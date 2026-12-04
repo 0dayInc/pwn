@@ -20,7 +20,20 @@ module PWN
     # carry), not a one-letter receiver (d.dig, m.upcase) and not an artifact
     # handle; an IPv4 followed by /n is kept whole as a CIDR so in_scope?
     # checks the range, not its network address.
-    FREE_TEXT_TARGET_RX = %r{(?<![\w./@:-])((?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?|[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![\w(\[{}-])}
+    FREE_TEXT_TARGET_RX = %r{(?<![\w./:-])((?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?|[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![\w(\[{}-])}
+    # user@host names a host only behind a remote-login client; everywhere
+    # else (login payloads, wordlists) alice@example.com is an e-mail address.
+    LOGIN_CUE_RX = /\b(?:ssh|scp|sftp|rsync|ftp|telnet|smbclient|rpcclient|psql|mysql|redis-cli|mongosh?)\b[^|;&\n]*@\z/i
+    # Code is full of dotted identifiers (ops.each, sys.stdin, json.tool), so a
+    # dotted name in free text is a host only when its last label is a known
+    # TLD / special-use name, or when a network cue precedes it (user@, a
+    # network client such as nmap/curl/ssh, Host:, --host/-h/--target/-u).
+    HOST_TLDS = %w[
+      com net org io dev app ai co me tv cc info biz xyz cloud online site tech store shop bank security page link
+      us uk de fr jp cn ru br au ca in it nl es se ch no fi dk pl be at cz ie nz za kr mx ar pt tr ua il sg hk tw eu asia
+      gov edu mil int arpa example test local localhost lan home corp internal intranet invalid onion htb thm lab box
+    ].to_set.freeze
+    NETWORK_CUE_RX = /(?:@|\b(?:nmap|masscan|curl|wget|nc|ncat|netcat|ping6?|traceroute|ssh|scp|sftp|telnet|ftp|dig|host|nslookup|whois|nikto|nuclei|ffuf|gobuster|dirb|wfuzz|sqlmap|hydra|medusa|smbclient|rpcclient|enum4linux|snmpwalk|s_client|httpx|whatweb|wpscan|testssl(?:\.sh)?|amass|subfinder|openvpn|scan|probe)\b[^|;&\n]*?|Host:\s*|(?:--host|--target|--url|-h|-t|-u)[\s=])\z/i
     FILE_EXTENSIONS = %w[
       json bin html htm txt js mjs cjs ts tsx jsx css scss log pdf md markdown rb py pyc sh bash zsh yaml yml xml csv tsv
       png jpg jpeg gif svg ico webp bmp zip tar gz tgz bz2 xz 7z rar pem key crt cer der p12 pfx jks jar war ear class
@@ -300,21 +313,44 @@ module PWN
           ' '
         end
         rest = rest.gsub(/(?<![\w:])[\da-f]*:[\da-f:.]+(?:%[\w.-]+)?/i) do |candidate|
+          next candidate unless candidate.match?(/[\da-f]/i)
+
           address = IPAddr.new(candidate)
           tokens << candidate if address.ipv6?
           ' '
         rescue IPAddr::InvalidAddressError
           candidate
         end
-        (tokens + rest.scan(FREE_TEXT_TARGET_RX).flatten.reject { |tok| file_like?(token: tok) }).reject(&:empty?).uniq
+        rest.scan(FREE_TEXT_TARGET_RX) do
+          tok = Regexp.last_match(1)
+          before = Regexp.last_match.pre_match
+          next if file_like?(token: tok)
+          next if before.end_with?('@') && !before.match?(LOGIN_CUE_RX)
+          next unless ipv4_token?(token: tok) || HOST_TLDS.include?(tok.split('.').last.to_s.downcase) || before.match?(NETWORK_CUE_RX)
+
+          tokens << tok
+        end
+        tokens.reject(&:empty?).uniq
       else
         []
       end
     end
 
+    # A shell variable in the authority (http://127.0.0.1:$p/) is not a
+    # parseable URI; the host is still the part before the port.
+    private_class_method def self.url_host(opts = {})
+      URI.parse(opts[:url].to_s).hostname.to_s
+    rescue URI::InvalidURIError
+      opts[:url].to_s[%r{\A[a-z][a-z0-9+.-]*://(?:[^@/\s]*@)?\[?([^\]/:?#\s]+)}i, 1].to_s
+    end
+
+    private_class_method def self.ipv4_token?(opts = {})
+      opts[:token].to_s.match?(%r{\A(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?\z})
+    end
+
     private_class_method def self.file_like?(opts = {})
       token = opts[:token].to_s
-      return false if token.match?(%r{\A(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?\z})
+      return false if ipv4_token?(token: token)
       return true if token.include?('_')
 
       labels = token.split('.')
@@ -325,7 +361,7 @@ module PWN
 
     private_class_method def self.scope_host(opts = {})
       token = opts[:target].to_s
-      return URI.parse(token).hostname.to_s if token.include?('://')
+      return url_host(url: token) if token.include?('://')
       return token if token.match?(%r{\A(?:\d{1,3}\.){3}\d{1,3}/\d{1,2}\z})
 
       host = token.split('/').first.to_s

@@ -3442,8 +3442,9 @@ module PWN
           opts[:runtime].scheduled_calls(opts[:calls], session_id: opts[:session_id], eligible: eligible)
         end
 
+        # A page-by-page read the history can no longer hold gets Progress's redirect, not a dispatch.
         private_class_method def self.dispatch_scheduled(opts = {})
-          opts[:result] || Dispatch.call(tool_call: opts[:tool_call], session_id: opts[:session_id])
+          opts[:result] || Progress.paging_redirect(name: opts[:tool_call].dig(:function, :name), args: opts[:tool_call].dig(:function, :arguments)) || Dispatch.call(tool_call: opts[:tool_call], session_id: opts[:session_id])
         end
 
         private_class_method def self.request_runtime(opts = {})

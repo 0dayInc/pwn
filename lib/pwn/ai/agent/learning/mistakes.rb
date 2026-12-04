@@ -114,7 +114,7 @@ module PWN
             Digest::SHA256.hexdigest("#{tool}|#{klass}|#{norm}")[0, 12]
           end
 
-          HARNESS_DECISION_CODES = %w[SCOPE_DENY ROE_DENY FINDING_INCOMPLETE].freeze
+          HARNESS_DECISION_CODES = %w[SCOPE_DENY ROE_DENY FINDING_INCOMPLETE PAGING_LOOP].freeze
 
           # Supported Method Parameters::
           # bool = PWN::AI::Agent::Learning::Mistakes.harness_decision?(
@@ -1004,7 +1004,7 @@ module PWN
                 error: 'required - raw error text (will be normalised)'
               )
 
-              # True when a raw tool result is a harness decision (SCOPE_DENY, ROE_DENY, FINDING_INCOMPLETE or an identical-payload checkpoint) that is never recorded as a tool failure.
+              # True when a raw tool result is a harness decision (SCOPE_DENY, ROE_DENY, FINDING_INCOMPLETE, PAGING_LOOP or an identical-payload checkpoint) that is never recorded as a tool failure.
               bool = #{self}.harness_decision?(
                 raw: 'required - raw tool result string'
               )

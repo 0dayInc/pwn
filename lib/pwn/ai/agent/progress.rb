@@ -14,6 +14,7 @@ module PWN
         MAX_URLS = 24
         MAX_PATHS = 12
         MAX_BYTES = 1_800
+        PAGE_RUN_LIMIT = 6
         URL_RX = %r{https?://[^\s"'`<>\\)\]\},]+}
         PATH_RX = %r{(?<![\w./-])/(?:tmp|home|opt|var|srv|mnt|root)/[^\s"'`<>:;|&)\]\},]+}
         WRITE_RX = /(?:\btee\b|>|\bcp\b|\bmv\b|\binstall\b|\bdd\b|\s-[oO]\s|--output\b|\s-o[A-Za-z]*\s)/
@@ -39,6 +40,7 @@ module PWN
             written: Set.new,
             findings: 0,
             drafts: {},
+            pages: {},
             artifacts: 0,
             engagement: nil,
             unmet: [],
@@ -78,12 +80,52 @@ module PWN
           end
           note_writes!(ledger: ledger, name: name, args: args, blob: blob, ok: ok)
           note_findings!(ledger: ledger, name: name, result: result, ok: ok)
+          note_pages!(ledger: ledger, name: name, args: args, result: result, ok: ok)
           ledger[:artifacts] += 1 if result.include?('"artifact"') && result.include?('"handle"')
           ledger[:engagement] = args[:name] || args['name'] || ledger[:engagement] || 'open' if name == 'engagement_open' && ok
           ledger[:engagement] = nil if name == 'engagement_close' && ok
           ledger
         rescue StandardError
           current
+        end
+
+        # Supported Method Parameters::
+        # raw = PWN::AI::Agent::Progress.paging_redirect(
+        #   name: 'required - tool about to run',
+        #   args: 'required - its arguments (Hash, or the provider JSON string)',
+        #   keep_pairs: 'optional - tool pairs the history keeps (default ai.agent.history_keep_tool_pairs, then 6)'
+        # )
+        # Reading a large artifact page by page cannot work once the pages
+        # outnumber the tool pairs the history keeps: by page keep_pairs+1 the
+        # first page is gone. After that many pages of one source this returns
+        # the tool result to use instead of dispatching — a redirect to
+        # artifact_grep / a script over the file — or nil.
+
+        public_class_method def self.paging_redirect(opts = {})
+          ledger = current
+          return nil unless ledger && opts[:name].to_s == 'artifact_read'
+
+          args = parse_args(args: opts[:args])
+          source = page_source(args: args)
+          row = ledger[:pages][source]
+          limit = [(opts[:keep_pairs] || configured_keep_pairs || PAGE_RUN_LIMIT).to_i, 2].max
+          return nil unless source && row && row[:count] >= limit && !row[:eof] && !row[:redirected]
+
+          row[:redirected] = true
+          JSON.generate(
+            success: false,
+            code: 'PAGING_LOOP',
+            source: source,
+            pages_read: row[:count],
+            total_bytes: row[:total],
+            error: "[pwn-ai] #{row[:count]} pages of #{source} have been read in this request (#{row[:total] || '?'} bytes total); " \
+                   "pages before the last #{limit} have already left the context, so reading on by hand cannot build a complete picture. " \
+                   'Extract exactly what you need with artifact_grep(pattern:) or a shell/python one-liner over the file (grep, jq, awk), ' \
+                   'pass a larger length to artifact_read for one specific span, or record the finding you already have.',
+            result: { stdout: '', stderr: "paging loop #{source}", exit: 1 }
+          )
+        rescue StandardError
+          nil
         end
 
         # Supported Method Parameters::
@@ -121,6 +163,8 @@ module PWN
           lines << "- files written: #{ledger[:written].to_a.last(MAX_PATHS).join(' ')}" if ledger[:written].any?
           lines << "- findings recorded: #{ledger[:findings]} · engagement: #{ledger[:engagement] || 'none'} · artifacts spilled: #{ledger[:artifacts]}"
           ledger[:drafts].each { |id, missing| lines << "- finding draft #{id} kept, still missing: #{missing.join(', ')}" }
+          paged = ledger[:pages].select { |_, row| row[:count] >= PAGE_RUN_LIMIT }
+          lines << "- paged by hand: #{paged.map { |src, row| "#{src}×#{row[:count]}" }.join(' ')} — use artifact_grep / a script, not more pages" if paged.any?
           lines << "- still unmet: #{ledger[:unmet].join(', ')}" if ledger[:unmet].any?
           nxt = next_step(ledger: ledger)
           lines << "- next: #{nxt}" if nxt
@@ -236,6 +280,44 @@ module PWN
           nil
         end
 
+        private_class_method def self.configured_keep_pairs
+          value = PWN::Config::Env.dig(:ai, :agent, :history_keep_tool_pairs) if defined?(PWN::Config::Env)
+          value.to_i.positive? ? value.to_i : nil
+        rescue StandardError
+          nil
+        end
+
+        private_class_method def self.page_source(opts = {})
+          args = opts[:args]
+          source = args[:handle] || args['handle'] || args[:path] || args['path']
+          source.to_s.empty? ? nil : source.to_s
+        end
+
+        # Pages of one source read so far; an artifact_grep over the same
+        # source means the model switched strategy, so the count restarts.
+        private_class_method def self.note_pages!(opts = {})
+          ledger = opts[:ledger]
+          source = page_source(args: opts[:args])
+          return unless source
+
+          case opts[:name]
+          when 'artifact_grep'
+            ledger[:pages].delete(source)
+          when 'artifact_read'
+            return unless opts[:ok] && !opts[:result].include?('"code":"PAGING_LOOP"')
+
+            parsed = JSON.parse(opts[:result])
+            parsed = {} unless parsed.is_a?(Hash)
+            page = parsed['result'].is_a?(Hash) ? parsed['result'] : parsed
+            row = (ledger[:pages][source] ||= { count: 0, total: nil, eof: false, redirected: false })
+            row[:count] += 1
+            row[:total] = page['total_bytes'] if page['total_bytes']
+            row[:eof] = page['eof'] == true
+          end
+        rescue JSON::ParserError
+          nil
+        end
+
         private_class_method def self.next_step(opts = {})
           ledger = opts[:ledger]
           total = ledger[:tools].values.sum
@@ -292,6 +374,13 @@ module PWN
             #{self}.inject!(
               messages: 'required - provider message Array (mutated in place)',
               min_calls: 'optional - only inject once this many tool calls happened (default 6)'
+            )
+
+            # The tool result to return instead of dispatching an artifact_read that would only page further through a source the history can no longer hold, or nil.
+            raw = #{self}.paging_redirect(
+              name: 'required - tool about to run',
+              args: 'required - its arguments (Hash, or the provider JSON string)',
+              keep_pairs: 'optional - tool pairs the history keeps (default ai.agent.history_keep_tool_pairs, then 6)'
             )
 
             # Replace a long text-only reply that failed the evidence check with its head so it ages out of history.

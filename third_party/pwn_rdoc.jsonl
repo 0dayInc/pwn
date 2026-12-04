@@ -841,14 +841,18 @@
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.authors Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.authors`: Author(s)\n\n0day Inc. <support@0dayinc.com>\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.begin! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.begin!`: Supported Method Parameters\n\nledger = PWN::AI::Agent::Progress.begin!(\n\nrequest: 'required - original request text'\n\n)\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.block Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.block`: Supported Method Parameters\n\ntext = PWN::AI::Agent::Progress.block\n"}]}
+{"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.configured_keep_pairs Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.configured_keep_pairs`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.current Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.current`: Supported Method Parameters\n\nledger = PWN::AI::Agent::Progress.current\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.help Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.help`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.inject! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.inject!`: Supported Method Parameters\n\nPWN::AI::Agent::Progress.inject!(\n\nmessages: 'required - provider message Array (mutated in place)',\nmin_calls: 'optional - only inject once this many tool calls happened (default 6)'\n\n)\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.next_step Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.next_step`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.note! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.note!`: Supported Method Parameters\n\nPWN::AI::Agent::Progress.note!(\n\nname: 'required - tool name that ran',\nargs: 'required - tool arguments (Hash, or the provider JSON string)',\nresult: 'required - raw tool result string'\n\n)\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.note_findings! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.note_findings!`: "}]}
+{"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.note_pages! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.note_pages!`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.note_unmet! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.note_unmet!`: Supported Method Parameters\n\nPWN::AI::Agent::Progress.note_unmet!(\n\nunmet: 'required - Array of completion gaps from the last evidence check'\n\n)\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.note_writes! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.note_writes!`: "}]}
+{"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.page_source Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.page_source`: "}]}
+{"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.paging_redirect Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.paging_redirect`: Supported Method Parameters\n\nraw = PWN::AI::Agent::Progress.paging_redirect(\n\nname: 'required - tool about to run',\nargs: 'required - its arguments (Hash, or the provider JSON string)',\nkeep_pairs: 'optional - tool pairs the history keeps (default ai.agent.history_keep_tool_pairs, then 6)'\n\n) Reading a large artifact page by page cannot work once the pages outnumber the tool pairs the history keeps: by page keep_pairs+1 the first page is gone. After that many pages of one source this returns the tool result to use instead of dispatching — a redirect to artifact_grep / a script over the file — or nil.\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.parse_args Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.parse_args`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.reset! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.reset!`: Supported Method Parameters\n\nPWN::AI::Agent::Progress.reset!\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.success? Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.success?`: "}]}
@@ -3435,6 +3439,7 @@
 {"messages":[{"role":"user","content":"PWN::Engagement.help Usage"},{"role":"assistant","content":"`PWN::Engagement.help`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.hosts Usage"},{"role":"assistant","content":"`PWN::Engagement.hosts`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.in_scope? Usage"},{"role":"assistant","content":"`PWN::Engagement.in_scope?`: "}]}
+{"messages":[{"role":"user","content":"PWN::Engagement.ipv4_token? Usage"},{"role":"assistant","content":"`PWN::Engagement.ipv4_token?`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.load_roe Usage"},{"role":"assistant","content":"`PWN::Engagement.load_roe`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.merge_scan Usage"},{"role":"assistant","content":"`PWN::Engagement.merge_scan`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.open Usage"},{"role":"assistant","content":"`PWN::Engagement.open`: "}]}
@@ -3447,6 +3452,7 @@
 {"messages":[{"role":"user","content":"PWN::Engagement.scope_targets Usage"},{"role":"assistant","content":"`PWN::Engagement.scope_targets`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.status Usage"},{"role":"assistant","content":"`PWN::Engagement.status`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.storage_name Usage"},{"role":"assistant","content":"`PWN::Engagement.storage_name`: "}]}
+{"messages":[{"role":"user","content":"PWN::Engagement.url_host Usage"},{"role":"assistant","content":"`PWN::Engagement.url_host`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.validate_name Usage"},{"role":"assistant","content":"`PWN::Engagement.validate_name`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement.warn_unless_in_scope Usage"},{"role":"assistant","content":"`PWN::Engagement.warn_unless_in_scope`: "}]}
 {"messages":[{"role":"user","content":"PWN::Engagement::Memory.authors Usage"},{"role":"assistant","content":"`PWN::Engagement::Memory.authors`: "}]}

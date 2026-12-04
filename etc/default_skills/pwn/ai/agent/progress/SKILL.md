@@ -36,6 +36,7 @@ PWN::AI::Agent::Progress.begin!(opts)
 - `begin!`
 - `current`
 - `note!`
+- `paging_redirect`
 - `note_unmet!`
 - `block`
 - `inject!`
