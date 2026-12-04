@@ -114,19 +114,22 @@ module PWN
             Digest::SHA256.hexdigest("#{tool}|#{klass}|#{norm}")[0, 12]
           end
 
-          POLICY_DENY_CODES = %w[SCOPE_DENY ROE_DENY].freeze
+          HARNESS_DECISION_CODES = %w[SCOPE_DENY ROE_DENY FINDING_INCOMPLETE].freeze
 
           # Supported Method Parameters::
-          # bool = PWN::AI::Agent::Learning::Mistakes.policy_denial?(
+          # bool = PWN::AI::Agent::Learning::Mistakes.harness_decision?(
           #   raw: 'required - raw tool result string'
           # )
-          # A scope/RoE refusal is the harness declining an action, not the tool
-          # failing: it must never become a failure signature that the
-          # extinguish rule later uses to forbid a correct command.
+          # A scope/RoE refusal, an identical-payload checkpoint or an
+          # incomplete finding contract is the harness answering, not the tool
+          # failing: none may become a failure signature that the extinguish
+          # rule later uses to forbid the very tool the deliverable needs.
 
-          public_class_method def self.policy_denial?(opts = {})
+          public_class_method def self.harness_decision?(opts = {})
             raw = opts[:raw].to_s
-            POLICY_DENY_CODES.any? { |code| raw.include?("\"code\":\"#{code}\"") }
+            return true if raw.include?('"checkpoint":true')
+
+            HARNESS_DECISION_CODES.any? { |code| raw.include?("\"code\":\"#{code}\"") }
           end
 
           public_class_method def self.error_class(opts = {})
@@ -1001,8 +1004,8 @@ module PWN
                 error: 'required - raw error text (will be normalised)'
               )
 
-              # True when a raw tool result is a scope/RoE refusal (SCOPE_DENY, ROE_DENY): a harness decision that is never recorded as a tool failure.
-              bool = #{self}.policy_denial?(
+              # True when a raw tool result is a harness decision (SCOPE_DENY, ROE_DENY, FINDING_INCOMPLETE or an identical-payload checkpoint) that is never recorded as a tool failure.
+              bool = #{self}.harness_decision?(
                 raw: 'required - raw tool result string'
               )
 

@@ -8,9 +8,12 @@ describe 'PWN::AI::Agent::Tools finding_record' do
     load '/opt/pwn/lib/pwn/ai/agent/tools/finding_record.rb'
   end
 
-  it 'rejects missing PoC even with legacy artifacts at the agent boundary' do
+  it 'reports a missing PoC as an incomplete contract (not a tool failure) even with legacy artifacts at the agent boundary' do
+    stub_const('PWN::Triage::Findings::DRAFTS_FILE', File.join(Dir.mktmpdir, 'finding_drafts.jsonl'))
     handler = PWN::AI::Agent::Registry.lookup(name: 'finding_record').handler
-    expect { handler.call('title' => 'fixture', 'poc_artifacts' => ['/tmp/legacy']) }.to raise_error(ArgumentError)
+    incomplete = handler.call('title' => 'fixture', 'poc_artifacts' => ['/tmp/legacy'])
+    expect(incomplete).to include(success: false, code: 'FINDING_INCOMPLETE')
+    expect(incomplete[:missing]).to include(:poc, :cwe, :evidence)
     fields = PWN::AI::Agent::Registry.lookup(name: 'finding_record').schema[:parameters][:properties]
     expect(fields.keys).to include(:cwe, :cvss_score, :cvss_vector, :evidence_paths, :artifact_handles, :severity_justification, :reproduction_steps, :attack_chain_refs, :remediation, :confidence)
     contract = PWN::AI::Agent::Registry.lookup(name: 'finding_record').schema[:parameters][:anyOf]
@@ -39,9 +42,12 @@ describe 'PWN::AI::Agent::Tools finding_record' do
                                 scope_path: File.join(dir, 'absent.yaml'), session_id: 'fixture'
                               ), symbolize_names: true)
       expect(dispatched.dig(:result, :evidence_artifacts, 0)).to include(handle: artifact[:handle], sha256: artifact[:sha256])
+      stub_const('PWN::Triage::Findings::DRAFTS_FILE', File.join(dir, 'finding_drafts.jsonl'))
       %i[severity_justification reproduction_steps].each do |key|
         expect(schema.valid?(JSON.parse(JSON.generate(args.except(key))))).to be(false)
-        expect { tool.handler.call(args.except(key)) }.to raise_error(ArgumentError, /#{key}/)
+        incomplete = tool.handler.call(args.except(key))
+        expect(incomplete[:code]).to eq('FINDING_INCOMPLETE')
+        expect(incomplete[:missing]).to eq([key])
       end
     end
   end

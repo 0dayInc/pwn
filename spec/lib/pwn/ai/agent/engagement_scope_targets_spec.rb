@@ -73,14 +73,16 @@ RSpec.describe PWN::Engagement, 'scope guard reads network targets only' do
     end
   end
 
-  describe 'policy denials and the mistakes ledger' do
-    it 'recognises scope and RoE refusals as harness decisions, and the loop keeps them out of the failure ledger' do
+  describe 'harness decisions and the mistakes ledger' do
+    it 'recognises scope/RoE refusals, checkpoints and incomplete finding contracts, and the loop keeps them out of the failure ledger' do
       mistakes = PWN::AI::Agent::Learning::Mistakes
-      expect(mistakes.policy_denial?(raw: '{"success":false,"error":"out_of_scope: 8.8.8.8","code":"SCOPE_DENY","violating":["8.8.8.8"]}')).to be(true)
-      expect(mistakes.policy_denial?(raw: '{"success":false,"error":"roe_deny: technique dos","code":"ROE_DENY"}')).to be(true)
-      expect(mistakes.policy_denial?(raw: '{"success":false,"error":"Errno::ENOENT"}')).to be(false)
+      expect(mistakes.harness_decision?(raw: '{"success":false,"error":"out_of_scope: 8.8.8.8","code":"SCOPE_DENY","violating":["8.8.8.8"]}')).to be(true)
+      expect(mistakes.harness_decision?(raw: '{"success":false,"error":"roe_deny: technique dos","code":"ROE_DENY"}')).to be(true)
+      expect(mistakes.harness_decision?(raw: '{"success":false,"checkpoint":true,"payload_hash":"11335c848f4925d3","error":"checkpoint: identical finding_report payload"}')).to be(true)
+      expect(mistakes.harness_decision?(raw: '{"success":false,"code":"FINDING_INCOMPLETE","draft_id":"abc","missing":["confidence"]}')).to be(true)
+      expect(mistakes.harness_decision?(raw: '{"success":false,"error":"Errno::ENOENT"}')).to be(false)
       src = File.read(PWN::AI::Agent::Loop.method(:run).source_location.first)
-      expect(src).to include("!Learning::Mistakes.policy_denial?(raw: raw)\n")
+      expect(src).to include("!Learning::Mistakes.harness_decision?(raw: raw)\n")
     end
   end
 end

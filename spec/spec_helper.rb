@@ -50,6 +50,7 @@ RSpec.configure do |config|
     # to the operator's real ledger, sandboxed or not.
     stub_const('PWN::AI::Agent::Metrics::MISSION_FILE', File.join(@pwn_spec_backup_root, 'mission_metrics.jsonl')) if defined?(PWN::AI::Agent::Metrics::MISSION_FILE)
     stub_const('PWN::AI::Agent::Metrics::TOOL_METRICS_FILE', File.join(@pwn_spec_backup_root, 'tool_metrics.jsonl')) if defined?(PWN::AI::Agent::Metrics::TOOL_METRICS_FILE)
+    stub_const('PWN::Triage::Findings::DRAFTS_FILE', File.join(@pwn_spec_backup_root, 'finding_drafts.jsonl')) if defined?(PWN::Triage::Findings::DRAFTS_FILE)
   end
 
   config.after(:each) do

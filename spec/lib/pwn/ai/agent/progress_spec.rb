@@ -25,7 +25,7 @@ describe PWN::AI::Agent::Progress do
     shell('curl -s http://127.0.0.1/login.html -o /tmp/sb/login.html')
     shell('ls /nope', '{"success":false,"error":"missing"}')
     described_class.note!(name: 'engagement_open', args: { name: 'sb' }, result: '{"success":true}')
-    described_class.note!(name: 'finding_record', args: { title: 'IDOR' }, result: '{"success":true,"id":"f1"}')
+    described_class.note!(name: 'finding_record', args: { title: 'IDOR' }, result: '{"success":true,"result":{"id":"f1","claimed_severity":"high"}}')
     described_class.note!(name: 'finding_record', args: { title: 'bad' }, result: '{"success":false,"error":"evidence required"}')
     described_class.note!(name: 'finding_report', args: { format: 'pdf', path: '/tmp/sb/report.pdf' }, result: '{"path":"/tmp/sb/report.pdf","bytes":10}')
     ledger = described_class.current

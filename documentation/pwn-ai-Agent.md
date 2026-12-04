@@ -583,7 +583,8 @@ after upgrading these files.
  `ai.agent.skill_rag`; the names land on the mission row as `skills_loaded`) ·
  LEARNING (outcomes sharing the request's words first) · **KNOWN MISTAKES / KNOWN FIXES** ·
  **PROGRESS** (in the message history, not the system prompt: `PWN::AI::Agent::Progress`
- re-injects the host-owned ledger of this request's dispatches after every history compaction) ·
+ re-injects the host-owned ledger of this request's dispatches after every history compaction,
+ including every open finding draft and the exact `finding_record` call that completes it) ·
  **MISSION PRIORS** (act/recon requests only: what host-verified completions of
  requests like this one cost, used and loaded, from the mission ledger; advisory, never a
  goal) · TOOL EFFECTIVENESS (**per-engine**) · **POLICY** (live Q / REINFORCE snapshot,

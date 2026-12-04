@@ -72,17 +72,35 @@ PWN::AI::Agent::Registry.register(
     args = args.transform_keys(&:to_sym)
     op = (args[:op] || 'record').to_s
     if %w[record chain].include?(op)
-      raise ArgumentError, 'severity_justification must be a nonempty string' unless args[:severity_justification].is_a?(String) && !args[:severity_justification].strip.empty?
-      raise ArgumentError, 'reproduction_steps are required' unless args.key?(:reproduction_steps) && !args[:reproduction_steps].nil?
+      # A draft id merges the earlier payload under the new fields, so a retry
+      # only has to supply what was reported missing.
+      draft = PWN::Triage::Findings.draft_load(id: args[:id])
+      args = draft[:fields].merge(args.except(:id)) if draft
+      args[:attack_chain_refs] = [] unless args.key?(:attack_chain_refs)
+      gaps = PWN::Triage::Findings.contract_gaps(args)
+      if gaps[:missing].any? || gaps[:invalid].any?
+        kept = PWN::Triage::Findings.draft_save(args.merge(id: draft ? draft[:id] : nil))
+        next {
+          success: false,
+          code: 'FINDING_INCOMPLETE',
+          draft_id: kept[:id],
+          missing: gaps[:missing],
+          invalid: gaps[:invalid],
+          kept: kept[:fields].keys,
+          next: "call finding_record again with op=#{op}, id=#{kept[:id]} and only the missing or corrected fields; the draft is kept until it records"
+        }
+      end
     end
     case op
     when 'query'
-      PWN::Triage::Findings.query(args)
+      { findings: PWN::Triage::Findings.query(args), drafts: PWN::Triage::Findings.drafts(args.slice(:engagement_id)) }
     when 'chain'
       parent = args[:parent_id].to_s
       raise ArgumentError, 'parent_id is required' if parent.empty?
 
-      PWN::Triage::Findings.record_structured(args.merge(attack_chain_refs: (Array(args[:attack_chain_refs]) + [parent]).uniq))
+      row = PWN::Triage::Findings.record_structured(args.merge(attack_chain_refs: (Array(args[:attack_chain_refs]) + [parent]).uniq))
+      PWN::Triage::Findings.draft_delete(id: draft[:id]) if draft
+      row
     when 'export'
       PWN::Triage::Findings.render(args)
     when 'verify'
@@ -96,7 +114,9 @@ PWN::AI::Agent::Registry.register(
     when 'gaps'
       PWN::Triage::Findings.issue_work_gaps(args)
     when 'record'
-      PWN::Triage::Findings.record_structured(args)
+      row = PWN::Triage::Findings.record_structured(args)
+      PWN::Triage::Findings.draft_delete(id: draft[:id]) if draft
+      row
     else
       raise ArgumentError, "unknown finding operation: #{op}"
     end
