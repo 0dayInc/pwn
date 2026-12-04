@@ -67,7 +67,11 @@ module PWN
         err = opts[:error]
         msg = err.respond_to?(:message) ? err.message.to_s : err.to_s
         msg = opts[:message].to_s if msg.empty?
-        msg.match?(/HTTP 50[234]|Gateway Time-out|stream absolute timeout|ReadTimeout|::Net::ReadTimeout|Timed out reading/i)
+        # A stream that stops before its terminal frame (Ollama reloading the
+        # model, a reset mid-reply) is as transient as a 504: retry the same
+        # payload instead of ending the mission with no final text.
+        msg.match?(/HTTP 50[234]|Gateway Time-out|stream absolute timeout|ReadTimeout|::Net::ReadTimeout|Timed out reading/i) ||
+          msg.match?(/incomplete (?:native |openai-compat )?stream|malformed native stream|missing terminal (?:done frame|event)|end of file reached|unexpected EOF|Connection reset|Broken pipe|ECONNRESET|EPIPE/i)
       rescue StandardError
         false
       end

@@ -26,7 +26,12 @@ RSpec.describe PWN::Engagement, 'scope guard reads network targets only' do
     { code: "require 'json'\nd = JSON.parse(File.read('/tmp/securebank_pentest/recon/swagger.json'))\nputs d['paths'].keys" },
     { command: 'cat site.js main.js login.html; ls -la sbtest.json; python3 parse.py; tar xzf recon.tar.gz' },
     { command: 'nmap -sV -p- 127.0.0.1/32; curl -s http://localhost:8080/api/Auth/Login' },
-    { query: 'securebank swagger.json endpoints' }
+    { query: 'securebank swagger.json endpoints' },
+    { command: 'for p in 1080 5000; do curl -sS -i --max-time 15 "http://127.0.0.1:$p/" | head -20; done' },
+    { command: "python3 -c \"import sys\nfor line in sys.stdin:\n    print('###', name, '::', cmd.replace(chr(92)+'n', ' | '))\" < session_dump.txt" },
+    { code: "ops.each do |o|\n  puts o\nend\nPWN::Plugins::TransparentBrowser.open(browser_type: :headless)\nself.class.name" },
+    { command: 'curl -s http://127.0.0.1:5000/swagger/v1/swagger.json | python3 -m json.tool | head' },
+    { command: %q(curl -s -d '{"userName":"alice@example.com","password":"x"}' -H 'Content-Type: application/json' http://127.0.0.1/api/Auth/Login) }
   ].each do |args|
     it "lets local files, artifact handles and in-scope targets through: #{args.values.first.to_s[0, 48]}" do
       expect(described_class.deny_if_out_of_scope(args: args)).to be_nil
@@ -41,6 +46,10 @@ RSpec.describe PWN::Engagement, 'scope guard reads network targets only' do
     expect(described_class.deny_if_out_of_scope(args: { host: 'first.example' })).to include(violating: ['first.example'])
     expect(described_class.deny_if_out_of_scope(args: { url: 'https://[2001:db8:2::42]:8443/path' })).to include(code: 'SCOPE_DENY')
     expect(described_class.deny_if_out_of_scope(args: { host: 'swagger.json' })).to include(violating: ['swagger.json'])
+    expect(described_class.deny_if_out_of_scope(command: 'ssh root@jump.corp')).to include(violating: ['jump.corp'])
+    expect(described_class.deny_if_out_of_scope(command: 'nikto -h intranet.acme.internal')).to include(violating: ['intranet.acme.internal'])
+    expect(described_class.deny_if_out_of_scope(command: 'probe [2001:db8:2::42]:443')).to include(code: 'SCOPE_DENY')
+    expect(described_class.deny_if_out_of_scope(command: "puts '::'")).to be_nil
   end
 
   it 'treats a CIDR inside the engagement range as in scope and its network address as the range' do

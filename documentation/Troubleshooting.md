@@ -147,9 +147,13 @@ were refused as out-of-scope hosts, `engagement_open`'s own arguments were
 judged against the *previous* engagement (so re-scoping always failed), and
 each refusal was recorded as a tool failure that the extinguish rule then
 used to forbid the correct command. `PWN::Engagement.scope_targets` now reads
-URLs, typed `host`/`url`/`target` fields, bare IPv4/IPv6 and dotted names
-that are not path segments, method calls, files or one-letter receivers; an
-IPv4 CIDR is checked as a range; `engagement_*` tools are not scope-checked;
+URLs (a `$port` variable in the authority no longer hides the host), typed
+`host`/`url`/`target` fields, bare IPv4/IPv6 (a bare `::` is not an address)
+and dotted names only when their last label is a known TLD / special-use
+name or a network cue precedes them (`nmap`, `curl`, `ssh user@`, `Host:`,
+`--host`); `ops.each`, `sys.stdin`, `json.tool` and an e-mail address in a
+login payload are not hosts; an IPv4 CIDR is checked as a range;
+`engagement_*` tools are not scope-checked;
 and `SCOPE_DENY` / `ROE_DENY` results are policy decisions
 (`Mistakes.harness_decision?`), never failure signatures. A `SCOPE_DENY` you
 still see names a real network target outside `scope_cidrs` /
@@ -177,6 +181,34 @@ longer "extinguish" `finding_report` or `finding_record` by calling them
 while it has nothing recorded. Evidence must still be real: existing absolute
 files (write them under the runtime workspace or the deliverable directory
 first) or `artifact_handles` from earlier tool results.
+
+## Mission ends with `Ollama incomplete native stream … missing terminal done frame`
+
+A provider stream that stops before its terminal frame (Ollama reloading the
+model under memory pressure, a connection reset mid-reply) used to propagate
+out of `Loop.run` as a `RuntimeError`, ending the mission with no final text
+after however many hours it had run. `PWN::AI::HttpRetry.retryable?` now
+classes truncated / malformed streams, `end of file reached`, `Connection
+reset` and `Broken pipe` as transient, so both retry layers
+(`RequestRuntime#call` with backoff, then `Loop`'s engine-blip path) resend
+the same payload like they do for a 504. If the error persists through every
+attempt the run still ends with `[pwn-ai] engine hop failed after N tries: …`
+as its final text.
+
+## `PAGING_LOOP`: artifact_read answered with a redirect
+
+The history keeps `ai.agent.history_keep_tool_pairs` (6) tool pairs, so a
+model that reads a 50 KB file in 1 KB `artifact_read` pages has lost page 1
+by page 7 and can never assemble the whole; mission 74872852 paged one file
+231 times. After that many pages of one handle or path in a request,
+`PWN::AI::Agent::Progress.paging_redirect` answers the next page with
+`{"success":false,"code":"PAGING_LOOP",…}` naming the source, the pages read
+and the total size, and points to `artifact_grep(pattern:)`, a shell/python
+one-liner over the file, a larger `length` for one span, or recording the
+finding already in hand. It fires once per source, resets after an
+`artifact_grep` of that source, never fires once `eof` was reached, and is a
+harness decision (not a failure signature). The PROGRESS ledger lists such
+sources as `paged by hand: <source>×N`.
 
 ## Long mission keeps re-fetching the same pages
 

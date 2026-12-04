@@ -203,6 +203,16 @@ with what it lacks and the exact next call. Without this a 32k local model
 rediscovers the twelve-field contract one `ArgumentError` per hop, loses the
 finding each time, and the deliverable never gets its first row.
 
+Two more host-side guards keep a long mission alive and moving. A truncated
+provider stream (`Ollama incomplete native stream … missing terminal done
+frame`, a reset mid-reply) is transient in `HttpRetry.retryable?`, so both
+retry layers resend the payload instead of letting the exception end the
+run. And because the history keeps only `history_keep_tool_pairs` tool
+pairs, `Progress.paging_redirect` answers the (keep_pairs+1)th
+`artifact_read` page of one source with a `PAGING_LOOP` redirect to
+`artifact_grep` / a script / one larger span — paging a 50 KB file in 1 KB
+steps can never assemble the whole, and one mission spent 231 hops trying.
+
 ## 3. The mission efficiency loop
 
 Record. `PWN::AI::Agent::Metrics.mission_begin!` installs per-mission
