@@ -38,6 +38,7 @@ module PWN
             hosts: Set.new,
             written: Set.new,
             findings: 0,
+            drafts: {},
             artifacts: 0,
             engagement: nil,
             unmet: [],
@@ -76,7 +77,7 @@ module PWN
             ledger[:hosts] << host if host
           end
           note_writes!(ledger: ledger, name: name, args: args, blob: blob, ok: ok)
-          ledger[:findings] += 1 if name == 'finding_record' && ok
+          note_findings!(ledger: ledger, name: name, result: result, ok: ok)
           ledger[:artifacts] += 1 if result.include?('"artifact"') && result.include?('"handle"')
           ledger[:engagement] = args[:name] || args['name'] || ledger[:engagement] || 'open' if name == 'engagement_open' && ok
           ledger[:engagement] = nil if name == 'engagement_close' && ok
@@ -119,6 +120,7 @@ module PWN
           lines << "- hosts touched: #{ledger[:hosts].to_a.join(' ')}" if ledger[:hosts].any?
           lines << "- files written: #{ledger[:written].to_a.last(MAX_PATHS).join(' ')}" if ledger[:written].any?
           lines << "- findings recorded: #{ledger[:findings]} · engagement: #{ledger[:engagement] || 'none'} · artifacts spilled: #{ledger[:artifacts]}"
+          ledger[:drafts].each { |id, missing| lines << "- finding draft #{id} kept, still missing: #{missing.join(', ')}" }
           lines << "- still unmet: #{ledger[:unmet].join(', ')}" if ledger[:unmet].any?
           nxt = next_step(ledger: ledger)
           lines << "- next: #{nxt}" if nxt
@@ -214,10 +216,34 @@ module PWN
           opts[:blob].scan(PATH_RX).each { |path| ledger[:written] << path }
         end
 
+        # Only a recorded row (it carries claimed_severity) counts as a finding;
+        # a query, an export or an incomplete payload does not. Incomplete
+        # payloads are kept host-side as drafts, so the ledger names what each
+        # one still lacks instead of letting the model hunt for lost findings.
+        private_class_method def self.note_findings!(opts = {})
+          ledger = opts[:ledger]
+          return unless opts[:name] == 'finding_record'
+
+          result = opts[:result].to_s
+          if result.include?('"code":"FINDING_INCOMPLETE"')
+            parsed = JSON.parse(result)
+            ledger[:drafts][parsed['draft_id'].to_s] = Array(parsed['missing']).map(&:to_s) + Array(parsed['invalid']&.keys).map(&:to_s)
+          elsif opts[:ok] && result.include?('"claimed_severity"')
+            ledger[:findings] += 1
+            ledger[:drafts].delete_if { |id, _| result.include?(id) }
+          end
+        rescue JSON::ParserError
+          nil
+        end
+
         private_class_method def self.next_step(opts = {})
           ledger = opts[:ledger]
           total = ledger[:tools].values.sum
           deliverable = ledger[:unmet].find { |row| row.start_with?('deliverable_missing:') }&.split(':', 2)&.last
+          if ledger[:drafts].any?
+            id, missing = ledger[:drafts].first
+            return "finish finding draft #{id}: finding_record(op: 'record', id: '#{id}', #{missing.join(', ')}) — nothing else is needed again"
+          end
           if ledger[:findings].zero? && total >= 12 && ledger[:request].match?(/vulnerab|pentest|exploit|assess|audit|security|bug|cve/i)
             tail = deliverable ? " then finding_report(format: 'pdf', path: '#{deliverable}')" : ''
             return "record each issue you have already confirmed with finding_record (evidence = the exact request/response), verify it, #{tail.strip}".sub(/, \z/, '.')

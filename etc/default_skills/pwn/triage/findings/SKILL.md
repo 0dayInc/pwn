@@ -34,6 +34,11 @@ PWN::Triage::Findings.required_bins(opts)
 ## Public methods
 
 - `required_bins`
+- `contract_gaps`
+- `draft_save`
+- `draft_load`
+- `draft_delete`
+- `drafts`
 - `record_structured`
 - `record`
 - `evidence_verify`

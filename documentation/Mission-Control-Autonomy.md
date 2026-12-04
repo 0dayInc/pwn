@@ -188,9 +188,20 @@ dotted names that are not path segments, method calls, files or one-letter
 receivers; an IPv4 CIDR is checked as a range. `engagement_*` arguments
 define the scope and are not checked against the previous one, and a
 `SCOPE_DENY` / `ROE_DENY` result is a policy decision
-(`Learning::Mistakes.policy_denial?`), never a failure signature — otherwise
+(`Learning::Mistakes.harness_decision?`), never a failure signature — otherwise
 one mission's local-file commands become the next mission's "extinguished"
-list.
+list. Identical-payload checkpoints and `FINDING_INCOMPLETE` answers are
+classed the same way.
+
+The evidence contract is strict but never lossy. `finding_record` reports
+every gap in one answer (`missing`, `invalid` with the accepted value, e.g.
+the CVSS score the vector computes to) and keeps the payload as a host-owned
+draft (`PWN::Triage::Findings.drafts`, `~/.pwn/finding_drafts.jsonl`); the
+retry carries `id=<draft_id>` plus only the missing fields, `op=query`
+returns `{findings:, drafts:}`, and the PROGRESS ledger shows each open draft
+with what it lacks and the exact next call. Without this a 32k local model
+rediscovers the twelve-field contract one `ArgumentError` per hop, loses the
+finding each time, and the deliverable never gets its first row.
 
 ## 3. The mission efficiency loop
 

@@ -12,9 +12,184 @@ module PWN
     # Persistent finding rows for pwn-ai (title, severity, host, evidence, PoC).
     module Findings
       FILE = File.join(Dir.home, '.pwn', 'findings.jsonl')
+      # Incomplete finding_record payloads are kept here (host-owned) until the
+      # missing fields arrive, so a model never loses a finding to validation.
+      DRAFTS_FILE = File.join(Dir.home, '.pwn', 'finding_drafts.jsonl')
+      REQUIRED_TEXT = %i[title cwe cvss_vector affected_asset poc remediation severity_justification].freeze
+      CVSS_METRICS = { 'AV' => %w[N A L P], 'AC' => %w[L H], 'PR' => %w[N L H], 'UI' => %w[N R],
+                       'S' => %w[U C], 'C' => %w[N L H], 'I' => %w[N L H], 'A' => %w[N L H] }.freeze
 
       public_class_method def self.required_bins
         []
+      end
+
+      # Every problem with a finding_record payload at once — missing fields,
+      # invalid values (with the value that would be accepted, e.g. the CVSS
+      # score the vector computes to) and evidence that cannot be resolved —
+      # instead of one ArgumentError per round trip. Empty when the payload
+      # would record.
+      public_class_method def self.contract_gaps(opts = {})
+        opts = opts.transform_keys(&:to_sym)
+        opts[:affected_asset] ||= opts[:target]
+        opts[:poc] ||= opts[:repro_cmd]
+        missing = REQUIRED_TEXT.reject { |key| opts[key].is_a?(String) && !opts[key].strip.empty? }
+        invalid = {}
+        invalid[:cwe] = 'must be CWE-<positive integer>, e.g. CWE-639' if opts[:cwe].is_a?(String) && !opts[:cwe].match?(/\ACWE-[1-9]\d*\z/)
+        engagement = opts[:engagement_id].to_s
+        invalid[:engagement_id] = 'must be a simple identifier' unless engagement.empty? || engagement.match?(/\A[a-zA-Z0-9_-]+\z/)
+        cvss_gaps(fields: opts, missing: missing, invalid: invalid)
+        confidence = opts[:confidence]
+        if confidence.nil?
+          missing << :confidence
+        elsif !(confidence.is_a?(Numeric) && confidence.finite? && confidence.between?(0, 1))
+          invalid[:confidence] = 'must be a number in 0..1'
+        end
+        steps = opts[:reproduction_steps]
+        if steps.nil?
+          missing << :reproduction_steps
+        elsif !(steps.is_a?(Array) && !steps.empty? && steps.all? { |step| step.is_a?(String) && !step.strip.empty? })
+          invalid[:reproduction_steps] = 'must be a nonempty Array of nonempty strings'
+        end
+        refs = opts[:attack_chain_refs]
+        if refs.nil?
+          missing << :attack_chain_refs
+        else
+          rows = report.select { |row| engagement_scope(row) == engagement_scope(opts) }
+          invalid[:attack_chain_refs] = 'must be an Array of existing finding IDs in this engagement ([] when this is the first finding)' unless refs.is_a?(Array) && refs.all? { |id| id.is_a?(String) && rows.any? { |row| row[:id] == id } }
+        end
+        evidence_gaps(fields: opts, missing: missing, invalid: invalid)
+        { missing: missing.uniq, invalid: invalid }
+      end
+
+      # Keep an incomplete payload host-side under a draft id; a later
+      # finding_record with that id merges the new fields over it.
+      public_class_method def self.draft_save(opts = {})
+        opts = opts.transform_keys(&:to_sym)
+        drafts = drafts_all
+        id = opts[:id].to_s
+        id = SecureRandom.hex(6) if id.empty? || drafts.none? { |row| row[:id] == id }
+        fields = opts.except(:id, :op, :missing, :invalid).compact
+        row = { id: id, engagement_id: opts[:engagement_id].to_s, updated_at: Time.now.utc.iso8601, fields: fields }
+        rows = drafts.reject { |draft| draft[:id] == id } + [row]
+        persist_drafts(rows: rows)
+        row
+      end
+
+      public_class_method def self.draft_load(opts = {})
+        id = opts[:id].to_s
+        return nil if id.empty?
+
+        drafts_all.find { |row| row[:id] == id }
+      end
+
+      public_class_method def self.draft_delete(opts = {})
+        id = opts[:id].to_s
+        rows = drafts_all.reject { |row| row[:id] == id }
+        persist_drafts(rows: rows)
+        id
+      end
+
+      # Drafts for an engagement (all when engagement_id is omitted), each with
+      # the gaps still open, so "where are my findings" has an answer.
+      public_class_method def self.drafts(opts = {})
+        rows = drafts_all
+        rows = rows.select { |row| row[:engagement_id].to_s == opts[:engagement_id].to_s } if opts.key?(:engagement_id)
+        rows.map do |row|
+          gaps = contract_gaps(row[:fields].merge(engagement_id: row[:engagement_id]))
+          { id: row[:id], engagement_id: row[:engagement_id], title: row[:fields][:title], updated_at: row[:updated_at], missing: gaps[:missing], invalid: gaps[:invalid] }
+        end
+      end
+
+      private_class_method def self.drafts_all
+        return [] unless File.file?(DRAFTS_FILE)
+
+        File.readlines(DRAFTS_FILE).filter_map do |ln|
+          row = JSON.parse(ln, symbolize_names: true)
+          row[:fields] = (row[:fields] || {}).transform_keys(&:to_sym)
+          row
+        rescue JSON::ParserError
+          nil
+        end
+      end
+
+      private_class_method def self.persist_drafts(opts = {})
+        FileUtils.mkdir_p(File.dirname(DRAFTS_FILE), mode: 0o700)
+        File.open(DRAFTS_FILE, File::RDWR | File::CREAT, 0o600) do |file|
+          file.flock(File::LOCK_EX)
+          file.rewind
+          file.truncate(0)
+          Array(opts[:rows]).each { |row| file.puts(JSON.generate(row)) }
+          file.flush
+        end
+      end
+
+      private_class_method def self.cvss_gaps(opts = {})
+        missing = opts[:missing]
+        invalid = opts[:invalid]
+        vector = opts[:fields][:cvss_vector]
+        score = opts[:fields][:cvss_score]
+        missing << :cvss_score if score.nil?
+        invalid[:cvss_score] = 'must be a number in 0..10' if !score.nil? && !(score.is_a?(Numeric) && score.finite? && score.between?(0, 10))
+        return unless vector.is_a?(String) && !vector.strip.empty?
+
+        calculated = cvss_base_score(vector: vector)
+        if calculated.nil?
+          invalid[:cvss_vector] = 'must be a complete CVSS 3.0/3.1 base vector, e.g. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N'
+        elsif score.is_a?(Numeric) && score != calculated
+          invalid[:cvss_score] = "must be #{calculated} for #{vector}"
+        end
+      end
+
+      private_class_method def self.evidence_gaps(opts = {})
+        missing = opts[:missing]
+        invalid = opts[:invalid]
+        paths = opts[:fields][:evidence_paths]
+        handles = opts[:fields][:artifact_handles]
+        if (paths.nil? || (paths.is_a?(Array) && paths.empty?)) && (handles.nil? || (handles.is_a?(Array) && handles.empty?))
+          missing << :evidence
+          invalid[:evidence] = 'pass artifact_handles (the handle of the tool result that demonstrated the issue, e.g. "20261203_234631_a9a066d4/a27e6adf.bin") or evidence_paths (existing absolute files under the runtime workspace or the deliverable directory)'
+          return
+        end
+        unless paths.nil?
+          bad = paths.is_a?(Array) ? paths.reject { |path| path.is_a?(String) && path.start_with?('/') && File.file?(path) && File.readable?(path) } : [paths]
+          invalid[:evidence_paths] = "not existing readable absolute files: #{bad.map(&:to_s).first(5).join(', ')} — write the evidence first (workspace or deliverable directory) or use artifact_handles" unless bad.empty?
+        end
+        return if handles.nil?
+
+        unless handles.is_a?(Array)
+          invalid[:artifact_handles] = 'must be an Array of handles'
+          return
+        end
+        handles.each do |item|
+          descriptor = item.is_a?(Hash) ? item.transform_keys(&:to_sym) : { handle: item }
+          kind = descriptor[:kind] || 'evidence'
+          invalid[:artifact_handles] = 'kind must be pcap, screenshot, crash, poc or evidence' unless %w[pcap screenshot crash poc evidence].include?(kind)
+          PWN::Runtime::ArtifactRegistry.resolve(handle: descriptor[:handle], sha256: descriptor[:sha256])
+        rescue StandardError => e
+          invalid[:artifact_handles] = "#{descriptor[:handle]}: #{e.message}"
+        end
+      end
+
+      private_class_method def self.cvss_base_score(opts = {})
+        parts = opts[:vector].to_s.split('/')
+        version = parts.shift
+        metrics = parts.map { |part| part.split(':', -1) }
+        return nil unless metrics.all? { |metric| metric.length == 2 }
+        return nil unless %w[CVSS:3.0 CVSS:3.1].include?(version) && metrics.length == CVSS_METRICS.length &&
+                          metrics.map(&:first).uniq.length == CVSS_METRICS.length && metrics.all? { |key, value| CVSS_METRICS[key]&.include?(value) }
+
+        metrics = metrics.to_h
+        changed = metrics['S'] == 'C'
+        impact_values = { 'N' => 0.0, 'L' => 0.22, 'H' => 0.56 }
+        iss = 1 - %w[C I A].map { |key| 1 - impact_values.fetch(metrics[key]) }.inject(:*)
+        impact = changed ? ((7.52 * (iss - 0.029)) - (3.25 * ((iss - 0.02)**15))) : 6.42 * iss
+        av = { 'N' => 0.85, 'A' => 0.62, 'L' => 0.55, 'P' => 0.2 }.fetch(metrics['AV'])
+        ac = metrics['AC'] == 'L' ? 0.77 : 0.44
+        pr = { 'N' => 0.85, 'L' => changed ? 0.68 : 0.62, 'H' => changed ? 0.5 : 0.27 }.fetch(metrics['PR'])
+        ui = metrics['UI'] == 'N' ? 0.85 : 0.62
+        scope_factor = changed ? 1.08 : 1
+        base = impact <= 0 ? 0 : [10, (impact + (8.22 * av * ac * pr * ui)) * scope_factor].min
+        (base * 10).round(8).ceil / 10.0
       end
 
       # Strict P10 boundary. Legacy record remains available for older callers.
@@ -146,32 +321,11 @@ module PWN
         score = opts[:cvss_score]
         raise ArgumentError, 'cvss_score must be numeric in 0..10' unless score.is_a?(Numeric) && score.finite? && score.between?(0, 10)
 
-        parts = opts[:cvss_vector].split('/')
-        version = parts.shift
-        values = { 'AV' => %w[N A L P], 'AC' => %w[L H], 'PR' => %w[N L H], 'UI' => %w[N R],
-                   'S' => %w[U C], 'C' => %w[N L H], 'I' => %w[N L H], 'A' => %w[N L H] }
-        metrics = parts.map { |part| part.split(':', -1) }
+        metrics = opts[:cvss_vector].split('/').drop(1).map { |part| part.split(':', -1) }
         raise ArgumentError, 'cvss_vector contains malformed metrics' unless metrics.all? { |metric| metric.length == 2 }
 
-        valid = %w[CVSS:3.0 CVSS:3.1].include?(version) && metrics.length == values.length &&
-                metrics.map(&:first).uniq.length == values.length && metrics.all? { |key, value| values[key]&.include?(value) }
-        raise ArgumentError, 'cvss_vector must be a complete CVSS 3.0/3.1 base vector' unless valid
-
-        metrics = metrics.to_h
-        changed = metrics['S'] == 'C'
-        impact_values = { 'N' => 0.0, 'L' => 0.22, 'H' => 0.56 }
-        iss = 1 - %w[C I A].map { |key| 1 - impact_values.fetch(metrics[key]) }.inject(:*)
-        impact = changed ? ((7.52 * (iss - 0.029)) - (3.25 * ((iss - 0.02)**15))) : 6.42 * iss
-        av = { 'N' => 0.85, 'A' => 0.62, 'L' => 0.55, 'P' => 0.2 }.fetch(metrics['AV'])
-        ac = metrics['AC'] == 'L' ? 0.77 : 0.44
-        pr = { 'N' => 0.85, 'L' => changed ? 0.68 : 0.62, 'H' => changed ? 0.5 : 0.27 }.fetch(metrics['PR'])
-        ui = metrics['UI'] == 'N' ? 0.85 : 0.62
-        base = if impact <= 0
-                 0
-               else
-                 [10, (impact + (8.22 * av * ac * pr * ui)) * (changed ? 1.08 : 1)].min
-               end
-        calculated = ((base * 10).round(8).ceil / 10.0)
+        calculated = cvss_base_score(vector: opts[:cvss_vector])
+        raise ArgumentError, 'cvss_vector must be a complete CVSS 3.0/3.1 base vector' if calculated.nil?
         raise ArgumentError, "cvss_score must match cvss_vector (#{calculated})" unless score == calculated
       end
 
@@ -703,6 +857,46 @@ module PWN
         puts "USAGE:
           # List host binaries this module expects to be installed.
           #{self}.required_bins
+
+          # Every gap in a finding_record payload at once ({ missing: [...], invalid: { field => what is accepted } }); empty when it would record.
+          #{self}.contract_gaps(
+            title: 'required - finding title',
+            cwe: 'required - CWE identifier',
+            cvss_vector: 'required - complete CVSS 3.0/3.1 base vector',
+            cvss_score: 'required - numeric score matching vector',
+            affected_asset: 'required - asset identifier',
+            poc: 'required - command or code string',
+            remediation: 'required - remediation instructions',
+            severity_justification: 'required - evidence-based severity explanation',
+            reproduction_steps: 'required - nonempty Array of ordered PoC instructions',
+            attack_chain_refs: 'required - Array of existing same-engagement predecessor finding IDs ([] for the first finding)',
+            confidence: 'required - numeric 0..1',
+            evidence_paths: 'optional - existing readable absolute paths; required unless artifact_handles are supplied',
+            artifact_handles: 'optional - Array of handles or objects with handle, kind, label and optional expected sha256',
+            engagement_id: 'optional - simple engagement identifier'
+          )
+
+          # Keep an incomplete finding payload host-side under a draft id (new id when none is given) and return the draft row.
+          #{self}.draft_save(
+            id: 'optional - existing draft id to update',
+            engagement_id: 'optional - simple engagement identifier',
+            title: 'optional - any finding_record field; nil values are dropped'
+          )
+
+          # Return the draft row for an id, or nil.
+          #{self}.draft_load(
+            id: 'required - draft id'
+          )
+
+          # Delete a draft once it has been recorded.
+          #{self}.draft_delete(
+            id: 'required - draft id'
+          )
+
+          # List drafts with the gaps still open ({ id:, engagement_id:, title:, updated_at:, missing:, invalid: }).
+          #{self}.drafts(
+            engagement_id: 'optional - restrict to one engagement'
+          )
 
           # Strict structured finding boundary; accepted input is not execution proof.
           #{self}.record_structured(

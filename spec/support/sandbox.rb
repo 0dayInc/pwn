@@ -81,7 +81,9 @@ RSpec.shared_context 'pwn tmp sandbox' do
       'PWN::AI::Agent::Swarm::AGENTS_FILE' => 'agents.yml',
       'PWN::AI::Agent::Swarm::SWARM_ROOT' => 'swarm',
       'PWN::AI::Agent::Mission::ROOT' => 'missions',
-      'PWN::AI::Agent::OpenGoal::GOAL_FILE' => 'open_goal.json'
+      'PWN::AI::Agent::OpenGoal::GOAL_FILE' => 'open_goal.json',
+      'PWN::Triage::Findings::FILE' => 'findings.jsonl',
+      'PWN::Triage::Findings::DRAFTS_FILE' => 'finding_drafts.jsonl'
     }.each do |const, rel|
       owner = const.split('::')[0..-2].join('::')
       stub_const(const, File.join(@tmp, rel)) if Object.const_defined?(owner)

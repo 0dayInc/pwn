@@ -36,7 +36,7 @@ PWN::AI::Agent::Learning::Mistakes.load(opts)
 - `load`
 - `save`
 - `signature`
-- `policy_denial?`
+- `harness_decision?`
 - `error_class`
 - `family`
 - `find`

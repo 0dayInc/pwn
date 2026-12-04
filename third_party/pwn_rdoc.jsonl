@@ -367,6 +367,7 @@
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.family Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.family`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.find Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.find`: Supported Method Parameters\n\nentry = PWN::AI::Agent::Learning::Mistakes.find(\n\nsignature: 'optional - exact signature to fetch',\ntool: 'optional - with error:, compute signature and fetch',\nerror: 'optional - raw error text (used with tool:)'\n\n)\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.for_tool Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.for_tool`: Supported Method Parameters\n\nrows = PWN::AI::Agent::Learning::Mistakes.for_tool(\n\ntool: 'required - tool name',\nunresolved_only: 'optional - default false'\n\n)\n"}]}
+{"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.harness_decision? Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.harness_decision?`: Supported Method Parameters\n\nbool = PWN::AI::Agent::Learning::Mistakes.harness_decision?(\n\nraw: 'required - raw tool result string'\n\n) A scope/RoE refusal, an identical-payload checkpoint or an incomplete finding contract is the harness answering, not the tool failing: none may become a failure signature that the extinguish rule later uses to forbid the very tool the deliverable needs.\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.help Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.help`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.infer_shape_from_row Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.infer_shape_from_row`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.lean! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.lean!`: Supported Method Parameters\n\nresult = PWN::AI::Agent::Learning::Mistakes.lean!(\n\ndry_run: 'optional - Boolean (default false)',\nmax_resolved_kept: 'optional - cap on resolved-with-fix records',\nresolved_min_age_days: 'optional - age before resolved count=1 may drop'\n\n)\n\nCompact text fields on every record. Never drops unresolved, regressed, or high-count repeaters. Aged resolved-once fixes may drop after Memory already holds mistake_fix_<sig>.\n"}]}
@@ -375,7 +376,6 @@
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.note_hint_outcome Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.note_hint_outcome`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.operator_inbox Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.operator_inbox`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.park Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.park`: "}]}
-{"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.policy_denial? Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.policy_denial?`: Supported Method Parameters\n\nbool = PWN::AI::Agent::Learning::Mistakes.policy_denial?(\n\nraw: 'required - raw tool result string'\n\n) A scope/RoE refusal is the harness declining an action, not the tool failing: it must never become a failure signature that the extinguish rule later uses to forbid a correct command.\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.previous_assistant Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.previous_assistant`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.previous_user Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.previous_user`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Learning::Mistakes.rank_for_request Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Learning::Mistakes.rank_for_request`: "}]}
@@ -846,6 +846,7 @@
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.inject! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.inject!`: Supported Method Parameters\n\nPWN::AI::Agent::Progress.inject!(\n\nmessages: 'required - provider message Array (mutated in place)',\nmin_calls: 'optional - only inject once this many tool calls happened (default 6)'\n\n)\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.next_step Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.next_step`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.note! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.note!`: Supported Method Parameters\n\nPWN::AI::Agent::Progress.note!(\n\nname: 'required - tool name that ran',\nargs: 'required - tool arguments (Hash, or the provider JSON string)',\nresult: 'required - raw tool result string'\n\n)\n"}]}
+{"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.note_findings! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.note_findings!`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.note_unmet! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.note_unmet!`: Supported Method Parameters\n\nPWN::AI::Agent::Progress.note_unmet!(\n\nunmet: 'required - Array of completion gaps from the last evidence check'\n\n)\n"}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.note_writes! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.note_writes!`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Progress.parse_args Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Progress.parse_args`: "}]}
@@ -5696,8 +5697,17 @@
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.chain_impact Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.chain_impact`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.chain_score Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.chain_score`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.claimed_severity Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.claimed_severity`: "}]}
+{"messages":[{"role":"user","content":"PWN::Triage::Findings.contract_gaps Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.contract_gaps`: "}]}
+{"messages":[{"role":"user","content":"PWN::Triage::Findings.cvss_base_score Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.cvss_base_score`: "}]}
+{"messages":[{"role":"user","content":"PWN::Triage::Findings.cvss_gaps Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.cvss_gaps`: "}]}
+{"messages":[{"role":"user","content":"PWN::Triage::Findings.draft_delete Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.draft_delete`: "}]}
+{"messages":[{"role":"user","content":"PWN::Triage::Findings.draft_load Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.draft_load`: "}]}
+{"messages":[{"role":"user","content":"PWN::Triage::Findings.draft_save Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.draft_save`: "}]}
+{"messages":[{"role":"user","content":"PWN::Triage::Findings.drafts Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.drafts`: "}]}
+{"messages":[{"role":"user","content":"PWN::Triage::Findings.drafts_all Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.drafts_all`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.engagement_scope Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.engagement_scope`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.evidence_anchor Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.evidence_anchor`: "}]}
+{"messages":[{"role":"user","content":"PWN::Triage::Findings.evidence_gaps Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.evidence_gaps`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.evidence_verify Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.evidence_verify`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.execution_blob Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.execution_blob`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.help Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.help`: "}]}
@@ -5705,6 +5715,7 @@
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.link Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.link`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.note_mission Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.note_mission`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.note_rates Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.note_rates`: "}]}
+{"messages":[{"role":"user","content":"PWN::Triage::Findings.persist_drafts Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.persist_drafts`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.persist_rows Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.persist_rows`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.query Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.query`: "}]}
 {"messages":[{"role":"user","content":"PWN::Triage::Findings.record Usage"},{"role":"assistant","content":"`PWN::Triage::Findings.record`: "}]}

@@ -151,10 +151,32 @@ URLs, typed `host`/`url`/`target` fields, bare IPv4/IPv6 and dotted names
 that are not path segments, method calls, files or one-letter receivers; an
 IPv4 CIDR is checked as a range; `engagement_*` tools are not scope-checked;
 and `SCOPE_DENY` / `ROE_DENY` results are policy decisions
-(`Mistakes.policy_denial?`), never failure signatures. A `SCOPE_DENY` you
+(`Mistakes.harness_decision?`), never failure signatures. A `SCOPE_DENY` you
 still see names a real network target outside `scope_cidrs` /
 `scope_domains`: widen the engagement with `engagement_open` or pass the
 host explicitly.
+
+## `finding_record` keeps failing and the mission hunts for its own findings
+
+`finding_record` used to raise the first `ArgumentError` it met (affected_asset,
+then poc, then confidence, then evidence, then "evidence path does not
+exist"), discard everything the model had supplied, and answer `op=query`
+with `[]`, so a mission could spend hours re-recording one issue and
+searching `~/.pwn` for findings that were never stored. It now answers one
+structured result, `{"success":false,"code":"FINDING_INCOMPLETE",
+"draft_id":…,"missing":[…],"invalid":{field: what is accepted},"kept":[…]}`,
+with every gap at once (including the CVSS score the vector computes to), and
+keeps the payload host-side in `~/.pwn/finding_drafts.jsonl`. A retry with
+`op=record, id=<draft_id>` only has to carry the missing or corrected fields;
+the draft is deleted when the row records. `op=query` returns `{findings:,
+drafts:}`, the PROGRESS ledger lists each draft with what it still lacks and
+names the next call, and `FINDING_INCOMPLETE`, `SCOPE_DENY`, `ROE_DENY` and
+identical-payload checkpoints are harness decisions
+(`Mistakes.harness_decision?`), never failure signatures — a run can no
+longer "extinguish" `finding_report` or `finding_record` by calling them
+while it has nothing recorded. Evidence must still be real: existing absolute
+files (write them under the runtime workspace or the deliverable directory
+first) or `artifact_handles` from earlier tool results.
 
 ## Long mission keeps re-fetching the same pages
 
