@@ -197,8 +197,15 @@ entries are not deleted by this enforcement.
 ## Retry checkpoints
 
 The identical-payload checkpoint distinguishes retries from successful repeats.
-A structured nonzero exit or timeout resets that payload's repeat count and
-does not extinguish the payload through the repeated-failure guard. The command
+Reads are never fenced: `Dispatch.read_only?` covers audited artifact reads,
+`*_read`/`_get`/`_list`/`_status`/`_recall`/`_tail` names and evidence-store
+queries named in the arguments (`finding_record op=query|gaps`,
+`finding_report format=list`, `engagement_status`). A structured nonzero exit
+or timeout resets that payload's repeat count and does not extinguish the
+payload through the repeated-failure guard; so does a `FINDING_INCOMPLETE`
+answer, which asks for the same call once the evidence exists. Harness
+decisions (scope/RoE denials, contract gaps, paging redirects, `REPORT_EMPTY`,
+checkpoints) never enter the repeated-failure guard at all. The command
 can be retried on legacy standalone Dispatch paths, subject to deadline
 escalation and cumulative budget. Runtime-owned requests preserve caller
 deadlines and refuse uncertain mutations across restart; changing an action ID

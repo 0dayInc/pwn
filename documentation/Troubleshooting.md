@@ -157,8 +157,8 @@ login payload are not hosts; an IPv4 CIDR is checked as a range;
 and `SCOPE_DENY` / `ROE_DENY` results are policy decisions
 (`Mistakes.harness_decision?`), never failure signatures. A `SCOPE_DENY` you
 still see names a real network target outside `scope_cidrs` /
-`scope_domains`: widen the engagement with `engagement_open` or pass the
-host explicitly.
+`scope_domains`; the operator widens the engagement (the request names the
+hosts), the mission reports the host as a blocker.
 
 ## `finding_record` keeps failing and the mission hunts for its own findings
 
@@ -181,6 +181,77 @@ longer "extinguish" `finding_report` or `finding_record` by calling them
 while it has nothing recorded. Evidence must still be real: existing absolute
 files (write them under the runtime workspace or the deliverable directory
 first) or `artifact_handles` from earlier tool results.
+
+## `finding_report` answers `EXTINGUISHED` / `checkpoint`, PROGRESS says `findings recorded: 0` after recording, the PDF shrinks to 609 bytes
+
+A 41-hour web-application mission (e865f037, 9,995 tool calls) recorded eight
+findings in its first 29 hours and then never finished, for six reasons that
+were all the harness's:
+
+1. `finding_report(format: 'list')` was fenced as a repeated payload (the
+   read-detection only looked at tool *names* such as `*_list`), answered
+   `checkpoint`, and the per-turn repeat guard then marked the payload
+   `EXTINGUISHED` — 22 list calls over five hours returned nothing while the
+   model asked what it had recorded. `Dispatch.read_only?` now classes
+   evidence-store reads by their arguments (`finding_record op=query|gaps`,
+   `finding_report format=list` or no format and no path,
+   `engagement_status`) as `:read`: never fenced, never replay-denied. A
+   harness decision (`SCOPE_DENY`, `ROE_DENY`, `FINDING_INCOMPLETE`,
+   `PAGING_LOOP`, `REPORT_EMPTY`, a checkpoint) also skips the repeated-failure
+   guard entirely (`loop.rb`: no `turn_fails`, no counterfactual, no
+   extinguish), and a `FINDING_INCOMPLETE` answer resets the identical-payload
+   fence because it asks for the same call once the evidence file exists.
+2. A successful `finding_record` row is ~3 KB, so the result was spilled to an
+   artifact whose preview lost the `claimed_severity` field the ledger keyed
+   on: `Progress` counted zero findings for 41 hours and kept telling the model
+   to "record each issue you have already confirmed". `note_findings!` now
+   counts the operation that succeeded (`op` record/chain, the default) and
+   reads the draft id from the nested controller result.
+3. `RequestRuntime` marked every failed mutation `uncertain` unless the result
+   carried `exit`/`stdout`, so a `FINDING_INCOMPLETE` answer, a `SCOPE_DENY`,
+   a checkpoint or an `ArgumentError` from argument validation left the
+   payload replay-denied (`uncertain_side_effect`) and finally blocked the
+   final answer (`terminal_effect_blocker`). A controller decision is returned
+   before any store is touched and a validation error raises before one, so
+   both are `failed` now (`controller_decision?`,
+   `rescue ArgumentError, KeyError, JSON::ParserError`).
+4. `engagement_open` let the model widen its own scope — e-mail domains
+   lifted from payloads (and their `%40`-mangled twins), `169.254.0.0/16` and
+   unrelated public hosts were added across 20+ calls to silence denials. The
+   request is the authorization:
+   `PWN::Engagement.unauthorized_scope` refuses (as `SCOPE_DENY`, engagement
+   unchanged) any entry that is not a request target, not quoted in the
+   request, not a loopback alias of a loopback target, not a CIDR holding a
+   target IP and not a subdomain of a target.
+5. Most of the 127 `SCOPE_DENY` results were not hosts: `127.0.0.1$p` /
+   `127.0.0.1${path}` / `127.0.0.1;` (a shell variable or `;` glued to the
+   authority), `40example.com` (from `user%40example.com` in a URL), `ASP.NET`,
+   `urllib.parse`, `self.link`, `findings.jsonl`. `scope_targets` now expands
+   in-command `NAME=value` variables, takes the literal part of an authority
+   (cut at `$`, trailing punctuation dropped), skips tokens inside a URL
+   query / `%XX` escape, uppercase labels without a network cue, code
+   receivers (`self`, `this`, `cls`, …) and data files (`.jsonl`); `host`,
+   `scan`, `probe` are no longer cue words.
+6. `finding_report(format: 'pdf', path: <deliverable>)` without `engagement:`
+   rendered the empty `default` bucket over the 28 KB report (609 bytes,
+   `findings: 0`). It now defaults to the active engagement and answers
+   `{"code":"REPORT_EMPTY","findings_by_engagement":{…},"next":…}` without
+   writing when the chosen engagement has no rows but the store does.
+
+The run also never produced a final: the request said "once complete, write a
+PDF" and the PDF existed from hour 36, but nothing asked for the answer.
+`Progress.finish_steer!` runs after every tool batch: once every clause of
+the request is satisfied on the host (`Progress.complete?` — deliverable
+written, findings recorded, named hosts probed, no evidence-check gap; a
+request with only host clauses never completes this way) it appends one
+`[pwn-ai] COMPLETE: …` notice asking for the final answer and, when the
+request names a deliverable (writing it was the model's own completion
+claim), from the third such batch on every third hop answers with
+`tool_choice: 'none'` (`take_final_hop!`); an open-ended assessment gets the
+notice once and keeps deciding for itself. The TASK pane shows `redirected: COMPLETE: all clauses
+satisfied; final answer requested`. The request's own clauses are the only
+trigger — never a budget or an iteration count — and `may_finalize?` still
+judges the answer.
 
 ## Mission ends with `Ollama incomplete native stream … missing terminal done frame`
 
@@ -274,18 +345,29 @@ systems use `pwn setup --dry-run --profile <name>` to print the package
 list, then install equivalents by hand.
 
 
-## pwn-ai shows the same task line twice
+## pwn-ai shows the same task line twice, or a TASK row that ignores the TOOL rows
 
-**Cause:** older dual-emit paths or `about_to` restating the full goal every batch.
+**Cause (fixed):** TASK rows used to be built by `TaskSummarizer` from a plan
+index that code-editing regexes advanced (or never advanced), so the row said
+"write the report" while 300 TOOL rows paged a dump file.
 
-**Current behavior (v0.5.684+):**
+**Current behavior:**
 
-1. `Loop.task_summary_about_to!` is the only about_to entry.
-2. `TaskSummarizer.about_to` builds distinct lines with `tool_counts_phrase` + `intent_phrase`.
-3. `duplicate_brief?` / `last_brief_fp` suppress identical fingerprints (`nil` = no emit).
-4. Full goal appears on `emit_plan!` only when a plan exists.
+1. `Loop.task_summary_about_to!` is the only TASK entry; it calls
+   `Progress.task_line(tools:)`, a rendering of the host-owned ledger for the
+   batch about to run, emitted right before its TOOL rows.
+2. The row is `k/n done - <open clauses> - now: <activity>`; it prints only when
+   a clause flipped, the kind of activity changed, a harness decision redirected
+   the model, or the request ended. Identical renderings return `nil`.
+3. Clauses flip on world events only (file on disk, `finding_record` success,
+   request host probed). Nothing in a tool result's wording closes one.
+4. The Goal row (`TaskSummarizer.emit_plan!`) appears once on submit with the
+   checklist and the steps you numbered.
 
-If you still see doubles, confirm you are on a build with `lib/pwn/ai/agent/task_summarizer.rb` containing `last_brief_fp` and restart the REPL so the module reloads.
+Read the R1 request log (`/debug`): every TASK and THINKING row is mirrored
+there in full next to the `tool <name> request:` / `result:` entries it
+describes, so a mismatch is visible in one file. If TASK rows stop appearing
+entirely, confirm `ai.agent.task_summary` is not `false`.
 
 ## Agent stops early / "iteration budget exhausted"
 

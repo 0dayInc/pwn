@@ -650,7 +650,7 @@ module PWN
 
         public_class_method def self.effect(opts = {})
           name = opts[:name].to_s
-          return :read if PARALLEL_READS.include?(name)
+          return :read if PARALLEL_READS.include?(name) || evidence_query?(name: name, args: opts[:args])
           return :recall if RECALL_TOOLS.include?(name)
           return :store if STORE_TOOLS.include?(name)
 
@@ -662,6 +662,47 @@ module PWN
           :exclusive
         rescue StandardError
           :exclusive
+        end
+
+        # Supported Method Parameters::
+        # bool = PWN::AI::Agent::Dispatch.read_only?(
+        #   name: 'required - tool name',
+        #   args: 'optional - its arguments (Hash, or the provider JSON string)'
+        # )
+        # True for a tool call that only reads: the audited artifact reads,
+        # names ending in _read/_get/_list/_status/_recall/_tail, pty and job
+        # reads, and evidence-store queries. Such a call is never fenced as a
+        # repeated payload nor replay-denied as an uncertain mutation.
+        public_class_method def self.read_only?(opts = {})
+          name = opts[:name].to_s
+          return true if name.match?(/_(read|get|list|status|recall|tail)\z/)
+          return true if PARALLEL_READS.include?(name) || %w[pty_read artifact_read artifacts_get job_status job_result].include?(name)
+
+          evidence_query?(name: name, args: opts[:args])
+        end
+
+        # Reads of the controller's evidence stores name their operation in the
+        # arguments: finding_record op=query/gaps, finding_report format=list
+        # (or no format and no path), engagement_status. They mutate nothing.
+        EVIDENCE_READ_OPS = %w[query list get show status gaps].freeze
+
+        private_class_method def self.evidence_query?(opts = {})
+          name = opts[:name].to_s
+          return true if name == 'engagement_status'
+          return false unless %w[finding_record finding_report].include?(name)
+
+          args = opts[:args]
+          args = JSON.parse(args) if args.is_a?(String) && args.strip.start_with?('{')
+          return name == 'finding_report' unless args.is_a?(Hash)
+
+          args = args.transform_keys(&:to_s)
+          return true if EVIDENCE_READ_OPS.include?(args['op'].to_s)
+          return false unless name == 'finding_report'
+
+          format = args['format'].to_s.strip
+          format == 'list' || (format.empty? && args['path'].nil?)
+        rescue JSON::ParserError
+          false
         end
 
         private_class_method def self.argv_blob(opts = {})
@@ -775,10 +816,16 @@ module PWN
               name: 'required - tool name, e.g. finding_record'
             )
 
-            # Run effect and return its result
+            # Classify a tool call's side effect (:read, :recall, :store, :write, :browse, :eval or :exclusive) for scheduling and the request runtime.
             #{self}.effect(
-              name: 'required - binary or identifier name',
-              args: 'optional - args value consumed by #effect'
+              name: 'required - tool name',
+              args: 'optional - its arguments (Hash, or the provider JSON string)'
+            )
+
+            # True for a call that only reads (audited reads, *_read/_get/_list/_status/_recall/_tail names, evidence-store queries); never fenced or replay-denied.
+            #{self}.read_only?(
+              name: 'required - tool name',
+              args: 'optional - its arguments (Hash, or the provider JSON string)'
             )
 
             # Print the AUTHOR(S) string for this module.

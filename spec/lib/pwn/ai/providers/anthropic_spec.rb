@@ -338,7 +338,7 @@ describe PWN::AI::Providers::Anthropic do
     expect(described_class).not_to respond_to(:get_plan_usage)
   end
 
-  describe 'Hermes prompt-cache breakpoint' do
+  describe 'prompt-cache breakpoint' do
     it 'chat_with_tools source emits PromptCache.anthropic_system_blocks' do
       src = File.read(described_class.method(:chat_with_tools).source_location.first)
       expect(src).to include('PromptCache.anthropic_system_blocks')

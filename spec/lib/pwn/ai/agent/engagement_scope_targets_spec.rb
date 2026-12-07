@@ -15,23 +15,23 @@ RSpec.describe PWN::Engagement, 'scope guard reads network targets only' do
     allow(Dir).to receive(:home).and_return(@tmp)
     stub_const('PWN::Engagement::ROOT', File.join(@tmp, 'engagements'))
     stub_const('PWN::Engagement::ACTIVE_FILE', File.join(@tmp, 'engagements', 'active'))
-    described_class.open(name: 'securebank', scope_domains: %w[127.0.0.1 localhost], scope_cidrs: ['127.0.0.1/32'])
+    described_class.open(name: 'webapp', scope_domains: %w[127.0.0.1 localhost], scope_cidrs: ['127.0.0.1/32'])
   end
 
   [
     { handle: '20261203_190821_7fe343d5/7d116810.bin', offset: 0, length: 2995 },
-    { command: %q(grep -oE '"/api/[^"]*"' /tmp/securebank_pentest/recon/swagger.json | sort -u) },
-    { command: 'curl -s http://127.0.0.1/index.html -o /tmp/securebank_pentest/recon/index.html' },
-    { command: 'cd /tmp/securebank_pentest && head -c 600 A1_users_noauth.txt; cat results.json tr.json endpoints.txt' },
-    { code: "require 'json'\nd = JSON.parse(File.read('/tmp/securebank_pentest/recon/swagger.json'))\nputs d['paths'].keys" },
+    { command: %q(grep -oE '"/api/[^"]*"' /tmp/webapp_pentest/recon/swagger.json | sort -u) },
+    { command: 'curl -s http://127.0.0.1/index.html -o /tmp/webapp_pentest/recon/index.html' },
+    { command: 'cd /tmp/webapp_pentest && head -c 600 users_noauth.txt; cat results.json tr.json endpoints.txt' },
+    { code: "require 'json'\nd = JSON.parse(File.read('/tmp/webapp_pentest/recon/swagger.json'))\nputs d['paths'].keys" },
     { command: 'cat site.js main.js login.html; ls -la sbtest.json; python3 parse.py; tar xzf recon.tar.gz' },
-    { command: 'nmap -sV -p- 127.0.0.1/32; curl -s http://localhost:8080/api/Auth/Login' },
-    { query: 'securebank swagger.json endpoints' },
+    { command: 'nmap -sV -p- 127.0.0.1/32; curl -s http://localhost:8080/api/auth/login' },
+    { query: 'webapp swagger.json endpoints' },
     { command: 'for p in 1080 5000; do curl -sS -i --max-time 15 "http://127.0.0.1:$p/" | head -20; done' },
     { command: "python3 -c \"import sys\nfor line in sys.stdin:\n    print('###', name, '::', cmd.replace(chr(92)+'n', ' | '))\" < session_dump.txt" },
     { code: "ops.each do |o|\n  puts o\nend\nPWN::Plugins::TransparentBrowser.open(browser_type: :headless)\nself.class.name" },
     { command: 'curl -s http://127.0.0.1:5000/swagger/v1/swagger.json | python3 -m json.tool | head' },
-    { command: %q(curl -s -d '{"userName":"alice@example.com","password":"x"}' -H 'Content-Type: application/json' http://127.0.0.1/api/Auth/Login) }
+    { command: %q(curl -s -d '{"userName":"alice@example.com","password":"x"}' -H 'Content-Type: application/json' http://127.0.0.1/api/auth/login) }
   ].each do |args|
     it "lets local files, artifact handles and in-scope targets through: #{args.values.first.to_s[0, 48]}" do
       expect(described_class.deny_if_out_of_scope(args: args)).to be_nil
@@ -59,7 +59,7 @@ RSpec.describe PWN::Engagement, 'scope guard reads network targets only' do
   end
 
   describe 'through Dispatch' do
-    let(:runtime_options) { { request: 'Analyze SecureBank', session_id: 'scope', request_id: 'scope', artifact_root: File.join(@tmp, 'requests'), trace: false, retrieve: false } }
+    let(:runtime_options) { { request: 'Analyze the web app', session_id: 'scope', request_id: 'scope', artifact_root: File.join(@tmp, 'requests'), trace: false, retrieve: false } }
 
     around do |example|
       previous = Thread.current[:pwn_request_runtime]
@@ -75,7 +75,7 @@ RSpec.describe PWN::Engagement, 'scope guard reads network targets only' do
     it 'does not judge engagement_open against the previous engagement, so the mission can re-scope' do
       PWN::AI::Agent::Registry.discover
       Thread.current[:pwn_request_runtime] = PWN::AI::Agent::RequestRuntime.new(runtime_options)
-      widened = dispatch('engagement_open', { name: 'securebank', scope_domains: %w[127.0.0.1 localhost securebank.local], scope_cidrs: ['127.0.0.0/8'] })
+      widened = dispatch('engagement_open', { name: 'webapp', scope_domains: %w[127.0.0.1 localhost webapp.local], scope_cidrs: ['127.0.0.0/8'] })
       expect(widened[:success]).to be(true), widened.inspect
       expect(described_class.status[:scope_cidrs]).to eq(['127.0.0.0/8'])
       expect(dispatch('engagement_status', {})[:success]).to be(true)

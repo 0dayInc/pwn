@@ -171,6 +171,25 @@ reply that failed the evidence check is trimmed to a 1 200-character head
 and ages out of history with the tool pairs around it instead of being
 pinned for the rest of the run.
 
+The same ledger is what the operator watches. Each TASK row in the SESSION
+pane is `Progress.task_line`: the completion contract's clauses judged
+against the world (`PDF /tmp/report.pdf absent`, `findings recorded: 0`,
+`127.0.0.1 not yet probed`) followed by `now:` — what the batch about to run
+does, in English (`HTTP requests to 127.0.0.1`, `read session_dump.txt page
+3/5`, `python3 script`), or the model's first THINKING sentence. A row
+appears only when a clause flips, the kind of activity changes, a harness
+decision redirects the model (`redirected: SCOPE_DENY: out_of_scope: ...`,
+`PAGING_LOOP`), or the mission ends (`finished after 327 tool calls
+(artifact_read×231, shell×89, ...)`). The Goal row on submit shows the same
+checklist as `open:` clauses plus the steps the operator numbered or the
+planning hop's `TASKS:`. No plan index is advanced by tool counts or by words
+in a tool result, so the TASK row and the TOOL/RESULT rows beneath it can no
+longer disagree: a web-application run that paged one dump for 90 hops showed
+"write the report" for 300 tool calls under the old summariser; the same log
+replayed through the ledger renders 98 distinct rows for 327 tools, each
+naming the file, host or redirect the TOOL rows carry. TASK and THINKING rows
+are mirrored whole into the `/debug` request log.
+
 The evidence stores themselves are controller persistence: the sandbox keeps
 `~/.pwn/engagements` and `~/.pwn/findings.jsonl` out of every tool grant, so
 `Dispatch::CONTROLLER_STORE_TOOLS` (`engagement_open`, `engagement_close`,
@@ -185,13 +204,26 @@ error is explained in `/debug` output.
 The scope guard that protects those engagements reads real network targets
 only: URLs, typed `host` / `url` / `target` fields, bare IPv4 / IPv6 and
 dotted names that are not path segments, method calls, files or one-letter
-receivers; an IPv4 CIDR is checked as a range. `engagement_*` arguments
-define the scope and are not checked against the previous one, and a
-`SCOPE_DENY` / `ROE_DENY` result is a policy decision
+receivers; an IPv4 CIDR is checked as a range; in-command shell variables
+are expanded and the literal part of a URL authority is what gets judged
+(`http://127.0.0.1$p` is `127.0.0.1`), tokens inside a query or `%XX`
+escape (`user%40example.com`) and code identifiers (`urllib.parse`,
+`self.link`, `ASP.NET`) are not hosts. `engagement_*` arguments define the
+scope and are not checked against the previous one — but the request is the
+authorization: `PWN::Engagement.unauthorized_scope` refuses any
+`engagement_open` entry the request did not name (or a loopback alias, a
+CIDR holding a request IP, a subdomain of one) as `SCOPE_DENY` without
+touching the engagement, so a mission cannot widen its own scope to silence
+denials. A `SCOPE_DENY` / `ROE_DENY` result is a policy decision
 (`Learning::Mistakes.harness_decision?`), never a failure signature — otherwise
 one mission's local-file commands become the next mission's "extinguished"
-list. Identical-payload checkpoints and `FINDING_INCOMPLETE` answers are
-classed the same way.
+list. Identical-payload checkpoints, `FINDING_INCOMPLETE`, `PAGING_LOOP` and
+`REPORT_EMPTY` answers are classed the same way, skip the repeated-failure
+guard in `Loop`, and are `failed` (not `uncertain`) in the request runtime
+because the controller returned them before touching any store. Reads of the
+evidence stores (`finding_record op=query`, `finding_report format=list`,
+`engagement_status`) are `:read` effects (`Dispatch.read_only?`): never
+fenced as repeats, never replay-denied.
 
 The evidence contract is strict but never lossy. `finding_record` reports
 every gap in one answer (`missing`, `invalid` with the accepted value, e.g.
@@ -201,7 +233,22 @@ retry carries `id=<draft_id>` plus only the missing fields, `op=query`
 returns `{findings:, drafts:}`, and the PROGRESS ledger shows each open draft
 with what it lacks and the exact next call. Without this a 32k local model
 rediscovers the twelve-field contract one `ArgumentError` per hop, loses the
-finding each time, and the deliverable never gets its first row.
+finding each time, and the deliverable never gets its first row. The ledger counts a recorded row
+by the operation that succeeded (a 3 KB row is spilled to an artifact whose
+preview may lose any field), and `finding_report` renders the active
+engagement by default, refusing with `REPORT_EMPTY` (nothing written) when
+that engagement has no rows while the store holds findings elsewhere.
+
+Completion is the request's own signal. Once every clause the checklist
+derives from the request is satisfied on the host — deliverable written,
+findings recorded, named hosts probed, no gap from the last evidence check —
+`Progress.finish_steer!` appends one `[pwn-ai] COMPLETE` notice asking for
+the final answer and, when the request names a deliverable, from the third
+such tool batch on every third hop answers without tools (`tool_choice:
+'none'`). A request with only host clauses never completes this way, an
+assessment without a deliverable is never forced, and `may_finalize?` still
+judges the answer.
+Without it mission e865f037 held its finished PDF for five more hours.
 
 Two more host-side guards keep a long mission alive and moving. A truncated
 provider stream (`Ollama incomplete native stream … missing terminal done

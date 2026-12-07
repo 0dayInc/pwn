@@ -539,11 +539,11 @@ module PWN
             if pi.config.pwn_ai_agent && native
               begin
                 sess_id = pi.config.pwn_ai_session_id
-                # on_tool UI contract: Loop.run emits ONE name='task' brief
-                # BEFORE each tool *collection* (TaskSummarizer.about_to with
-                # tools: [...]). arg_preview is plain-English what/why for
-                # executives. Task lines never show a result row — results
-                # belong only to the subsequent per-tool lines (one-to-many).
+                # on_tool UI contract: Loop.run emits at most ONE name='task'
+                # row BEFORE each tool *collection* (Progress.task_line with
+                # tools: [...] — the ledger's checklist plus what the batch
+                # does, in English). Task rows never show a result row —
+                # results belong only to the subsequent per-tool lines.
                 on_tool = lambda do |name, args, result|
                   # Task summaries are shown in their entirety (multi-line OK).
                   # Tool request + result are shown in full (no char cap).

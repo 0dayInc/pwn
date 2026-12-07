@@ -544,7 +544,7 @@ module PWN
           ep.is_a?(Hash) ? ep[:context_state] : nil
         end
 
-        # Hermes split: snapshot + clear the live episode so Loop.maybe_finish_policy
+        # Post-reply split: snapshot + clear the live episode so Loop.maybe_finish_policy
         # is a no-op on the user-visible path while TurnFinalizer re-attaches it
         # on the background review thread.
 
@@ -1381,7 +1381,7 @@ module PWN
             # Sanitized previous-action state used for advisory routing
             #{self}.current_context_state
 
-            # Hermes split: snapshot + clear the live episode so Loop.maybe_finish_policy
+            # Post-reply split: snapshot + clear the live episode so Loop.maybe_finish_policy
             #{self}.detach_episode!
 
             # Run attach episode and return its result

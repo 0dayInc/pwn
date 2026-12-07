@@ -8,8 +8,8 @@ describe PWN::AI::Agent::Registry, 'domain pins' do
   include_context 'pwn tmp sandbox'
 
   let(:request) do
-    'Exhaustively analyze the OWASP SecureBank docker application currently running, for vulnerabilities (http://127.0.0.1). ' \
-      'Ensure no source code is reviewed (black box). Save a PDF report to /tmp/securebank_pentest/container_pentest-PWN.pdf'
+    'Exhaustively analyze the web application currently running at http://127.0.0.1 for vulnerabilities (OWASP Top 10 coverage). ' \
+      'Ensure no source code is reviewed (black box). Save a PDF report to /tmp/webapp_pentest/pwn-pentest-report.pdf'
   end
 
   before { described_class.eager_load! }

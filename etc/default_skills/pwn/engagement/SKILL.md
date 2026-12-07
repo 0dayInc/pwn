@@ -46,6 +46,7 @@ PWN::Engagement.open(opts)
 - `current_name`
 - `validate_name`
 - `deny_if_out_of_scope`
+- `unauthorized_scope`
 - `load_roe`
 - `authors`
 - `help`
