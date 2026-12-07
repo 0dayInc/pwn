@@ -202,7 +202,19 @@ module PWN
                        else
                          'Check ai.anthropic.key and its workspace permissions.'
                        end
-              raise "Anthropic API Error: HTTP #{status}. #{remedy}", cause: nil
+              # The body is the only explanation a denial carries: the whole
+              # redacted body goes to the RN log; a 403 adds its one-line
+              # summary and decision class for the operator (a 401 is about the
+              # credential itself, so its body stays out of the message). The
+              # cause stays detached so request headers never ride the exception.
+              PWN::AI::HttpRetry.report_event(
+                label: 'anthropic', which_self: self, quiet: true,
+                http_method: http_method, rest_call: rest_call, extra: 'denied', error: e
+              )
+              kind = PWN::AI::HttpRetry.denial_kind(error: e)
+              said = status == 403 ? PWN::AI::HttpRetry.response_message(error: e) : ''
+              said = said.empty? ? '' : " Provider said: #{said}"
+              raise "Anthropic API Error: HTTP #{status} (#{kind}). #{remedy}#{said}", cause: nil
             end
             raise e if Thread.current[:pwn_provider_attempt_owner]
 

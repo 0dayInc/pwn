@@ -169,14 +169,19 @@ module PWN
           result = ToolGuard.quarantine_output(text: result) if defined?(ToolGuard) && result.is_a?(String) && ToolGuard.respond_to?(:quarantine_output)
           note_taint(text: result)
           begin
-            if defined?(PWN::Vault) && result.is_a?(String)
-              result = PWN::Vault.redact(text: result)
-            elsif defined?(PWN::Vault) && (result.is_a?(Hash) || result.is_a?(Array))
-              result = JSON.parse(PWN::Vault.redact(text: JSON.generate(Result.utf8_value(value: result))))
+            result = vault_redact(result: result)
+          rescue StandardError => e
+            # The first failure was never explained: the class reaches the
+            # response and the whole exception the RN log, so the next step
+            # can act on the real cause instead of retrying blind. One retry
+            # covers a loot store rewritten between the read and the redaction.
+            begin
+              result = vault_redact(result: result)
+            rescue StandardError => retry_error
+              PWN::Log::Log.note_exception!(where: "Dispatch.vault_redact #{entry.name}", error: retry_error) if defined?(PWN::Log::Log) && PWN::Log::Log.respond_to?(:note_exception!)
+              return JSON.generate(success: false, code: 'VAULT_REDACTION_FAILED', handler_executed: true,
+                                   error: "Vault redaction failed twice (#{e.class}, then #{retry_error.class}); result withheld. The tool already executed; verify its effects before retrying.")
             end
-          rescue StandardError
-            return JSON.generate(success: false, code: 'VAULT_REDACTION_FAILED', handler_executed: true,
-                                 error: 'Vault redaction failed; result withheld. The tool already executed; verify its effects before retrying.')
           end
           response = { success: true, result: result, effect: effect(name: entry.name, args: args) }
           response.merge!(eval_outcome) if eval_outcome
@@ -732,6 +737,18 @@ module PWN
           when String then PWN::Vault.expand(text: args)
           else args
           end
+        end
+
+        # Replace every vault secret in a tool result with its {{vault:label}}
+        # handle; Hash/Array results round-trip through JSON so nested values
+        # are covered too.
+        private_class_method def self.vault_redact(opts = {})
+          result = opts[:result]
+          return result unless defined?(PWN::Vault)
+          return PWN::Vault.redact(text: result) if result.is_a?(String)
+          return result unless result.is_a?(Hash) || result.is_a?(Array)
+
+          JSON.parse(PWN::Vault.redact(text: JSON.generate(Result.utf8_value(value: result))))
         end
 
         private_class_method def self.note_taint(opts = {})

@@ -194,16 +194,29 @@ The harness adapts to the *class* of engine, not the model name:
 The `TASK` card is a proposed outline, not a record of tool execution. When it
 recognizes an explicit list in the request, it shows those steps without adding
 a reporting step. If the provider rejects the planning request (HTTP 403), pwn-ai
-stopped before dispatching the first local tool. The warning includes a
-recognized provider error code and a supported request ID when available. Use
-the ID or timestamp to look up the rejection in the provider's request log. A
-403 alone does not identify a model-access, account, or policy problem.
+stopped before dispatching the first local tool. The warning carries the
+denial class (`credentials`, `quota`, `policy`, `edge`, `plan` or `access`),
+the provider's own one-line explanation (`Provider said: …`) and the edge
+request ID (`cf-ray`) when there is one; the RN debug log carries the status,
+the diagnostic response headers and the whole redacted body
+(`PWN::AI::HttpRetry.response_detail`). Request headers are never logged and a
+credential the provider echoes back is scrubbed from the body first.
 
 For Grok, if xAI says your subscription does not include the reasoning effort
 sent with the request, pwn-ai names that effort in the warning. Use `/model grok`
-to choose another effort. A model limitation is reported separately. If xAI
-does not explain the denial, pwn-ai does not guess your subscription tier.
-It does not print the raw error body or retry with a different setting.
+to choose another effort. A model limitation is reported separately.
+
+xAI delivers a model-safety refusal as `HTTP 403
+{"code":"permission-denied","error":"I'm sorry, I can't help with that request."}`
+and judges the whole conversation: the same system prompt and request pass
+with a shorter history and fail once enough tool results have accumulated.
+`PWN::AI::Agent::ProviderHop` treats a `policy`, `edge` or `access` denial
+during a mission as a judgement of the payload, not a crash: it spills the
+oldest tool batches to artifacts (`keep_pairs` 3, then 1), appends a
+`[pwn-ai] The provider rejected the previous request payload …` notice and
+retries the hop; after two refused recoveries the mission ends with
+`[pwn-ai] provider refused the request payload … Provider said: …` and a
+`/model` hint. `credentials`, `quota` and `plan` denials still propagate.
 
 ## Teacher-student reflection
 

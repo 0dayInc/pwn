@@ -48,6 +48,23 @@ RSpec.describe PWN::AI::Agent::Dispatch, 'vault access safety' do
     expect(response).to include('success' => false, 'code' => 'VAULT_REDACTION_FAILED', 'handler_executed' => true)
     expect(response.to_s).not_to include('fixture-private-detail', 'fixture-complete')
     expect(response).not_to have_key('result')
+    # The failure names its class (never its text) so the next step can act on
+    # the cause, and the redaction was retried once before withholding.
+    expect(response['error']).to include('IOError')
+    expect(PWN::Vault).to have_received(:redact).twice
+  end
+
+  it 'returns the result when a retried vault redaction succeeds' do
+    attempts = 0
+    allow(PWN::Vault).to receive(:redact) do |opts|
+      attempts += 1
+      raise IOError, 'loot store rewritten' if attempts == 1
+
+      opts[:text]
+    end
+    response = JSON.parse(described_class.call(tool_call: { function: { name: 'vault_fixture', arguments: {} } }))
+    expect(response['success']).to be(true)
+    expect(attempts).to eq(2)
   end
 
   it 'redacts secrets in array results such as loot offers before returning them' do

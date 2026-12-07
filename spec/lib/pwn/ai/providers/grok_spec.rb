@@ -181,10 +181,13 @@ describe PWN::AI::Providers::Grok do
         expect(explanation).to include('Your current Grok subscription')
       end
 
-      it 'recognizes an explicit plain-text reason but not a proxy error page' do
+      it 'recognizes an explicit plain-text reason and publishes an edge page without inferring a restriction' do
         reason = 'Reasoning effort high is not included in your plan. Private fixture detail.'
         expect(denial(reason, content_type: 'text/plain; charset=utf-8')).to include('Your current Grok subscription')
-        expect(denial(reason, content_type: 'text/html')).not_to match(/subscription|Private fixture detail/)
+        page = '<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title></head><body>Sorry, you have been blocked</body></html>'
+        text = denial(page, content_type: 'text/html')
+        expect(text).not_to match(/subscription|effort/)
+        expect(text).to include('HTTP 403', 'edge', 'Provider said: HTML page: Attention Required! | Cloudflare')
       end
 
       it 'names the serialized level even when it differs from the input option' do
@@ -207,14 +210,21 @@ describe PWN::AI::Providers::Grok do
           '{invalid', "\xff".b, JSON.generate(message: 'x' * 20_000)
         ]
         unrelated.each do |fields|
-          expect(denial(fields)).to eq('Grok denied the request (HTTP 403). Check access to the selected model and endpoint.')
+          text = denial(fields)
+          expect(text).to start_with('Grok denied the request (HTTP 403, ')
+          expect(text).not_to match(/Your current Grok subscription|The selected Grok model|Grok rejected the/)
         end
+        # The provider's own explanation is published so the operator and the
+        # RN log see WHY: an unexplained 403 was undiagnosable before.
+        expect(denial({ error: { code: 'insufficient_quota', message: 'Credits exhausted.' } })).to include('quota', 'Provider said: insufficient_quota: Credits exhausted.')
+        expect(denial({ error: { code: 'content_policy_violation', message: 'Request rejected by policy.' } })).to include('policy', 'Provider said: content_policy_violation: Request rejected by policy.')
+        expect(denial('')).to eq('Grok denied the request (HTTP 403, access). Check access to the selected model and endpoint.')
       end
 
       it 'does not blame a configured effort on a hosted request that omitted it' do
         message = denial({ error: 'Reasoning effort high is not available on your current subscription.' }, hosted: true)
-        expect(message).to include('HTTP 403')
-        expect(message).not_to match(/subscription|effort/)
+        expect(message).to include('HTTP 403', 'Provider said: Reasoning effort high is not available on your current subscription.')
+        expect(message).not_to match(/Your current Grok subscription|The selected Grok model|Grok rejected the/)
         expect(RestClient::Request).to have_received(:execute).once do |call|
           expect(call.fetch(:url)).to end_with('/responses')
           expect(JSON.parse(call.fetch(:payload)).keys).not_to include('reasoning', 'reasoning_effort')

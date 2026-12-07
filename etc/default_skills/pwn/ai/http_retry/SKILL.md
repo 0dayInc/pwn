@@ -41,6 +41,10 @@ PWN::AI::HttpRetry.timeout_s(opts)
 - `retry_after_s`
 - `quota_exhausted?`
 - `quota_message`
+- `http_response`
+- `response_detail`
+- `response_message`
+- `denial_kind`
 - `report_event`
 - `authors`
 - `help`

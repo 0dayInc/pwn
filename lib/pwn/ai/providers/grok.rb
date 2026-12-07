@@ -16,8 +16,12 @@ module PWN
       # API documentation: https://docs.x.ai/docs
       # Obtain an API key from https://x.ai/api
       module Grok
-        # A model-request 403 is still a denial. Only publish a fixed explanation,
-        # never provider prose (it may contain request data or credentials).
+        # A model-request 403 is still a denial. The fixed explanations cover
+        # the plan/effort restrictions the regexes recognise; otherwise the
+        # provider's own (redacted) explanation is published, because a 403
+        # that is an edge block page or a policy code is only diagnosable
+        # from its body. The whole body reaches the RN log via
+        # PWN::AI::HttpRetry.response_detail; credentials never do.
         class AccessDenied < RestClient::Forbidden
           LEVELS = %w[low medium high xhigh].freeze
           PARAMS = %w[reasoning_effort reasoning.effort].freeze
@@ -30,16 +34,22 @@ module PWN
           SCOPE_DENIES = /\A#{SCOPE} #{DENIES} #{EFFORT}\z/
           UPGRADE = /(?:requires|is only available (?:to|on|with|for)) (?:a |an )?(?:(?:higher|paid|upgraded|premium|supergrok(?: heavy)?) )?(?:subscription(?: tier)?|plan|tier|subscribers?)/
 
-          attr_reader :reason
+          attr_reader :reason, :kind
 
           def explain(effort:, model:)
             label = LEVELS.include?(effort) ? "the \"#{effort}\" reasoning effort" : 'the requested reasoning effort'
-            @reason = case restriction(effort, model)
+            restricted = restriction(effort, model)
+            @reason = case restricted
                       when :subscription then "Your current Grok subscription does not include #{label}. Use /model grok to select a different effort."
                       when :model then "The selected Grok model does not support #{label}. Choose a different model or reasoning setting."
                       when :effort then "Grok rejected #{label} without specifying why. Use /model grok to select a different effort."
                       end
-            self.message = "Grok denied the request (HTTP 403). #{@reason || 'Check access to the selected model and endpoint.'}"
+            detail = PWN::AI::HttpRetry.response_detail(response: response)
+            @kind = restricted ? :plan : (PWN::AI::HttpRetry.denial_kind(detail: detail) || :access)
+            said = PWN::AI::HttpRetry.response_message(detail: detail)
+            ray = detail && detail[:headers]['cf_ray'] ? ", cf-ray #{detail[:headers]['cf_ray']}" : ''
+            explained = @reason || (said.empty? ? 'Check access to the selected model and endpoint.' : "Provider said: #{said}")
+            self.message = "Grok denied the request (HTTP 403#{ray}, #{@kind}). #{explained}"
             self
           end
 
