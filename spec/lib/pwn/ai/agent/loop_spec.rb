@@ -32,7 +32,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
 
     it 'finishes the offline PDF flow after cumulative combined and separate host observations', :requires_landlock do
       FileUtils.mkdir_p(File.join(@tmp, 'output'))
-      pdf = File.join(@tmp, 'output', 'container_pentest-PWN.pdf')
+      pdf = File.join(@tmp, 'output', 'pentest-report.pdf')
       note = File.join(@tmp, 'output', 'notes.txt')
       request = "Generate a report, i.e. a PDF; save #{pdf} and #{note}"
       runtime = PWN::AI::Agent::RequestRuntime.new(request: request, session_id: 'pdf-replay', engine: :openai, artifact_root: @runtime_control, trace: false)
@@ -1972,8 +1972,8 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       expect(ts).not_to match(/Reward\.judge\b/)
       expect(ts).not_to match(/Reward\.prm\b/)
       expect(ts).not_to match(/Learning\.note_outcome\b/)
-      # Index pull from R2 is OK via apply_prm_advancement!
-      expect(ts).to match(/apply_prm_advancement!/)
+      # Nothing advances a plan index from rewards, tool counts or result words any more.
+      expect(ts).not_to match(/apply_prm_advancement!|maybe_advance_plan!|bump_plan!/)
     end
 
     it 'coerces plain-text tool forms and forces ollama tool_choice when needed' do
@@ -2753,7 +2753,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     expect(src).not_to match(/if open_plan_blocks_final\?/)
   end
 
-  it 'Loop.run marks the Hermes user-path so TurnFinalizer can defer' do
+  it 'Loop.run marks the user-visible path so TurnFinalizer can defer' do
     src = File.read(described_class.method(:run).source_location.first)
     expect(src).to match(/TurnFinalizer\.enter_user_path!/)
     expect(src).to match(/TurnFinalizer\.leave_user_path!/)
@@ -2799,26 +2799,25 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
   end
 
   describe 'thinking on the session pane' do
-    it 'keeps the task brief and emits thinking separately' do
+    it 'emits thinking, then a TASK row rendered from the Progress ledger for the upcoming batch' do
       allow(PWN::AI::Agent::TaskSummarizer).to receive(:enabled?).and_return(true)
-      allow(PWN::AI::Agent::TaskSummarizer).to receive(:about_to).and_return('task 1/3: scan')
+      PWN::AI::Agent::Progress.begin!(request: 'scan 10.0.0.9 and record what is exposed')
       seen = []
-      described_class.send(
-        :emit_thinking!,
-        thinking: 'Need to fingerprint the service before scanning.',
-        on_tool: ->(name, args, _res) { seen << [name, args] }
-      )
+      sink = ->(name, args, _res) { seen << [name, args] }
+      described_class.send(:emit_thinking!, thinking: 'Need to fingerprint the service before scanning.', on_tool: sink)
       described_class.send(
         :task_summary_about_to!,
-        state: { plan: ['scan'] },
-        tools: [{ name: 'shell' }],
-        request: 'scan the host',
-        on_tool: ->(name, args, _res) { seen << [name, args] }
+        state: { plan: [] },
+        tools: [{ name: 'shell', args: { 'command' => 'nmap -sV 10.0.0.9' } }],
+        request: 'scan 10.0.0.9 and record what is exposed',
+        on_tool: sink
       )
-      expect(seen).to eq([
-                           ['thinking', 'Need to fingerprint the service before scanning.'],
-                           ['task', 'task 1/3: scan']
-                         ])
+      expect(seen.first).to eq(['thinking', 'Need to fingerprint the service before scanning.'])
+      expect(seen.last.first).to eq('task')
+      expect(seen.last.last).to include('0/1 done', '10.0.0.9 not yet probed', 'now: Need to fingerprint the service before scanning', '(nmap against 10.0.0.9)')
+      expect(seen.last.last).not_to match(%r{task \d+/\d+})
+    ensure
+      PWN::AI::Agent::Progress.reset!
     end
 
     it 'does not emit a blank thinking row' do

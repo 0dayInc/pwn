@@ -15,8 +15,8 @@ RSpec.describe 'finding_record contract gaps and drafts' do
   let(:evidence) { File.join(@tmp, 'evidence.txt').tap { |f| File.write(f, 'HTTP/1.1 200 OK — alice balance returned without auth') } }
   let(:first_attempt) do
     { title: 'Unauthenticated balance disclosure (BOLA)', cwe: 'CWE-639', cvss_vector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N',
-      cvss_score: 9.8, severity_justification: 'Any caller reads any account balance.', reproduction_steps: ['curl http://127.0.0.1/api/User/GetAvailableFunds?user=alice@example.com'],
-      remediation: 'Enforce authorization on GetAvailableFunds.', engagement_id: 'securebank-pentest' }
+      cvss_score: 9.8, severity_justification: 'Any caller reads any account balance.', reproduction_steps: ['curl http://127.0.0.1/api/accounts/balance?user=alice@example.com'],
+      remediation: 'Enforce authorization on the balance endpoint.', engagement_id: 'webapp-pentest' }
   end
 
   before do
@@ -34,15 +34,15 @@ RSpec.describe 'finding_record contract gaps and drafts' do
     expect(first[:invalid][:evidence]).to include('artifact_handles')
     expect(first[:kept]).to include(:title, :cwe, :severity_justification, :reproduction_steps)
     draft_id = first[:draft_id]
-    expect(PWN::Triage::Findings.drafts(engagement_id: 'securebank-pentest').map { |d| d[:id] }).to eq([draft_id])
+    expect(PWN::Triage::Findings.drafts(engagement_id: 'webapp-pentest').map { |d| d[:id] }).to eq([draft_id])
 
-    query = handler.call(op: 'query', engagement_id: 'securebank-pentest')
+    query = handler.call(op: 'query', engagement_id: 'webapp-pentest')
     expect(query[:findings]).to eq([])
     expect(query[:drafts].first).to include(id: draft_id, title: 'Unauthenticated balance disclosure (BOLA)')
     expect(query[:drafts].first[:missing]).to include(:affected_asset)
 
-    retry_args = { op: 'record', id: draft_id, affected_asset: 'http://127.0.0.1/api/User/GetAvailableFunds', poc: 'curl …', confidence: 0.9,
-                   cvss_score: 7.5, evidence_paths: ['/home/claw/.pwn/engagements/securebank-pentest/evidence/probe.txt'] }
+    retry_args = { op: 'record', id: draft_id, affected_asset: 'http://127.0.0.1/api/accounts/balance', poc: 'curl …', confidence: 0.9,
+                   cvss_score: 7.5, evidence_paths: ['/home/op/.pwn/engagements/webapp-pentest/evidence/probe.txt'] }
     second = handler.call(retry_args)
     expect(second[:code]).to eq('FINDING_INCOMPLETE')
     expect(second[:draft_id]).to eq(draft_id)
@@ -53,9 +53,9 @@ RSpec.describe 'finding_record contract gaps and drafts' do
     third = handler.call(op: 'record', id: draft_id, evidence_paths: [evidence])
     expect(third[:id]).to be_a(String)
     expect(third[:claimed_severity]).to eq('high')
-    expect(third[:affected_asset]).to eq('http://127.0.0.1/api/User/GetAvailableFunds')
+    expect(third[:affected_asset]).to eq('http://127.0.0.1/api/accounts/balance')
     expect(PWN::Triage::Findings.drafts).to eq([])
-    expect(handler.call(op: 'query', engagement_id: 'securebank-pentest')[:findings].length).to eq(1)
+    expect(handler.call(op: 'query', engagement_id: 'webapp-pentest')[:findings].length).to eq(1)
   end
 
   it 'names a malformed vector and keeps the one-field raises out of the path' do
@@ -68,7 +68,7 @@ RSpec.describe 'finding_record contract gaps and drafts' do
 
   it 'feeds the PROGRESS ledger with drafts instead of counting queries as findings' do
     PWN::AI::Agent::Progress.reset!
-    PWN::AI::Agent::Progress.begin!(request: 'pentest SecureBank and write /tmp/sb/report.pdf')
+    PWN::AI::Agent::Progress.begin!(request: 'pentest the web app and write /tmp/webapp/report.pdf')
     PWN::AI::Agent::Progress.note!(name: 'finding_record', args: { op: 'query' }, result: '{"success":true,"result":{"findings":[],"drafts":[]}}')
     PWN::AI::Agent::Progress.note!(name: 'finding_record', args: first_attempt, result: JSON.generate(success: false, code: 'FINDING_INCOMPLETE', draft_id: 'd1', missing: %w[affected_asset evidence], invalid: { cvss_score: 'must be 7.5' }))
     ledger = PWN::AI::Agent::Progress.current

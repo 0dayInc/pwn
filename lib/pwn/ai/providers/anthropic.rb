@@ -297,7 +297,7 @@ module PWN
             messages: anth_messages
           }
           if system_str && !system_str.empty?
-            # Hermes-style cache breakpoint on the static system prefix + SKILLS
+            # Cache breakpoint on the static system prefix + SKILLS
             # index. Dynamic MEMORY/LEARNING stay in a second uncached block.
             if defined?(PWN::AI::Agent::PromptCache) &&
                PWN::AI::Agent::PromptCache.enabled?(engine: :anthropic)

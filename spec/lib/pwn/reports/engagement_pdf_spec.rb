@@ -22,7 +22,7 @@ describe PWN::Reports::Engagement do
   end
 
   it 'writes a pdf exactly at the requested absolute path and reports its bytes and sha256' do
-    path = File.join(@tmp, 'securebank_pentest', 'nested', 'container_pentest-PWN.pdf')
+    path = File.join(@tmp, 'webapp_pentest', 'nested', 'pentest-report.pdf')
     expect(File.exist?(File.dirname(path))).to be(false)
     report = described_class.render(format: 'pdf', path: path, findings: rows, engagement: 'lab')
     expect(report.keys).to contain_exactly(:path, :format, :bytes, :sha256)

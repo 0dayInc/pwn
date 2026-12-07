@@ -5,29 +5,23 @@ require 'json'
 module PWN
   module AI
     module Agent
-      # High-level executive brief of the work the agent is about to do.
+      # Plan state for a pwn-ai request: the operator's own numbered steps,
+      # the LLM/plan_first outline the Policy scores against, and the Goal
+      # row shown once when the request is submitted.
       #
-      # Every pwn-ai request is a goal. There is no statement/question/goal
-      # request type. English tangible tasks are an advisory compass:
-      #   1. plan(request:) — break the goal into ordered plain-English tasks
-      #   2. about_to(tools:) — per tool-batch brief led by "task k/n"
-      #   3. active_task_prompt — injected into Loop as a compass only
-      #   4. record! emits an advancement brief when plan_idx moves
-      #
-      # Never dumps raw commands or tool results into the task row — those
-      # stay on the per-tool lines the REPL already prints.
+      # The per-batch TASK rows are NOT built here. They are rendered by
+      # PWN::AI::Agent::Progress.task_line from the host-owned ledger (what
+      # is written, recorded, probed, redirected) so the operator and the
+      # model read the same facts. Nothing in this module advances a plan
+      # index from tool counts or words in a tool result — that was the
+      # decoupling that showed "write the report" for 300 tool calls.
       #
       # REPL on_tool contract (repl.rb):
       #   on_tool.call('task', full_summary_text, '')  # result MUST be empty
       #   # → [ ts → pwn-ai → task ] <full summary, no truncation>
       #   on_tool.call('shell', args, result)          # real tool
       module TaskSummarizer
-        DEFAULT_EVERY = 5
-        DEFAULT_INTERVAL_S = 8.0
         MAX_BUFFER = 64
-        # Soft cap only for non-plan batch briefs when NOT showing full.
-        # Plan text and task summaries are always shown in full (no ellipsis).
-        PREVIEW_LEN = 2_000
         MAX_PLAN_TASKS = 12
         MIN_PLAN_TASKS = 2
 
@@ -67,36 +61,14 @@ module PWN
           true
         end
 
-        public_class_method def self.verbose?
-          !!PWN::Config::Env.dig(:ai, :agent, :task_summary_verbose)
-        rescue StandardError
-          false
-        end
-
         # LLM plan generation is on by default. Set
         # PWN::Config::Env[:ai][:agent][:task_summary_llm] = false to force the
-        # offline generic fallback (tests / air-gapped).
+        # offline path (tests / air-gapped): explicit operator steps only.
         public_class_method def self.llm_plan_enabled?
           v = PWN::Config::Env.dig(:ai, :agent, :task_summary_llm)
           v.nil? || !!v
         rescue StandardError
           true
-        end
-
-        public_class_method def self.every_n
-          n = PWN::Config::Env.dig(:ai, :agent, :task_summary_every)
-          n = DEFAULT_EVERY if n.nil?
-          [n.to_i, 1].max
-        rescue StandardError
-          DEFAULT_EVERY
-        end
-
-        public_class_method def self.interval_s
-          t = PWN::Config::Env.dig(:ai, :agent, :task_summary_interval_s)
-          t = DEFAULT_INTERVAL_S if t.nil?
-          [t.to_f, 1.0].max
-        rescue StandardError
-          DEFAULT_INTERVAL_S
         end
 
         # Per-run state (also safe for nested/swarm if callers keep their own hash)
@@ -111,168 +83,21 @@ module PWN
             request: req,
             original_request: req,
             events: [],
-            since_emit: 0,
-            last_emit_at: Time.now,
             total: 0,
             counts: Hash.new(0),
-            last_brief: nil,
-            last_brief_fp: nil,
-            pending_tools: [],
-            emitted_for_batch: false,
             plan: [],
             plan_emitted: false,
             plan_text: nil,
             plan_idx: 0,
-            batch_seq: 0,
             plan_source: nil,
-            # RL-adjacent executive state (index only — credit lives in Reward)
-            prm_pos_streak: 0,
-            last_prm_signal: nil,
             unified_from: nil,
-            # English-task-as-primary steering / advancement UX
-            focus_injected_idx: nil,
-            last_advanced_from: nil,
-            last_advance_brief: nil,
-            tools_on_task: 0,
+            # Successful tool evidence the Policy's plan coverage reads.
             evidence_blob: '',
             task_evidence: {}
           }
         end
 
-        # Map a tool name to a short human capability label (no args).
-        private_class_method def self.capability_label(opts = {})
-          tool = opts[:name].to_s
-          case tool
-          when 'shell' then 'run shell commands'
-          when 'pwn_eval' then 'evaluate Ruby in the live PWN namespace'
-          when /^memory_/ then 'read or write durable memory'
-          when /^sessions_/ then 'inspect prior session transcripts'
-          when /^mistakes_/ then 'review or resolve known mistakes'
-          when /^learning_/ then 'record learning outcomes or reflect'
-          when /^extro_/ then 'sense or verify the external environment'
-          when /^skill_/ then 'read or author reusable skills'
-          when /^agent_/, /^swarm_/ then 'coordinate multi-agent personas'
-          when /^cron_/ then 'manage scheduled jobs'
-          when /^reward_/, /^curriculum_/ then 'score outcomes or train curriculum'
-          when /^metrics_/ then 'inspect tool telemetry'
-          else "use #{tool}"
-          end
-        rescue StandardError
-          "use #{opts[:name]}"
-        end
-
-        # Group tool names into ordered unique capability phrases.
-        private_class_method def self.capabilities_for(opts = {})
-          Array(opts[:names]).map { |n| capability_label(name: n) }.uniq
-        end
-
-        # "shell×3, pwn_eval×1" — distinctive when only tools change.
-        private_class_method def self.tool_counts_phrase(opts = {})
-          counts = Hash.new(0)
-          Array(opts[:names]).each { |n| counts[n.to_s] += 1 if n.to_s != '' }
-          return '' if counts.empty?
-
-          counts.map { |n, c| c > 1 ? "#{n}×#{c}" : n }.join(', ')
-        rescue StandardError
-          Array(opts[:names]).map(&:to_s).reject(&:empty?).join(', ')
-        end
-
-        # Short intent verbs from tool args (no paths/commands dumped).
-        # Makes two shell batches distinguishable (search vs edit vs test).
-        private_class_method def self.intent_phrase(opts = {})
-          intents = []
-          Array(opts[:tools]).each do |tool|
-            name = tool[:name].to_s
-            args = tool[:args]
-            sample =
-              case args
-              when String then args
-              when Hash
-                prefer = %w[command code query claim url request path file text prompt ruby script id name task]
-                (prefer.map { |k| args[k] || args[k.to_sym] }.compact.first || args.values.compact.first).to_s
-              else
-                args.to_s
-              end
-            sample = sample.to_s.gsub(/\s+/, ' ').strip.downcase
-            next if sample.empty?
-
-            verb =
-              case name
-              when 'shell'
-                case sample
-                when /\b(rg|grep|find|ag|ack)\b/ then 'search'
-                when /\b(sed|ruby -i|perl -i|patch|tee |>>|printf |> )/ then 'edit'
-                when /\b(cat|sed -n|head|tail|less|wc |file |stat |ls\b)/ then 'read'
-                when /\b(rspec|rake|rubocop|pytest|npm test|cargo test)\b/ then 'test'
-                when /\b(git |gh )\b/ then 'vcs'
-                when /\b(curl|wget|http)/ then 'fetch'
-                when /\b(python|ruby|node|bash|sh )\b/ then 'script'
-                else 'run'
-                end
-              when 'pwn_eval'
-                case sample
-                when /transparentbrowser|\.goto\b|browser_obj|dump_links|headless/ then 'browse'
-                when /\b(write|file\.|fileutils|binwrite)\b/ then 'mutate-ruby'
-                when /\b(load |require |const_get|method_list|instance_methods)\b/ then 'introspect-ruby'
-                else 'eval-ruby'
-                end
-              when /^memory_/ then 'memory'
-              when /^sessions_/ then 'sessions'
-              when /^mistakes_/ then 'mistakes'
-              when /^learning_/ then 'learning'
-              when /^extro_/ then 'extrospect'
-              when /^skill_/ then 'skills'
-              when /^reward_/, /^curriculum_/ then 'reward'
-              else name.tr('_', '-')
-              end
-            intents << verb
-          end
-          intents.uniq.first(6).join('+')
-        rescue StandardError
-          ''
-        end
-
-        private_class_method def self.brief_fingerprint(opts = {})
-          opts[:line].to_s.gsub(/\s+/, ' ').strip.downcase
-        rescue StandardError
-          opts[:line].to_s
-        end
-
-        # True when this brief is effectively the same task line we already showed.
-        # A1: also cross-dedup against the full plan blob so about_to cannot
-        # restate text emit_plan! just printed (plan vs about_to FPs differ).
-        private_class_method def self.duplicate_brief?(opts = {})
-          state = opts[:state]
-          line = opts[:line]
-          return false unless state.is_a?(Hash)
-
-          fp = brief_fingerprint(line: line)
-          return false if fp.empty?
-          return true if state[:last_brief_fp] == fp
-
-          # Near-duplicate of the full plan blob (should not happen, but cheap).
-          plan_fp = brief_fingerprint(line: state[:plan_text])
-          return true if !plan_fp.empty? && fp == plan_fp
-
-          false
-        rescue StandardError
-          false
-        end
-
-        private_class_method def self.remember_brief!(opts = {})
-          state = opts[:state]
-          line = opts[:line]
-          return line unless state.is_a?(Hash)
-
-          state[:last_brief] = line
-          state[:last_brief_fp] = brief_fingerprint(line: line)
-          state[:batch_seq] = state[:batch_seq].to_i + 1
-          line
-        rescue StandardError
-          line
-        end
-
-        # Every request gets a task compass. There is no request type.
+        # Every request gets a Goal row. There is no request type.
         public_class_method def self.needs_task_breakdown?(opts = {})
           return true if opts.is_a?(Hash)
 
@@ -281,12 +106,14 @@ module PWN
 
         # ------------------------------------------------------------------
         # Request → ordered tangible tasks (each may map to many tools).
-        # Called once when the user submits a request.
         #
         # Priority:
         #   1. Explicit numbered / bulleted steps already in the request
-        #   2. Active LLM decomposition (works for ANY request)
-        #   3. Thin generic offline fallback (never domain hardcoding)
+        #   2. Caller-injected tasks (tests / precomputed)
+        #   3. LLM decomposition (works for ANY request)
+        #   4. Nothing. A request with none of the above gets no invented
+        #      "Carry out the work" items; the Goal row and the Progress
+        #      checklist carry the request as written.
         #
         # Supported Method Parameters::
         # tasks = PWN::AI::Agent::TaskSummarizer.plan(
@@ -315,29 +142,22 @@ module PWN
           end
 
           source = nil
-          tasks = []
-
           # Prefer explicit enumerated steps already in the request (1. / 2. / - ).
           enumerated = extract_enumerated_steps(goal: goal)
           if enumerated.length >= MIN_PLAN_TASKS
             tasks = enumerated
             source = :enumerated
           elsif opts.key?(:tasks)
-            # Caller-injected plan (tests / precomputed).
             tasks = Array(opts[:tasks]).map { |t| t.to_s.strip }.reject(&:empty?)
             source = :injected
           else
             tasks = llm_decompose(goal: goal, llm_tasks: opts[:llm_tasks], has_llm_tasks: opts.key?(:llm_tasks))
             tasks = reject_scaffold_tasks(tasks: tasks)
+            tasks = [] if tasks.length < MIN_PLAN_TASKS
             source = tasks.any? ? :llm : nil
-            if tasks.length < MIN_PLAN_TASKS
-              tasks = fallback_decompose(goal: goal)
-              source = :fallback
-            end
           end
 
-          # The operator already supplied a list. Do not shorten it to a how-to
-          # or pad it with a reporting step from the generated-plan template.
+          # The operator already supplied a list. Do not shorten it to a how-to.
           tasks = source == :enumerated ? tasks.first(MAX_PLAN_TASKS) : normalize_task_list(tasks: tasks, goal: goal)
           if opts[:state].is_a?(Hash)
             opts[:state][:plan] = tasks
@@ -347,13 +167,8 @@ module PWN
           end
           tasks
         rescue StandardError
-          goal = opts[:request].to_s.gsub(/\s+/, ' ').strip
-          if goal.empty?
-            opts[:state][:plan] = [] if opts[:state].is_a?(Hash)
-            []
-          else
-            normalize_task_list(tasks: ["Carry out: #{goal}"], goal: goal)
-          end
+          opts[:state][:plan] = [] if opts[:state].is_a?(Hash)
+          []
         end
 
         private_class_method def self.howto_goal?(opts = {})
@@ -367,57 +182,64 @@ module PWN
           false
         end
 
+        # Dedupe, drop repo-hygiene items on non-code requests, keep how-to
+        # plans short. Never pads an empty list or appends a closing step —
+        # an item nobody asked for cannot be judged against the world.
         private_class_method def self.normalize_task_list(opts = {})
           goal = opts[:goal]
           list = Array(opts[:tasks]).map { |t| t.to_s.gsub(/\s+/, ' ').strip }.reject(&:empty?).uniq
-          list = ["Carry out: #{goal}"] if list.empty?
-          # Strip contaminated repo-hygiene tasks on non-code requests.
-          unless goal.to_s.match?(%r{\b(rubocop|rake|rspec|/opt/pwn|refactor|patch|commit|documentation)\b}i)
-            list.reject! { |t| t.match?(/\b(rubocop|rvmsudo\s+rake|bundle\s+exec\s+rake|fix rake|lint offenses)\b/i) }
-            list = ["Carry out: #{goal}"] if list.empty?
-          end
-          # How-to: keep explanation-only plan; never force recon/verify thrash.
-          if howto_goal?(goal: goal)
-            list = list.first(2)
-            list = ['Explain the requested tool usage with concrete examples', 'Present the answer clearly'] if list.empty?
-            return list.first(MAX_PLAN_TASKS)
-          end
-          # Close with a present/report step — never a test-runner verify.
-          # Appending "Verify the result…" used to classify as :verify and
-          # block Loop.run until rspec/rubocop printed 0 failures.
-          list << 'Present the result and report completion' unless list.last.to_s.match?(
-            /verif|test|confirm|rubocop|rake|accept|done|close|summar|json|yaml|table|present|format|convert|report completion|report results/i
-          )
+          code_goal = goal.to_s.match?(%r{\b(rubocop|rake|rspec|/opt/pwn|refactor|patch|commit|documentation)\b}i)
+          list.reject! { |t| t.match?(/\b(rubocop|rvmsudo\s+rake|bundle\s+exec\s+rake|fix rake|lint offenses)\b/i) } unless code_goal
+          list = list.first(2) if howto_goal?(goal: goal)
           list.first(MAX_PLAN_TASKS)
         end
 
-        # Format the full plan as the task-summary body (shown in entirety).
-        # Uses "task k/n: ..." so emit_plan! and about_to share one vocabulary.
+        # The Goal row body, shown in its entirety: the request as written,
+        # the Progress checklist (clauses judged against the world), and the
+        # task list when one exists — the operator's own numbered steps, or
+        # the English TASKS the planning hop wrote for this request. Steps
+        # are listed once; no later row claims one of them is done.
         #
         # Supported Method Parameters::
         # text = PWN::AI::Agent::TaskSummarizer.format_plan(
-        #   tasks: 'required - Array of task strings',
-        #   request: 'optional - goal string'
+        #   request: 'required - goal string',
+        #   checklist: 'optional - Array of {label:, done:} from Progress.checklist',
+        #   tasks: 'optional - Array of plan steps',
+        #   source: 'optional - :enumerated when the operator listed the steps (default), else the planner that wrote them'
         # )
         public_class_method def self.format_plan(opts = {})
-          list = Array(opts[:tasks]).map(&:to_s).reject(&:empty?)
           goal = opts[:request].to_s.gsub(/\s+/, ' ').strip
-          return '' if list.empty?
+          steps = Array(opts[:tasks]).map(&:to_s).reject(&:empty?)
+          items = Array(opts[:checklist]).grep(Hash)
+          return '' if goal.empty? && steps.empty? && items.empty?
 
-          n = list.length
           lines = []
           lines << "Goal: #{goal}" unless goal.empty?
-          lines << "Tangible tasks (#{n}) — each task may leverage one or more tools to complete its objective(s):"
-          list.each_with_index do |t, i|
-            lines << "  task #{i + 1}/#{n}: #{t}"
+          unless items.empty?
+            lines << 'Checklist (judged against the world as the request runs):'
+            items.each { |item| lines << "  - #{item[:done] ? 'done' : 'open'}: #{item[:label]}" }
+          end
+          unless steps.empty?
+            n = steps.length
+            source = (opts[:source] || :enumerated).to_sym
+            lines << (source == :enumerated ? "Steps you listed (#{n}):" : "Planned steps (#{n}, from the planning hop):")
+            steps.each_with_index { |step, i| lines << "  task #{i + 1}/#{n}: #{step}" }
           end
           lines.join("\n")
         rescue StandardError
-          list = Array(opts[:tasks])
-          n = list.length
-          list.map.with_index(1) { |t, i| "task #{i}/#{n}: #{t}" }.join("\n")
+          "Goal: #{opts[:request]}"
         end
 
+        # Emit the Goal row once per request (idempotent; returns the same
+        # text on later calls). Does not call the LLM: the checklist comes
+        # from the Progress ledger, the steps from the request itself or the
+        # plan the planning hop already wrote into state[:plan].
+        #
+        # Supported Method Parameters::
+        # text = PWN::AI::Agent::TaskSummarizer.emit_plan!(
+        #   state: 'required - fresh() hash',
+        #   request: 'optional - goal string when the state has none'
+        # )
         public_class_method def self.emit_plan!(opts = {})
           state = opts[:state]
           return nil unless state.is_a?(Hash)
@@ -428,16 +250,21 @@ module PWN
           request = opts[:request].to_s if request.empty?
           request = canonical_request(request: request)
           request = opts[:request].to_s.gsub(/\s+/, ' ').strip if request.empty?
-          tasks = state[:plan]
-          tasks = plan(request: request, state: state) if tasks.nil? || Array(tasks).empty?
-          text = format_plan(tasks: tasks, request: request)
-          state[:plan] = Array(tasks)
+          steps = extract_enumerated_steps(goal: request)
+          steps = [] if steps.length < MIN_PLAN_TASKS
+          if steps.any?
+            state[:plan] = steps.first(MAX_PLAN_TASKS)
+            state[:plan_source] = :enumerated
+          end
+          steps = Array(state[:plan]).map(&:to_s).reject(&:empty?)
+          source = steps.any? ? (state[:plan_source] || :enumerated) : :enumerated
+          state[:original_request] = request if state[:original_request].to_s.empty?
+          state[:request] = request if state[:request].to_s.empty?
+          items = defined?(Progress) && Progress.respond_to?(:checklist) ? Progress.checklist : []
+          text = format_plan(request: request, checklist: items, tasks: steps, source: source)
           state[:plan_text] = text
           state[:plan_emitted] = true
           state[:plan_idx] = 0
-          # Still remember brief so about_to de-dup works; empty text is ok.
-          remember_brief!(state: state, line: text) unless text.to_s.empty?
-          # Return nil only when completely empty (no kind banner either).
           text.to_s.empty? ? nil : text
         rescue StandardError
           nil
@@ -673,241 +500,12 @@ module PWN
           []
         end
 
-        # Thin offline fallback when the LLM is disabled or unavailable.
-        # Intentionally generic — NO static per-domain task scripts.
-        #
-        # Supported Method Parameters::
-        # tasks = PWN::AI::Agent::TaskSummarizer.fallback_decompose(
-        #   goal: 'required - user goal string'
-        # )
-        public_class_method def self.fallback_decompose(opts = {})
-          goal_text = canonical_request(request: opts[:goal])
-          goal_text = opts[:goal].to_s if goal_text.empty?
-          goal_lc = goal_text.downcase
-          tasks = []
-
-          # If the operator already spelled improvement bullets, surface them.
-          bullets = extract_enumerated_steps(goal: goal_text)
-          bullets = reject_scaffold_tasks(tasks: goal_text.scan(/(?:^|\s)[-*]\s*([^.;]+)/).flatten) if bullets.length < MIN_PLAN_TASKS
-          if bullets.length >= MIN_PLAN_TASKS
-            bullets.first(8).each { |b| tasks << b.sub(/\Athe\s+/i, '').sub(/\.\s*\z/, '') }
-            return tasks
-          end
-
-          if howto_goal?(goal: goal_text)
-            return [
-              'Explain the requested tool usage with concrete examples',
-              'Present the answer clearly'
-            ]
-          end
-
-          artifact = goal_text[%r{(?:/(?:tmp|var|home|opt|usr)/\S+\.(?:pdf|html|md|json|txt|csv)|~/\S+\.(?:pdf|html|md|json|txt|csv))}i]
-          if artifact && goal_lc.match?(/\b(analy[sz]e|test|scan|report|generat|store|write|export)\b/)
-            tasks << 'Carry out the requested analysis using the named skills and live evidence'
-            tasks << "Write the requested report to #{artifact}"
-            if goal_lc.match?(/\b(json|ya?ml|table|csv|tsv)\b/)
-              fmt = goal_lc[/\b(json|ya?ml|table|csv|tsv)\b/]
-              tasks << "Present the results in #{fmt} format"
-            end
-            return tasks
-          end
-
-          shaped = request_clause_tasks(goal: goal_text)
-          return shaped if shaped.length >= MIN_PLAN_TASKS
-          return [goal_text] unless goal_text.strip.empty?
-
-          tasks
-        rescue StandardError
-          ["Carry out: #{truncate_goal(goal: opts[:goal])}"]
-        end
-
-        # Back-compat alias used by older call sites / specs.
-        #
-        # Supported Method Parameters::
-        # tasks = PWN::AI::Agent::TaskSummarizer.heuristic_decompose(
-        #   goal: 'required - user goal string'
-        # )
-        public_class_method def self.heuristic_decompose(opts = {})
-          fallback_decompose(goal: opts[:goal])
-        end
-
-        private_class_method def self.request_clause_tasks(opts = {})
-          goal = opts[:goal].to_s.gsub(/\s+/, ' ').strip
-          return [] if goal.empty?
-
-          parts = goal.split(/(?<=[.!?])\s+|(?<=;)\s+|\s+(?:ensuring|then|and then)\s+/i)
-          parts = parts.map { |p| p.gsub(/\s+/, ' ').strip.sub(/\A(?:so|and|then)\s+/i, '') }
-          parts = reject_scaffold_tasks(tasks: parts).reject { |p| p.length < 24 }
-          return parts.first(8) if parts.length >= MIN_PLAN_TASKS
-
-          [goal]
-        rescue StandardError
-          []
-        end
-
-        private_class_method def self.truncate_goal(opts = {})
-          # Task summaries are displayed in full — do not ellipsize goals or
-          # plan items. (:len retained for call-site compatibility.)
-          opts[:goal].to_s.gsub(/\s+/, ' ').strip
-        end
-
-        private_class_method def self.browse_shaped?(opts = {})
-          Array(opts[:tools]).any? do |tool|
-            next unless tool.is_a?(Hash)
-
-            blob = "#{tool[:name]} #{tool[:args]}"
-            blob.match?(/transparentbrowser|\.goto\b|browser_obj|dump_links|headless/i)
-          end
-        rescue StandardError
-          false
-        end
-
-        # Infer a plain-English "why" from the tool mix.
-        # When a plan is active the goal is already on the plan line — keep why short
-        # so each about_to batch stays distinct and is not a near-duplicate of the plan.
-        private_class_method def self.why_bit(opts = {})
-          names = opts[:names]
-          caps = capabilities_for(names: names)
-          focus =
-            if browse_shaped?(tools: opts[:tools])
-              'navigate and collect from the live page'
-            elsif caps.any? { |c| c.include?('shell') || c.include?('Ruby') }
-              'gather evidence and apply code/host changes'
-            elsif caps.any? { |c| c.include?('extro') || c.include?('verify') }
-              'fact-check external state before acting'
-            elsif caps.any? { |c| c.include?('memory') || c.include?('session') }
-              'recall prior context relevant to the goal'
-            elsif caps.any? { |c| c.include?('skill') }
-              'consult or capture reusable procedure'
-            elsif caps.any? { |c| c.include?('curriculum') || c.include?('score') }
-              'score progress and tighten the feedback loop'
-            else
-              'advance the active plan item'
-            end
-
-          # Only attach the full goal when there is no plan line already shown.
-          if opts[:with_goal]
-            goal = opts[:request].to_s.gsub(/\s+/, ' ').strip
-            return goal.empty? ? focus : "#{focus} toward: #{goal}"
-          end
-          focus
-        rescue StandardError
-          ''
-        end
-
-        # High-level brief for a collection of impending tool calls.
-        # English tangible task is PRIMARY; tool counts/intents are secondary.
-        # This string appears as name='task' and is shown in FULL in pwn-ai.
-        #
-        # Supported Method Parameters::
-        # line = PWN::AI::Agent::TaskSummarizer.about_to(
-        #   tools: 'optional - array of {name:, args:} or bare names',
-        #   name: 'optional - single tool name (legacy one-tool path)',
-        #   args: 'optional - single tool args (ignored for brief content)',
-        #   request: 'optional - goal text',
-        #   state: 'optional - fresh() hash'
-        # )
-        public_class_method def self.about_to(opts = {})
-          state   = opts[:state]
-          request = state && state[:request].to_s
-          request = opts[:request].to_s if request.nil? || request.empty?
-
-          tools = normalize_tools(tools: opts[:tools], name: opts[:name], args: opts[:args])
-          names = tools.map { |t| t[:name] }
-          # Ensure a plan exists so about_to can name the active task.
-          plan(request: request, state: state) if state.is_a?(Hash) && Array(state[:plan]).empty? && !request.to_s.strip.empty?
-
-          caps = capabilities_for(names: names)
-          counts = tool_counts_phrase(names: names)
-          intent = intent_phrase(tools: tools)
-
-          via =
-            if caps.empty?
-              ''
-            elsif intent != '' && counts != ''
-              # Distinctive: tools + intent so shell/search ≠ shell/edit
-              "via #{counts} (#{intent})"
-            elsif counts != ''
-              "via #{counts}"
-            elsif caps.length == 1
-              "via #{caps.first}"
-            else
-              head = caps[0..-2].join(', ')
-              "via #{head}, and #{caps.last}"
-            end
-
-          # English task k/n is PRIMARY — same vocabulary as emit_plan!.
-          # Previously tools led ("Next: shell×2 (search) [task k/n: …]") which
-          # made mid-flight lines look like jargon and omitted the English task
-          # on the first batch after the plan (operator "skipped tasks" complaint).
-          plan_bit = ''
-          has_plan = state.is_a?(Hash) && Array(state[:plan]).any?
-          plan_emitted = state.is_a?(Hash) && state[:plan_emitted]
-          if has_plan
-            idx = active_plan_index(state: state)
-            item = state[:plan][idx]
-            if item
-              state[:plan_idx] = idx if state.is_a?(Hash)
-              plan_n = state[:plan].length
-              # Always show English task k/n when a multi-step plan exists.
-              # Single-task plans after emit_plan! already stated the only item —
-              # keep via-only then to avoid a near-duplicate of the plan line.
-              if plan_n <= 1 && plan_emitted
-                plan_bit = ''
-              else
-                plan_bit = "task #{idx + 1}/#{plan_n}: #{item}"
-              end
-            end
-          end
-
-          # Goal lives on the emit_plan! line. Restate toward: only when this
-          # brief would otherwise have no plan/goal linkage.
-          why = why_bit(
-            request: request,
-            names: names,
-            tools: tools,
-            with_goal: plan_bit.empty? && !plan_emitted
-          )
-
-          # Compose: English task first, tools as via, optional why.
-          line =
-            if !plan_bit.empty? && !via.empty?
-              "#{plan_bit} — #{via}"
-            elsif !plan_bit.empty?
-              plan_bit
-            elsif !via.empty?
-              "Next: #{via.sub(/\Avia /, '')}"
-            else
-              'Next: prepare the next step'
-            end
-          line = "#{line} — #{why}" unless why.empty?
-          line = line.gsub(/[^\S\n]+/, ' ').strip
-          # Full summary — never ellipsize. Pathological multi-MB blobs only
-          # get a hard safety clamp far above normal executive briefs.
-          line = line[0, 50_000] if line.length > 50_000
-
-          # Suppress identical task lines when the model re-issues the same batch.
-          if state.is_a?(Hash) && duplicate_brief?(state: state, line: line)
-            state[:pending_tools] = names
-            state[:emitted_for_batch] = true
-            return nil
-          end
-
-          if state.is_a?(Hash)
-            remember_brief!(state: state, line: line)
-            state[:pending_tools] = names
-            state[:emitted_for_batch] = true
-          end
-          line
-        rescue StandardError
-          'Next: advance the current goal'
-        end
-
-        # Active plain-English plan item (and index/n) for Loop / model steering.
+        # Active plain-English plan item (and index/n) for the Policy's features.
         #
         # Supported Method Parameters::
         # info = PWN::AI::Agent::TaskSummarizer.active_task(
-        #   state: 'required - fresh() hash'
+        #   state: 'required - fresh() hash',
+        #   messages: 'optional - Loop message array for extra coverage'
         # )
         # => { idx:, n:, item:, label: "task k/n: …" } or nil
         public_class_method def self.active_task(opts = {})
@@ -917,7 +515,7 @@ module PWN
           plan = Array(state[:plan])
           return nil if plan.empty?
 
-          idx = active_plan_index(state: state)
+          idx = state[:plan_idx].to_i.clamp(0, plan.length - 1)
           left = unfinished_tasks(state: state, messages: opts[:messages])
           idx = left.first[:idx] if left.any? && left.none? { |task| task[:idx] == idx }
           item = plan[idx].to_s
@@ -966,7 +564,7 @@ module PWN
         end
 
         # True while a multi-step English plan still has uncovered work.
-        # Loop uses this to refuse a text-only final.
+        # The Policy reads this as a context feature.
         #
         # Supported Method Parameters::
         # open = PWN::AI::Agent::TaskSummarizer.plan_open?(
@@ -979,43 +577,7 @@ module PWN
           false
         end
 
-        # Short block for engine messages: full plan + focus on active English task.
-        # Primary steering surface so tools follow generated tasks, not only TUI.
-        #
-        # Supported Method Parameters::
-        # text = PWN::AI::Agent::TaskSummarizer.plan_context(
-        #   state: 'required - fresh() hash'
-        # )
-        public_class_method def self.plan_context(opts = {})
-          state = opts[:state]
-          return nil unless state.is_a?(Hash)
-
-          plan = Array(state[:plan]).map { |t| t.to_s.strip }.reject(&:empty?)
-          return nil if plan.empty?
-
-          info = active_task(state: state)
-          n = plan.length
-          lines = []
-          lines << '[pwn-ai/tasks] English tangible tasks are an advisory compass — the original request is the completion signal.'
-          lines << 'Prefer CORE_TOOLS (shell, pwn_eval, memory, mistakes, learning) until that request is done or blocked.'
-          lines << 'The task list is a breakdown, not a gate. Do not skip useful work; do not grind a covered item.'
-          req_line = immutable_request_line(opts)
-          lines << req_line if req_line
-          lines << 'Original goal stays in context; the English tasks below are the work breakdown.'
-          lines << "Active: #{info[:label]}" if info
-          lines << "Tangible tasks (#{n}):"
-          plan.each_with_index do |t, i|
-            marker = info && i == info[:idx] ? '▶' : ' '
-            lines << "  #{marker} task #{i + 1}/#{n}: #{t}"
-          end
-          lines.join("\n")
-        rescue StandardError
-          nil
-        end
-
-        # Build a Registry/tool-router relevance string from English tasks.
-        # Prefer active task + full plan over the bare original request so
-        # generated tangible tasks drive which tools are exposed/ranked.
+        # Build a Registry/tool-router relevance string: the original request.
         #
         # Supported Method Parameters::
         # q = PWN::AI::Agent::TaskSummarizer.relevance_query(
@@ -1029,48 +591,6 @@ module PWN
           request.gsub(/\s+/, ' ').strip
         rescue StandardError
           opts[:request].to_s
-        end
-
-        # Inject / refresh the active-task focus into Loop messages when plan_idx changes.
-        # Returns the message content when a new injection is needed, else nil.
-        #
-        # Supported Method Parameters::
-        # text = PWN::AI::Agent::TaskSummarizer.active_task_prompt(
-        #   state: 'required - fresh() hash',
-        #   force: 'optional - Boolean re-emit even if idx unchanged'
-        # )
-        public_class_method def self.active_task_prompt(opts = {})
-          state = opts[:state]
-          return nil unless state.is_a?(Hash)
-          return nil unless plan_open?(state: state, messages: opts[:messages])
-
-          info = active_task(state: state, messages: opts[:messages])
-          return nil unless info
-
-          force = !opts[:force].nil?
-          prev = state[:focus_injected_idx]
-          return nil if !force && !prev.nil? && prev.to_i == info[:idx].to_i
-
-          state[:focus_injected_idx] = info[:idx]
-          # First injection after plan: full plan_context. Later: compact focus.
-          if prev.nil? || force
-            plan_context(state: state, request: opts[:request])
-          else
-            done_bit =
-              if state[:last_advanced_from]
-                from = state[:last_advanced_from].to_i
-                prev_item = Array(state[:plan])[from]
-                prev_item ? "Completed task #{from + 1}. " : ''
-              else
-                ''
-              end
-            focus = "#{done_bit}[pwn-ai/tasks] Compass: #{info[:label]}. " \
-                    'Finish the original request with CORE_TOOLS; this task list is advisory.'
-            req_line = immutable_request_line(opts)
-            req_line ? "#{focus} #{req_line}" : focus
-          end
-        rescue StandardError
-          nil
         end
 
         # Pull the operator's original ask out of curriculum / critic / GOAL+PLAN
@@ -1146,51 +666,6 @@ module PWN
         rescue StandardError
           []
         end
-
-        # Resolve the original user request for model-facing task prompts.
-        # Prefer an explicit opts[:request] override, else the pinned
-        # state[:original_request], else state[:request]. Wrappers are stripped.
-        private_class_method def self.immutable_request_line(opts = {})
-          state = opts[:state]
-          request = opts[:request].to_s.strip
-          request = canonical_request(request: request) unless request.empty?
-          if request.empty? && state.is_a?(Hash)
-            request = state[:original_request].to_s.strip
-            request = state[:request].to_s.strip if request.empty?
-            request = canonical_request(request: request) unless request.empty?
-          end
-          return nil if request.empty?
-
-          "Original request (immutable): #{request}"
-        end
-
-        private_class_method def self.active_plan_index(opts = {})
-          state = opts[:state]
-          plan = Array(state[:plan])
-          return 0 if plan.empty?
-
-          # Prefer explicit plan_idx whenever present (emit_plan! seeds 0;
-          # maybe_advance_plan! walks forward). Do not bypass idx==0 with
-          # total-based buckets — that skipped early plain-English steps.
-          return state[:plan_idx].to_i.clamp(0, plan.length - 1) if state.key?(:plan_idx)
-
-          total = state[:total].to_i
-          return 0 if total <= 0
-
-          n = plan.length
-          return 0 if n <= 1
-
-          per = [3, 4].max
-          bucket = (total / per.to_f).floor
-          [bucket, n - 1].min
-        rescue StandardError
-          0
-        end
-
-        # ----------------------------------------------------------------
-        # RL-adjacent executive hooks (index/rewrite only - no credit/ORM).
-        # Credit assignment stays in Reward/Metrics; Learning only tags.
-        # ----------------------------------------------------------------
 
         # Roots of registered agent tools — used to detect plan_first outlines
         # that list tool calls instead of plain-English tangible work.
@@ -1276,12 +751,11 @@ module PWN
           []
         end
 
-        # After S4 red_team / plan_first: optionally rewrite ts_state[:plan]
-        # from the surviving outline so the task line and adversarial plan
-        # are one object. Does not re-emit the plan line (TUI already showed
-        # the submit-time breakdown); later about_to batches use the unified idx.
+        # After S4 red_team / plan_first: rewrite state[:plan] from the
+        # surviving outline so the Policy scores the plan the model is
+        # following. Does not touch the Goal row (the TUI already showed it).
         # REFUSES tool-jargon outlines from plan_first ("exact tool calls") so
-        # English tangible tasks stay the sole operator + model vocabulary.
+        # the plan stays plain English.
         #
         # Supported Method Parameters::
         # plan = PWN::AI::Agent::TaskSummarizer.unify_plan!(
@@ -1299,10 +773,6 @@ module PWN
           tasks = parse_outline_tasks(outline: outline)
           return Array(state[:plan]) if tasks.length < MIN_PLAN_TASKS
 
-          # plan_first prompts for "exact tool calls (name + key args)". Those
-          # outlines must NOT clobber the English tangible plan from plan() /
-          # emit_plan!. Operator TUI (plan_text) and model steering
-          # (plan_context / about_to / active_task) must share one English list.
           jargon_n = tasks.count { |t| tool_jargon_task?(item: t) }
           if jargon_n >= (tasks.length + 1) / 2
             state[:unified_from] = outline.to_s[0, 500]
@@ -1314,89 +784,15 @@ module PWN
           tasks = tasks.reject { |t| tool_jargon_task?(item: t) }
           return Array(state[:plan]) if tasks.length < MIN_PLAN_TASKS
 
-          # Keep a verify/close step when outline omitted one.
           tasks = normalize_task_list(tasks: tasks, goal: state[:request].to_s)
           prev_idx = state[:plan_idx].to_i
           state[:plan] = tasks
           state[:plan_source] = (opts[:source] || :merged).to_sym
           state[:unified_from] = outline.to_s[0, 500]
-          # Preserve relative progress when possible; clamp into new length.
           state[:plan_idx] = prev_idx.clamp(0, [tasks.length - 1, 0].max)
-          # Keep both UI surfaces in sync: refresh plan_text so the TUI
-          # "Tangible tasks" block matches plan_context / about_to vocabulary.
-          state[:plan_text] = format_plan(tasks: tasks, request: state[:request].to_s) if state[:plan_emitted] || state[:plan_text]
           tasks
         rescue StandardError
           Array(opts[:state].is_a?(Hash) ? opts[:state][:plan] : nil)
-        end
-
-        # Advance or hold plan_idx from an R2 step batch.
-        # Advance ONLY when the current English task has completion evidence
-        # (mutate/verify) or the batch clearly hands off to the NEXT task's
-        # phase. A +1 search streak is telemetry — never task completion.
-        # Any -1 or mistake fingerprint on the batch -> do not advance.
-        #
-        # Supported Method Parameters::
-        # idx = PWN::AI::Agent::TaskSummarizer.apply_prm_advancement!(
-        #   state: 'required - fresh() hash',
-        #   rewards: 'required - Array of -1|0|1 (batch order)',
-        #   intents: 'optional - Array of intent verb strings for the batch',
-        #   names: 'optional - tool names in the batch',
-        #   result: 'optional - latest tool result string',
-        #   mistake: 'optional - truthy when a mistake fingerprint hit this batch'
-        # )
-        public_class_method def self.apply_prm_advancement!(opts = {})
-          state = opts[:state]
-          return nil unless state.is_a?(Hash)
-
-          plan = Array(state[:plan])
-          return state[:plan_idx].to_i if plan.length <= 1
-
-          idx = state[:plan_idx].to_i
-          return idx if idx >= plan.length - 1
-
-          rewards = Array(opts[:rewards]).map(&:to_i)
-          return idx if rewards.empty?
-
-          # Hold on any regression or explicit mistake fingerprint.
-          if opts[:mistake] || rewards.any?(&:negative?)
-            state[:prm_pos_streak] = 0
-            state[:last_prm_signal] = :hold_regress
-            return idx
-          end
-
-          pos = rewards.count(&:positive?)
-          if pos.zero?
-            state[:prm_pos_streak] = 0
-            state[:last_prm_signal] = :hold_neutral
-            return idx
-          end
-
-          # Streak is telemetry only — never an advance trigger.
-          state[:prm_pos_streak] = state[:prm_pos_streak].to_i + pos
-
-          item = plan[idx].to_s
-          intents = Array(opts[:intents]).map { |iv| iv.to_s.downcase }.reject(&:empty?)
-          names = Array(opts[:names]).map(&:to_s)
-          intent_s = (intents + names).join(' ')
-
-          if task_complete_enough?(
-            item: item,
-            result: opts[:result],
-            names: names,
-            intents: intents,
-            state: state
-          )
-            return bump_plan!(state: state, idx: idx, signal: :advance_complete)
-          end
-
-          nxt = plan[idx + 1].to_s
-          return bump_plan!(state: state, idx: idx, signal: :advance_handoff) if handoff_to_next?(state: state, item: item, next_item: nxt, intent: intent_s)
-
-          state[:last_prm_signal] = :hold_open
-          idx
-        rescue StandardError
-          opts[:state].is_a?(Hash) ? opts[:state][:plan_idx].to_i : 0
         end
 
         MUTATION_DONE_RX = /
@@ -1413,8 +809,6 @@ module PWN
           \d+\s+offenses?|\d+\s+failures|examples?,\s*\d+|
           finished\s+in\s+\d|\d+\s+runs?,\s*\d+\s+failures
         /ix
-        HANDOFF_MIN_TOOLS = 2
-        DISCOVER_MIN_TOOLS = 3
 
         private_class_method def self.task_phase(opts = {})
           s = opts[:item].to_s.downcase
@@ -1436,36 +830,6 @@ module PWN
           :generic
         rescue StandardError
           :generic
-        end
-
-        private_class_method def self.intent_phase(opts = {})
-          s = opts[:intent].to_s.downcase
-          return :verify if s.match?(/test|rubocop|rake|rspec|offenses|failures/)
-          return :mutate if s.match?(/edit|mutate|write|patch|sed\s+-i|file.write|refactor/)
-          return :discover if s.match?(/search|read|recon|extro|sessions|memory|find|list|scan|inspect|locat|browse|goto|navigat/)
-
-          :generic
-        rescue StandardError
-          :generic
-        end
-
-        # Exclusive phase match. A search tool must not "match" an implement
-        # task, and "plans" in an English item must not count as discovery.
-        # :present closers accept any non-empty intent (the work already ran).
-        private_class_method def self.task_intent_match?(opts = {})
-          item = opts[:item].to_s.downcase
-          intent = opts[:intent].to_s.downcase
-          return false if item.empty? || intent.empty?
-
-          phase = task_phase(item: item)
-          return true if phase == :present
-
-          ip = intent_phase(intent: intent)
-          return false if ip == :generic && phase != :generic
-
-          phase == ip || phase == :generic
-        rescue StandardError
-          false
         end
 
         private_class_method def self.coverage_blob(opts = {})
@@ -1526,184 +890,12 @@ module PWN
           false
         end
 
-        private_class_method def self.task_complete_enough?(opts = {})
-          phase = task_phase(item: opts[:item])
-          blob = [
-            opts[:result],
-            Array(opts[:names]).join(' '),
-            Array(opts[:intents]).join(' ')
-          ]
-          blob << opts[:state][:evidence_blob] if opts[:state].is_a?(Hash)
-          joined = blob.join(' ')
-
-          case phase
-          when :mutate, :verify
-            item_covered?(item: opts[:item], blob: joined, state: opts[:state])
-          when :discover, :generic, :present
-            browse_hit = joined.match?(/effect["\s:=]+browse|transparentbrowser|\.goto\b|\bbrowse\b/i)
-            min_tools = browse_hit ? 1 : DISCOVER_MIN_TOOLS
-            on_task = opts[:state].is_a?(Hash) ? opts[:state][:tools_on_task].to_i : 0
-            return false if on_task < min_tools
-
-            host_ok = host_shaped_task?(item: opts[:item]) && HOST_IP_RX.match?(opts[:result].to_s)
-            return host_ok if host_shaped_task?(item: opts[:item])
-            return false unless item_covered?(item: opts[:item], blob: joined)
-
-            return true if host_ok || phase == :present || browse_hit
-
-            intent_s = (Array(opts[:intents]) + Array(opts[:names])).join(' ')
-            task_intent_match?(item: opts[:item], intent: intent_s)
-          else
-            false
-          end
-        rescue StandardError
-          false
-        end
-
-        private_class_method def self.handoff_to_next?(opts = {})
-          nxt = opts[:next_item].to_s
-          return false if nxt.strip.empty?
-
-          on_task = opts[:state].is_a?(Hash) ? opts[:state][:tools_on_task].to_i : 0
-          return false if on_task < HANDOFF_MIN_TOOLS
-
-          cur_p = task_phase(item: opts[:item])
-          nxt_p = task_phase(item: nxt)
-          return false if nxt_p == :generic
-          return false if cur_p == nxt_p
-
-          if host_shaped_task?(item: opts[:item])
-            idx = opts[:state][:plan_idx].to_i
-            ev = opts[:state][:task_evidence].is_a?(Hash) ? opts[:state][:task_evidence][idx].to_s : ''
-            return false unless HOST_IP_RX.match?(ev)
-          end
-          return false unless task_intent_match?(item: nxt, intent: opts[:intent])
-          return false if nxt_p == :present
-
-          true
-        rescue StandardError
-          false
-        end
-
-        private_class_method def self.bump_plan!(opts = {})
-          state = opts[:state]
-          idx = opts[:idx].to_i
-          state[:last_advanced_from] = idx
-          state[:plan_idx] = idx + 1
-          state[:prm_pos_streak] = 0
-          state[:tools_on_task] = 0
-          state[:last_prm_signal] = opts[:signal] || :advance
-          idx + 1
-        end
-
-        # Nudge plan_idx forward only on a real next-task phase handoff.
-        # Never advance because "enough tools landed" — that skipped English work.
-        private_class_method def self.maybe_advance_plan!(opts = {})
-          state = opts[:state]
-          return unless state.is_a?(Hash)
-
-          plan = Array(state[:plan])
-          return if plan.length <= 1
-
-          idx = state[:plan_idx].to_i
-          return if idx >= plan.length - 1
-
-          names = Array(opts[:names])
-          intent_s = "#{opts[:intent]} #{names.join(' ')}"
-          return unless handoff_to_next?(
-            state: state,
-            item: plan[idx].to_s,
-            next_item: plan[idx + 1].to_s,
-            intent: intent_s
-          )
-
-          bump_plan!(state: state, idx: idx, signal: :advance_phase)
-        rescue StandardError
-          nil
-        end
-
-        private_class_method def self.normalize_tools(opts = {})
-          list = Array(opts[:tools])
-          name = opts[:name]
-          args = opts[:args]
-          list = [{ name: name, args: args }] if list.empty? && !name.nil?
-          normalized = list.map do |tool|
-            case tool
-            when Hash
-              {
-                name: (tool[:name] || tool['name']).to_s,
-                args: tool[:args] || tool['args']
-              }
-            else
-              { name: tool.to_s, args: nil }
-            end
-          end
-          normalized.reject { |tool| tool[:name].empty? }
-        rescue StandardError
-          []
-        end
-
-        # Plain-English advancement line after plan_idx moves forward.
-        # Same "task k/n:" vocabulary as emit_plan! / about_to.
-        private_class_method def self.advancement_brief(opts = {})
-          state = opts[:state]
-          return nil unless state.is_a?(Hash)
-
-          plan = Array(state[:plan])
-          return nil if plan.empty?
-
-          from_idx = opts[:from_idx]
-          from_idx = state[:last_advanced_from].to_i if from_idx.nil?
-          to_idx = state[:plan_idx].to_i.clamp(0, plan.length - 1)
-          n = plan.length
-          done = plan[from_idx].to_s if from_idx && from_idx >= 0 && from_idx < n
-          nxt = plan[to_idx].to_s
-          parts = []
-          parts << "Advanced past task #{from_idx + 1}/#{n}: #{done}" if done && !done.empty?
-          parts << "now task #{to_idx + 1}/#{n}: #{nxt}" if nxt && !nxt.empty?
-          return nil if parts.empty?
-
-          line = parts.join(' — ')
-          # Dedup against last brief so rapid double-advance does not spam.
-          return nil if duplicate_brief?(state: state, line: line)
-
-          remember_brief!(state: state, line: line)
-          state[:since_emit] = 0
-          state[:last_emit_at] = Time.now
-          line
-        rescue StandardError
-          nil
-        end
-
-        # Kept for debug/verbose only — never the primary task UX.
-        private_class_method def self.arg_snippet(opts = {})
-          return '' unless verbose?
-
-          args = opts[:args]
-          s = case args
-              when String
-                args
-              when Hash
-                prefer = %w[command code query claim url request path file text prompt ruby script id name task]
-                hit = prefer.map { |k| args[k] || args[k.to_sym] }.compact.first
-                hit ? hit.to_s : args.inspect
-              else
-                args.inspect
-              end
-          s = s.to_s.gsub(/\s+/, ' ').strip
-          return '' if s.empty?
-
-          s.length > 100 ? "#{s[0, 100]}…" : s
-        rescue StandardError
-          ''
-        end
-
-        # Record a completed tool. Does NOT emit task lines with results.
-        # Returns a deferred progress brief only when every_n / interval
-        # fires AND verbose? is on; otherwise nil (silent coalesce).
+        # Record a completed tool for the Policy's plan evidence (counts, the
+        # successful result text, write effects). Returns nil: TASK rows are
+        # rendered by Progress.task_line, never from this state.
         #
         # Supported Method Parameters::
-        # line = PWN::AI::Agent::TaskSummarizer.record!(
+        # PWN::AI::Agent::TaskSummarizer.record!(
         #   state: 'required - fresh() hash',
         #   name: 'required - tool name',
         #   args: 'optional - tool args',
@@ -1713,134 +905,31 @@ module PWN
           state = opts[:state]
           name = opts[:name]
           args = opts[:args]
-          result = opts[:result]
           return nil unless state
 
-          preview = verbose? ? arg_snippet(args: args).to_s[0, 60] : ''
-          rs = result.to_s
+          rs = opts[:result].to_s
           ok = !rs.match?(/\A\s*\{?\s*"?(success|ok)"?\s*=>\s*false/i) &&
                !rs.match?(/ERROR:|Traceback|NoMethodError|StandardError/i)
           ok = Learning::Reward.semantic_ok(name: name, raw: rs, args: args)[:semantic_ok] if rs.lstrip.start_with?('{')
-          state[:events] << { name: name.to_s, preview: preview, ok: ok, result: rs[0, 800], t: Time.now }
+          state[:events] << { name: name.to_s, ok: ok, result: rs[0, 800], t: Time.now }
           state[:events].shift while state[:events].size > MAX_BUFFER
           state[:counts][name.to_s] += 1
           state[:total] += 1
-          state[:since_emit] += 1
-          state[:tools_on_task] = state[:tools_on_task].to_i + 1 if ok && !name.to_s.match?(/^(memory|session|skills)_recall$/)
-          state[:emitted_for_batch] = false
           mutations = (state[:mutation_evidence] ||= {})
           mutations[state[:plan_idx].to_i] = true if ok && Dispatch.effect(name: name, args: args) == :write
           # Failed/unknown observations stay in events for diagnostics, never
-          # in the successful evidence later actions consult for plan coverage.
-          if ok
-            chunk = "#{name} #{preview} #{rs[0, 800]}"
-            state[:evidence_blob] = "#{state[:evidence_blob]} #{chunk}"
-            state[:evidence_blob] = state[:evidence_blob][-16_000..] if state[:evidence_blob].to_s.length > 20_000
-            te = (state[:task_evidence] ||= {})
-            idx = state[:plan_idx].to_i
-            te[idx] = "#{te[idx]} #{chunk}"
-          end
-          intent = intent_phrase(tools: [{ name: name.to_s, args: args }])
-          # Live R2-local signal from tool outcome (executive idx only).
-          # Full ORM/PRM credit stays in Reward during auto_introspect.
-          local_r =
-            if ok then 1
-            elsif rs.match?(/exit["\s:=]+1\b/i) && name.to_s == 'shell' then 0
-            else -1
-            end
-          mistake_hit = rs.match?(%r{REPEATED FAILURE|KNOWN FIX|\[pwn-ai/mistakes\]}i)
-          prev_idx = state[:plan_idx].to_i
-          apply_prm_advancement!(
-            state: state,
-            rewards: [local_r],
-            intents: [intent],
-            names: [name.to_s],
-            result: rs,
-            mistake: mistake_hit
-          )
-          # Heuristic phase-shift remains as a backstop when PRM streak has not fired.
-          if state[:last_prm_signal].to_s.start_with?('advance')
-            # already moved this record
-          elsif ok && !mistake_hit
-            maybe_advance_plan!(
-              state: state,
-              names: [name.to_s],
-              intent: intent
-            )
-          end
+          # in the successful evidence the plan coverage consults.
+          return nil unless ok
 
-          # Clearer advancement UX: when plan_idx moves, emit English task k/n brief
-          # so operators see the same vocabulary as emit_plan! / about_to.
-          if state[:plan_idx].to_i > prev_idx
-            brief = advancement_brief(state: state, from_idx: prev_idx)
-            state[:last_advance_brief] = brief
-            return brief if brief
-          end
-
-          # Default: no mid-flight task spam. Progress lines only when verbose.
-          return nil unless verbose?
-
-          due = state[:since_emit] >= every_n ||
-                (Time.now - state[:last_emit_at]) >= interval_s
-          due ? emit!(state: state) : nil
-        end
-
-        # Optional progress / done line (verbose or flush). Still plain English;
-        # never includes raw tool results. Shown in full (no 60-char goal cut).
-        #
-        # Supported Method Parameters::
-        # line = PWN::AI::Agent::TaskSummarizer.emit!(
-        #   state: 'required - fresh() hash',
-        #   final: 'optional - Boolean closing brief (default: false)'
-        # )
-        public_class_method def self.emit!(opts = {})
-          state = opts[:state]
-          final = opts[:final]
-          return nil if state.nil? || state[:events].empty?
-
-          counts = state[:counts].sort_by { |_, c| -c }.map { |n, c| "#{n}×#{c}" }
-          recent = state[:events].last([every_n, 1].max)
-          caps = capabilities_for(names: recent.map { |e| e[:name] })
-          focus =
-            if caps.empty?
-              'work'
-            elsif caps.length == 1
-              caps.first
-            else
-              "#{caps[0..-2].join(', ')}, and #{caps.last}"
-            end
-          fails = state[:events].count { |e| !e[:ok] }
-          fail_bit = fails.positive? ? " (#{fails} hit issues)" : ''
-          phase = final ? 'Finished' : 'Progress'
-          goal = state[:request].to_s.gsub(/\s+/, ' ').strip
-          goal_bit =
-            if goal.empty?
-              ''
-            else
-              # Full goal — no 60-char ellipsis.
-              " toward: #{goal}"
-            end
-          plan_bit = ''
-          if Array(state[:plan]).any?
-            info = active_task(state: state)
-            plan_bit =
-              if info
-                " | #{info[:label]}"
-              else
-                " | plan: #{state[:plan].length} tangible tasks"
-              end
-          end
-          state[:since_emit] = 0
-          state[:last_emit_at] = Time.now
-          "#{phase}: #{focus} — #{state[:total]} tool calls so far (#{counts.first(6).join(', ')})#{fail_bit}#{goal_bit}#{plan_bit}"
-        end
-
-        # Supported Method Parameters::
-        # line = PWN::AI::Agent::TaskSummarizer.flush!(
-        #   state: 'required - fresh() hash'
-        # )
-        public_class_method def self.flush!(opts = {})
-          emit!(state: opts[:state], final: true)
+          chunk = "#{name} #{rs[0, 800]}"
+          state[:evidence_blob] = "#{state[:evidence_blob]} #{chunk}"
+          state[:evidence_blob] = state[:evidence_blob][-16_000..] if state[:evidence_blob].to_s.length > 20_000
+          te = (state[:task_evidence] ||= {})
+          idx = state[:plan_idx].to_i
+          te[idx] = "#{te[idx]} #{chunk}"
+          nil
+        rescue StandardError
+          nil
         end
 
         # Author(s):: 0day Inc. <support@0dayinc.com>
@@ -1853,164 +942,106 @@ module PWN
 
         public_class_method def self.help
           puts "USAGE:
-            # Run enabled and return its result
+            # True unless ai.agent.task_summary is false (the Goal row and TASK rows switch).
             #{self}.enabled?
 
-            # Run verbose and return its result
-            #{self}.verbose?
-
-            # LLM plan generation is on by default. Set
+            # True unless ai.agent.task_summary_llm is false (LLM task decomposition for plan).
             #{self}.llm_plan_enabled?
 
-            # Run every n and return its result
-            #{self}.every_n
-
-            # Run interval s and return its result
-            #{self}.interval_s
-
-            # Per-run state (also safe for nested/swarm if callers keep their own hash)
-            #{self}.fresh(
+            # Per-run plan state (also safe for nested/swarm if callers keep their own hash).
+            state = #{self}.fresh(
               request: 'optional - original user goal string'
             )
 
-            # Every request gets a task compass. There is no request type
-            #{self}.needs_task_breakdown?
+            # Every request gets a Goal row; there is no request type (always true).
+            #{self}.needs_task_breakdown?(
+              request: 'optional - user goal string'
+            )
 
-            # Request → ordered tangible tasks (each may map to many tools)
-            #{self}.plan(
+            # Request → ordered tangible tasks: the operator's numbered steps, injected tasks, or the LLM list; never an invented stub.
+            tasks = #{self}.plan(
               request: 'required - user goal string',
               state: 'optional - fresh() hash to mutate',
               tasks: 'optional - Array injected plan array (tests)',
               llm_tasks: 'optional - injected LLM task array (tests)'
             )
 
-            # Format the full plan as the task-summary body (shown in entirety)
-            #{self}.format_plan(
-              tasks: 'required - Array of task strings',
-              request: 'optional - goal string'
+            # The Goal row body: request as written, Progress checklist, and the step list when one exists.
+            text = #{self}.format_plan(
+              request: 'required - goal string',
+              checklist: 'optional - Array of {label:, done:} from Progress.checklist',
+              tasks: 'optional - Array of plan steps',
+              source: 'optional - :enumerated when the operator listed the steps (default), else the planner that wrote them'
             )
 
-            # Run emit plan and return its result
-            #{self}.emit_plan!(
-              state: 'required - state value consumed by #emit_plan!',
-              request: 'required - request value consumed by #emit_plan!'
+            # Emit the Goal row once per request (idempotent); no LLM call.
+            text = #{self}.emit_plan!(
+              state: 'required - fresh() hash',
+              request: 'optional - goal string when the state has none'
             )
 
-            # Prefer Reflect when module_reflection is on (teacher engine / gated)
-            #{self}.chat_for_plan(
+            # Ask the planner model for a JSON task array (Reflect.on when module_reflection is on, else the active engine).
+            text = #{self}.chat_for_plan(
               request: 'required - user goal to decompose'
             )
 
-            # Parse JSON array, fenced JSON, or numbered/bulleted plain text
-            #{self}.parse_llm_tasks(
+            # Parse JSON array, fenced JSON, or numbered/bulleted plain text into tasks.
+            tasks = #{self}.parse_llm_tasks(
               raw: 'required - raw LLM response text'
             )
 
-            # Thin offline fallback when the LLM is disabled or unavailable
-            #{self}.fallback_decompose(
-              goal: 'required - user goal string'
-            )
-
-            # Back-compat alias used by older call sites / specs
-            #{self}.heuristic_decompose(
-              goal: 'required - user goal string'
-            )
-
-            # High-level brief for a collection of impending tool calls
-            #{self}.about_to(
-              tools: 'optional - array of {name:, args:} or bare names',
-              name: 'optional - single tool name (legacy one-tool path)',
-              args: 'optional - single tool args (ignored for brief content)',
-              request: 'optional - goal text',
-              state: 'optional - fresh() hash'
-            )
-
-            # Active plain-English plan item (and index/n) for Loop / model steering
-            #{self}.active_task(
-              state: 'required - fresh() hash',
-              messages: 'optional - messages value consumed by #active_task'
-            )
-
-            # Remaining English work units that lack tool-result evidence
-            #{self}.unfinished_tasks(
+            # Active plain-English plan item (and index/n) for the Policy's features.
+            info = #{self}.active_task(
               state: 'required - fresh() hash',
               messages: 'optional - Loop message array for extra coverage'
             )
 
-            # True while a multi-step English plan still has uncovered work
-            #{self}.plan_open?(
+            # Remaining English work units that lack tool-result evidence.
+            left = #{self}.unfinished_tasks(
+              state: 'required - fresh() hash',
+              messages: 'optional - Loop message array for extra coverage'
+            )
+
+            # True while a multi-step English plan still has uncovered work.
+            open = #{self}.plan_open?(
               state: 'required - fresh() hash',
               messages: 'optional - Loop message array'
             )
 
-            # Short block for engine messages: full plan + focus on active English task
-            #{self}.plan_context(
-              state: 'required - fresh() hash'
-            )
-
-            # Build a Registry/tool-router relevance string from English tasks
-            #{self}.relevance_query(
+            # Registry/tool-router relevance string: the original request.
+            q = #{self}.relevance_query(
               state: 'optional - fresh() hash',
               request: 'optional - original user goal fallback'
             )
 
-            # Inject / refresh the active-task focus into Loop messages when plan_idx changes
-            #{self}.active_task_prompt(
-              state: 'required - fresh() hash',
-              force: 'optional - Boolean re-emit even if idx unchanged',
-              messages: 'optional - messages value consumed by #active_task_prompt',
-              request: 'optional - request value consumed by #active_task_prompt'
-            )
-
-            # Pull the operators original ask out of curriculum / critic / GOAL+PLAN
-            #{self}.canonical_request(
+            # Pull the operator's original ask out of curriculum / critic / GOAL+PLAN wrappers.
+            text = #{self}.canonical_request(
               request: 'required - raw user or wrapper string'
             )
 
-            # True when a candidate plan item is tool jargon (e.g. `shell`,
-            #{self}.tool_jargon_task?(
+            # True when a candidate plan item is tool jargon (e.g. `shell`) rather than English.
+            yes = #{self}.tool_jargon_task?(
               item: 'required - candidate task string'
             )
 
-            # Parse a plan_first / red_team surviving outline into tangible tasks
-            #{self}.parse_outline_tasks(
+            # Parse a plan_first / red_team surviving outline into tangible tasks.
+            tasks = #{self}.parse_outline_tasks(
               outline: 'required - free-text plan outline'
             )
 
-            # After S4 red_team / plan_first: optionally rewrite ts_state[:plan]
-            #{self}.unify_plan!(
+            # After plan_first / red_team: rewrite state[:plan] from the surviving English outline.
+            plan = #{self}.unify_plan!(
               state: 'required - fresh() hash',
               outline: 'required - plan_first text and/or red_team hint',
               source: 'optional - :plan_first|:red_team|:merged (default :merged)'
             )
 
-            # Advance or hold plan_idx from an R2 step batch
-            #{self}.apply_prm_advancement!(
-              state: 'required - fresh() hash',
-              rewards: 'required - Array of -1|0|1 (batch order)',
-              intents: 'optional - Array of intent verb strings for the batch',
-              names: 'optional - Array tool names in the batch',
-              result: 'optional - latest tool result string',
-              mistake: 'optional - truthy when a mistake fingerprint hit this batch'
-            )
-
-            # Record a completed tool. Does NOT emit task lines with results
+            # Record a completed tool for the Policy's plan evidence; returns nil (TASK rows come from Progress.task_line).
             #{self}.record!(
               state: 'required - fresh() hash',
               name: 'required - tool name',
               args: 'optional - tool args',
               result: 'optional - tool result string'
-            )
-
-            # Optional progress / done line (verbose or flush). Still plain English;
-            #{self}.emit!(
-              state: 'required - fresh() hash',
-              final: 'optional - Boolean closing brief (default: false)'
-            )
-
-            # Run flush and return its result
-            #{self}.flush!(
-              state: 'required - fresh() hash'
             )
 
             # Print the AUTHOR(S) string for this module.

@@ -34,7 +34,7 @@ RSpec.describe 'engine stream truncation and page-by-page reads' do
   end
 
   describe PWN::AI::Agent::Progress do
-    let(:source) { '/home/claw/.pwn/workspaces/runtime/sb/session_dump.txt' }
+    let(:source) { '/home/op/.pwn/workspaces/runtime/webapp/session_dump.txt' }
 
     def page(offset)
       JSON.generate(success: true, result: { handle: nil, path: source, offset: offset, bytes: 1066, total_bytes: 51_748, next_offset: offset + 1066, eof: false, body: 'x' * 1066 })
@@ -42,7 +42,7 @@ RSpec.describe 'engine stream truncation and page-by-page reads' do
 
     before do
       described_class.reset!
-      described_class.begin!(request: 'pentest SecureBank')
+      described_class.begin!(request: 'pentest the web app')
     end
 
     after { described_class.reset! }

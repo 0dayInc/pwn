@@ -41,6 +41,12 @@ PWN::AI::Agent::Progress.begin!(opts)
 - `block`
 - `inject!`
 - `trim_bounced_reply!`
+- `note_thinking!`
+- `checklist`
+- `complete?`
+- `finish_steer!`
+- `take_final_hop!`
+- `task_line`
 - `reset!`
 - `authors`
 - `help`

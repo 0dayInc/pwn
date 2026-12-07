@@ -114,7 +114,7 @@ module PWN
             Digest::SHA256.hexdigest("#{tool}|#{klass}|#{norm}")[0, 12]
           end
 
-          HARNESS_DECISION_CODES = %w[SCOPE_DENY ROE_DENY FINDING_INCOMPLETE PAGING_LOOP].freeze
+          HARNESS_DECISION_CODES = %w[SCOPE_DENY ROE_DENY FINDING_INCOMPLETE PAGING_LOOP REPORT_EMPTY].freeze
 
           # Supported Method Parameters::
           # bool = PWN::AI::Agent::Learning::Mistakes.harness_decision?(

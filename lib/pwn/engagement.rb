@@ -33,13 +33,24 @@ module PWN
       us uk de fr jp cn ru br au ca in it nl es se ch no fi dk pl be at cz ie nz za kr mx ar pt tr ua il sg hk tw eu asia
       gov edu mil int arpa example test local localhost lan home corp internal intranet invalid onion htb thm lab box
     ].to_set.freeze
-    NETWORK_CUE_RX = /(?:@|\b(?:nmap|masscan|curl|wget|nc|ncat|netcat|ping6?|traceroute|ssh|scp|sftp|telnet|ftp|dig|host|nslookup|whois|nikto|nuclei|ffuf|gobuster|dirb|wfuzz|sqlmap|hydra|medusa|smbclient|rpcclient|enum4linux|snmpwalk|s_client|httpx|whatweb|wpscan|testssl(?:\.sh)?|amass|subfinder|openvpn|scan|probe)\b[^|;&\n]*?|Host:\s*|(?:--host|--target|--url|-h|-t|-u)[\s=])\z/i
+    # `host`, `scan` and `probe` are ordinary words in the code the model
+    # writes (host = urllib.parse...); a bare TLD word after them is not a
+    # destination. The Host: header and the typed flags still are.
+    NETWORK_CUE_RX = /(?:@|\b(?:nmap|masscan|curl|wget|nc|ncat|netcat|ping6?|traceroute|ssh|scp|sftp|telnet|ftp|dig|nslookup|whois|nikto|nuclei|ffuf|gobuster|dirb|wfuzz|sqlmap|hydra|medusa|smbclient|rpcclient|enum4linux|snmpwalk|s_client|httpx|whatweb|wpscan|testssl(?:\.sh)?|amass|subfinder|openvpn)\b[^|;&\n]*?|Host:\s*|(?:--host|--target|--url|-h|-t|-u)[\s=])\z/i
+    # A token sitting inside a URL path or query (after ?, =, & or a %XX
+    # escape such as user%40example.com) is payload, not a destination.
+    URL_TAIL_RX = /[?=&%]/
+    # Receivers in the model's own code (self.link, this.host) are not hosts.
+    CODE_RECEIVERS = %w[self cls this window document console module exports process args opts item row].to_set.freeze
+    # NAME=value assignments inside one command; $NAME later names the same
+    # host the assignment did, so expand before looking for destinations.
+    SHELL_ASSIGN_RX = /(?:\A|[\s;&|(])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|)]+)/
     FILE_EXTENSIONS = %w[
       json bin html htm txt js mjs cjs ts tsx jsx css scss log pdf md markdown rb py pyc sh bash zsh yaml yml xml csv tsv
       png jpg jpeg gif svg ico webp bmp zip tar gz tgz bz2 xz 7z rar pem key crt cer der p12 pfx jks jar war ear class
       php asp aspx jsp sql db sqlite sqlite3 conf cfg ini env toml lock bak old tmp out err lst dat map wasm so dll exe
       elf img iso dmp core pcap pcapng har gem gemspec docx xlsx pptx doc xls ppt rtf odt mp3 mp4 wav avi mov woff woff2 ttf
-      eot otf swf dex apk ipa deb rpm msi cab patch diff orig swp pid sock txt~ bin~
+      eot otf swf dex apk ipa deb rpm msi cab patch diff orig swp pid sock txt~ bin~ jsonl ndjson pyi pyo gz2
     ].to_set.freeze
 
     public_class_method def self.open(opts = {})
@@ -259,6 +270,30 @@ module PWN
       }
     end
 
+    # Scope entries a mission may not add on its own: the operator's request
+    # is the authorization, so an entry passes only when it is a target the
+    # request names, appears literally in the request, is a loopback alias of
+    # a loopback target, is a CIDR holding a target IP, or is a subdomain of
+    # a target. With no request targets there is nothing to pin against.
+    public_class_method def self.unauthorized_scope(opts = {})
+      targets = Array(opts[:targets]).map { |t| t.to_s.downcase.strip }.reject(&:empty?)
+      return [] if targets.empty?
+
+      request = opts[:request].to_s.downcase
+      loopback = targets.any? { |t| t == 'localhost' || scope_ip(text: t)&.loopback? }
+      entries = (Array(opts[:scope_cidrs]) + Array(opts[:scope_domains])).map { |e| e.to_s.downcase.strip }.reject(&:empty?)
+      entries.reject do |raw|
+        entry = raw.sub(/\A\*\./, '')
+        next true if targets.include?(entry) || (!entry.empty? && request.match?(/(?<![\w.-])#{Regexp.escape(entry)}(?![\w.-])/))
+        next true if loopback && (entry == 'localhost' || scope_ip(text: entry)&.loopback?)
+
+        network = scope_ip(text: raw)
+        next true if network && targets.any? { |t| (addr = scope_ip(text: t)) && network.include?(addr) }
+
+        targets.any? { |t| entry.end_with?(".#{t}") }
+      end.uniq
+    end
+
     public_class_method def self.load_roe(opts = {})
       path = (opts[:path] || File.join(Dir.home, '.pwn', 'roe.yaml')).to_s
       return { present: false, targets_allow: [], targets_deny: [], techniques_deny: [] } unless File.file?(path)
@@ -278,6 +313,12 @@ module PWN
     rescue Psych::Exception, SystemCallError, IOError
       raise ArgumentError, 'Invalid RoE policy: cannot read or parse the policy file'
     end
+    private_class_method def self.scope_ip(opts = {})
+      IPAddr.new(opts[:text].to_s)
+    rescue IPAddr::InvalidAddressError, IPAddr::AddressFamilyError
+      nil
+    end
+
     private_class_method def self.scope_match?(opts = {})
       target = opts[:target].to_s
       host = opts[:host].to_s
@@ -308,7 +349,7 @@ module PWN
         return [scope_host(target: value)] if opts[:typed] && !value.match?(/\s/)
 
         tokens = []
-        rest = value.gsub(%r{[a-z][a-z0-9+.-]*://[^\s"'<>]+}i) do |url|
+        rest = expand_shell_vars(text: value).gsub(%r{[a-z][a-z0-9+.-]*://[^\s"'<>]+}i) do |url|
           tokens << scope_host(target: url)
           ' '
         end
@@ -326,7 +367,12 @@ module PWN
           before = Regexp.last_match.pre_match
           next if file_like?(token: tok)
           next if before.end_with?('@') && !before.match?(LOGIN_CUE_RX)
-          next unless ipv4_token?(token: tok) || HOST_TLDS.include?(tok.split('.').last.to_s.downcase) || before.match?(NETWORK_CUE_RX)
+          next if before[/\S*\z/].to_s.match?(URL_TAIL_RX)
+          next if CODE_RECEIVERS.include?(tok.split('.').first.to_s.downcase)
+
+          cued = before.match?(NETWORK_CUE_RX)
+          next if tok.match?(/[A-Z]/) && !ipv4_token?(token: tok) && !cued
+          next unless ipv4_token?(token: tok) || HOST_TLDS.include?(tok.split('.').last.to_s.downcase) || cued
 
           tokens << tok
         end
@@ -339,9 +385,29 @@ module PWN
     # A shell variable in the authority (http://127.0.0.1:$p/) is not a
     # parseable URI; the host is still the part before the port.
     private_class_method def self.url_host(opts = {})
-      URI.parse(opts[:url].to_s).hostname.to_s
+      literal_host(host: URI.parse(opts[:url].to_s).hostname.to_s)
     rescue URI::InvalidURIError
-      opts[:url].to_s[%r{\A[a-z][a-z0-9+.-]*://(?:[^@/\s]*@)?\[?([^\]/:?#\s]+)}i, 1].to_s
+      literal_host(host: opts[:url].to_s[%r{\A[a-z][a-z0-9+.-]*://(?:[^@/\s]*@)?\[?([^\]/:?#\s]+)}i, 1].to_s)
+    end
+
+    # The literal part of an authority: a shell variable ($p, ${path}) and
+    # trailing shell punctuation (a `;` glued to the authority) are not part
+    # of the host. A host that is entirely a variable is skipped, not judged.
+    private_class_method def self.literal_host(opts = {})
+      opts[:host].to_s.split('$', 2).first.to_s.sub(/[;,.:)\]}'"]+\z/, '')
+    end
+
+    private_class_method def self.expand_shell_vars(opts = {})
+      text = opts[:text].to_s
+      text.scan(SHELL_ASSIGN_RX).each do |name, value|
+        value = value[1..-2] if value.length >= 2 && ['"', "'"].include?(value[0]) && value[-1] == value[0]
+        next if value.start_with?('$(', '`') || value.length > 200
+
+        text = text.gsub(/\$\{#{Regexp.escape(name)}\}|\$#{Regexp.escape(name)}\b/, value)
+      end
+      text
+    rescue StandardError
+      opts[:text].to_s
     end
 
     private_class_method def self.ipv4_token?(opts = {})
@@ -484,6 +550,14 @@ module PWN
   args: 'optional - Hash of tool args',
   command: 'optional - command string',
   text: 'optional - free-form blob to scan'
+)
+
+# Scope entries the request did not name; a mission may not widen its own authorization.
+#{self}.unauthorized_scope(
+  scope_cidrs: 'optional - Array of CIDR strings a caller wants to add',
+  scope_domains: 'optional - Array of host or DNS suffix strings a caller wants to add',
+  targets: 'required - Array of hosts the operator request names (Progress ledger targets)',
+  request: 'optional - the operator request text; entries quoted in it pass'
 )
 
 # Load the RoE policy file when present for allow and deny lists.

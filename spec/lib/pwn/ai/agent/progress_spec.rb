@@ -8,7 +8,7 @@ require 'json'
 describe PWN::AI::Agent::Progress do
   include_context 'pwn tmp sandbox'
 
-  let(:request) { 'Exhaustively analyze the SecureBank application for vulnerabilities (http://127.0.0.1). Save a PDF report to /tmp/sb/report.pdf' }
+  let(:request) { 'Exhaustively analyze the web application at http://127.0.0.1 for vulnerabilities. Save a PDF report to /tmp/webapp/report.pdf' }
 
   before { described_class.begin!(request: request) }
 
@@ -20,35 +20,35 @@ describe PWN::AI::Agent::Progress do
 
   it 'records tool counts, URLs, hosts, written files, findings and the engagement from dispatches' do
     shell('curl -s http://127.0.0.1/index.html')
-    shell('curl -s http://127.0.0.1/api/Auth/Login -d x=y')
+    shell('curl -s http://127.0.0.1/api/auth/login -d x=y')
     shell('curl -s http://127.0.0.1/index.html')
     shell('curl -s http://127.0.0.1/login.html -o /tmp/sb/login.html')
     shell('ls /nope', '{"success":false,"error":"missing"}')
     described_class.note!(name: 'engagement_open', args: { name: 'sb' }, result: '{"success":true}')
     described_class.note!(name: 'finding_record', args: { title: 'IDOR' }, result: '{"success":true,"result":{"id":"f1","claimed_severity":"high"}}')
     described_class.note!(name: 'finding_record', args: { title: 'bad' }, result: '{"success":false,"error":"evidence required"}')
-    described_class.note!(name: 'finding_report', args: { format: 'pdf', path: '/tmp/sb/report.pdf' }, result: '{"path":"/tmp/sb/report.pdf","bytes":10}')
+    described_class.note!(name: 'finding_report', args: { format: 'pdf', path: '/tmp/webapp/report.pdf' }, result: '{"path":"/tmp/webapp/report.pdf","bytes":10}')
     ledger = described_class.current
     expect(ledger[:tools]).to include('shell' => 5, 'finding_record' => 2, 'engagement_open' => 1)
     expect(ledger[:failed]).to include('shell' => 1, 'finding_record' => 1)
-    expect(ledger[:urls].to_a).to eq(%w[http://127.0.0.1/index.html http://127.0.0.1/api/Auth/Login http://127.0.0.1/login.html])
+    expect(ledger[:urls].to_a).to eq(%w[http://127.0.0.1/index.html http://127.0.0.1/api/auth/login http://127.0.0.1/login.html])
     expect(ledger[:hosts].to_a).to eq(['127.0.0.1'])
-    expect(ledger[:written].to_a).to include('/tmp/sb/login.html', '/tmp/sb/report.pdf')
+    expect(ledger[:written].to_a).to include('/tmp/sb/login.html', '/tmp/webapp/report.pdf')
     expect(ledger[:findings]).to eq(1)
     expect(ledger[:engagement]).to eq('sb')
   end
 
   it 'renders a bounded block that names the unmet deliverable and points at the evidence chain when nothing was recorded' do
     14.times { |n| shell("curl -s http://127.0.0.1/api/endpoint#{n}") }
-    described_class.note_unmet!(unmet: ['deliverable_missing:/tmp/sb/report.pdf'])
+    described_class.note_unmet!(unmet: ['deliverable_missing:/tmp/webapp/report.pdf'])
     text = described_class.block
     expect(text).to start_with(described_class::MARK)
     expect(text).to include('shell×14')
     expect(text).to include('URLs already requested (14 of 14)')
     expect(text).to include('findings recorded: 0')
-    expect(text).to include('still unmet: deliverable_missing:/tmp/sb/report.pdf')
+    expect(text).to include('still unmet: deliverable_missing:/tmp/webapp/report.pdf')
     expect(text).to include('finding_record')
-    expect(text).to include("finding_report(format: 'pdf', path: '/tmp/sb/report.pdf')")
+    expect(text).to include("finding_report(format: 'pdf', path: '/tmp/webapp/report.pdf')")
     expect(text.bytesize).to be <= described_class::MAX_BYTES
     expect(described_class.block).to eq(text)
   end

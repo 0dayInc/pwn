@@ -623,16 +623,23 @@ after upgrading these files.
  second provider hop. A reply whose action arrived as display text instead of
  native `tool_calls` is bounced once ("re-issue as native tool_calls") before
  the turn may end on it.
-4. **TaskSummarizer** (if `ai.agent.task_summary` is on, default true):
- `emit_plan!` prints the full goal + numbered tangible tasks once on
- submit (from the `TASKS:` section when `plan_first` ran, otherwise from its
- own decompose call). Before each tool *collection*, `about_to` emits a single
- `name='task'` brief built from `capability_label` +
- `tool_counts_phrase` + `intent_phrase` (e.g. `search`/`edit`/`read`/
- `test`/`mutate-ruby`), tied to the active plan item. Identical briefs
- are suppressed via `last_brief_fp` (returns `nil` → no second line).
- Full goal text is **not** restated on every batch when a plan exists.
- `Loop.task_summary_about_to!` is the sole about_to entry path.
+4. **Goal row and TASK rows** (if `ai.agent.task_summary` is on, default true):
+ `TaskSummarizer.emit_plan!` prints the Goal row once on submit: the request
+ as written, the `Progress` checklist (the completion contract judged against
+ the world - deliverable on disk, findings recorded, request hosts probed),
+ and the step list when one exists (the steps you numbered, or the `TASKS:`
+ the planning hop wrote). No planner call is made for it. Every later
+ `name='task'` row is `Progress.task_line`, rendered from the host-owned
+ ledger right before the TOOL rows it describes: `k/n done - <open clauses>
+ - now: <what the batch does>` (hosts, files and patterns in English, never
+ argv or credentials; the model's first THINKING sentence leads `now:` when
+ one arrived). A row prints only when a clause flipped, the kind of activity
+ changed, a harness decision redirected the model (`redirected: SCOPE_DENY:
+ ...`), or the request ended (`finished after N tool calls (...)`); paging
+ the same file is one row. Clauses flip only on world events - never on
+ tool counts or words in a tool result - and TASK never steers the model.
+ `Loop.task_summary_about_to!` is the sole TASK entry path; the row and
+ each THINKING row are mirrored into the request log in full.
 5. Loop opens a **Policy** episode (`begin_episode`) so live Q / REINFORCE can
  advise rank on this turn, then dispatches the messages to the active engine's
  client (`PWN::AI::Providers::OpenAI` · `Grok` · `Ollama` · `OpenWebUI` ·
@@ -748,24 +755,28 @@ full `Loop.run` under a persona overlay) that share a JSONL bus. See
 
 ## Task summaries (long autonomous turns)
 
-`PWN::AI::Agent::TaskSummarizer` keeps the TUI readable during multi-step work.
-There is no request type. Every request gets an English task compass.
+The SESSION pane couples TASK to the evidence stream. `PWN::AI::Agent::Progress`
+owns one ledger per request (tools, hosts, pages, writes, findings, gaps) and
+renders every TASK row from it; `PWN::AI::Agent::TaskSummarizer` owns the Goal
+row and the English plan the Policy scores. Nothing advances a plan index from
+tool counts or result words, so a TASK row can never say "write the report"
+while the TOOL rows page a dump file.
 
 | Surface | When | Content |
 |---|---|---|
-| `emit_plan!` | User submit | **Full** goal + ordered plain-English tangible tasks (each may need many tools) |
-| `about_to` | Before each tool batch | **Primary:** `task k/n: <english>` - **secondary:** `via shell×2 (search)` (not raw argv) |
-| `plan_context` / `active_task_prompt` | Into Loop messages | Same English tasks steer tool choice (not TUI-only) |
-| `record!` | After each tool | Advances `plan_idx`; emits English advancement brief when the index moves; verbose progress only if `task_summary_verbose` |
-| `flush!` | End of turn | Optional closing brief with active `task k/n` |
+| `TaskSummarizer.emit_plan!` | User submit | **Full** request + `Progress.checklist` (`open:`/`done:` clauses) + the steps you numbered or the planning hop's `TASKS:` |
+| `Progress.task_line(tools:)` | Before each tool batch | `k/n done - <open clauses> - now: HTTP requests to 127.0.0.1, read dump.txt page 3/5` (English, grouped `×n`, no argv/credentials) |
+| `Progress.note_thinking!` | Model thinking arrived | Its first sentence leads the next `now:` once; the full text is the THINKING row |
+| `Progress.task_line(decision:)` | SCOPE_DENY · ROE_DENY · FINDING_INCOMPLETE · PAGING_LOOP · REPORT_EMPTY · checkpoint · COMPLETE | `redirected: <harness reason>` in the harness's own words; one row per distinct reason. `COMPLETE` is `Progress.finish_steer!` asking for the final answer once every clause is satisfied |
+| `Progress.task_line(final: true)` | End of request | `finished after N tool calls (shell×89, artifact_read×231, ...)` |
+| `TaskSummarizer.record!` | After each tool | Bookkeeping for `plan_open?` / `unfinished_tasks` only; returns `nil`, emits nothing |
 
-**Dedup rules (operational):**
+**Rendering rules (operational):**
 
-- Fingerprint = whitespace-normalized brief; `last_brief_fp` match → return `nil` (no emit).
-- Intent verbs distinguish batches that share tools (`shell` search ≠ `shell` edit).
-- Goal string only on the plan line when a plan exists (`why_bit(with_goal:)` when no plan bit).
-- Advancement needs a PRM +1 streak or a clear phase shift after tools on the active task (not a blind every-3-tools hop).
-- REPL contract: `on_tool.call('task', full_summary_text, '')` - result empty, no truncation.
+- Checklist = completion contract clauses judged against the world: `File.file?` for deliverables, `finding_record` successes for findings, `ledger[:hosts]` for request-named hosts, last `unmet` gaps. Status flips only on those events.
+- Row key = `[checklist status, kind of activity]`; the same key returns `nil` (no row). Decisions and the final row always print.
+- Shell commands are segmented (pipes/chains outside quotes, heredocs and `\` continuations folded, `cd`/`export`/`echo`/assignments ignored, `$VAR` resolved from the command's own assignments) and phrased: `HTTP requests to <host>`, `<scanner> against <host>`, `python3 script`, `read <files>`, `search with grep in <file>`, `write <file>`.
+- REPL contract: `on_tool.call('task', full_text, '')` - result empty, no truncation; `/debug` mirrors TASK and THINKING rows whole.
 
 **Long-run pressure:** Loop.run does not abort on a round cap. Keep CORE_TOOLS until `may_finalize?`. Budget-hot turns skip extra counterfactual forks. Ctrl-C stops the turn.
 
@@ -774,11 +785,8 @@ There is no request type. Every request gets an English task compass.
 Config (`~/.pwn/pwn.yaml` → `ai.agent`):
 
 ```yaml
-task_summary: true              # master switch (default on)
-task_summary_every: 5           # verbose progress every N tools
-task_summary_interval_s: 8.0    # or every N seconds (verbose)
-task_summary_verbose: false     # mid-flight Progress: lines
-task_summary_llm: true          # LLM task decompose (default on)
+task_summary: true              # master switch: Goal row + TASK rows (default on)
+task_summary_llm: true          # LLM task decompose for Policy plans (default on; never used for the Goal row)
 max_iters: 777                  # scars / overconf do not lower this request
 ```
 

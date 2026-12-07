@@ -12,8 +12,8 @@ describe PWN::AI::Agent::TurnFinalizer do
   end
 
   it 'does not promote prose abbreviations into output filenames' do
-    request = 'Generate a report, i.e. a PDF; save /tmp/container_pentest-PWN.pdf'
-    expect(described_class.output_paths(request: request)).to eq(['/tmp/container_pentest-PWN.pdf'])
+    request = 'Generate a report, i.e. a PDF; save /tmp/pentest-report.pdf'
+    expect(described_class.output_paths(request: request)).to eq(['/tmp/pentest-report.pdf'])
     expect(described_class.output_paths(request: 'Write `i.e`')).to eq([File.expand_path('i.e')])
   end
 

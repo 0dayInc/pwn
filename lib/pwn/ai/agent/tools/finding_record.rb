@@ -144,12 +144,30 @@ PWN::AI::Agent::Registry.register(
     args = (args || {}).transform_keys(&:to_sym)
     format = args[:format].to_s.strip
     format = 'list' if format.empty? && args[:path].nil?
+    # The engagement this request opened is the one being reported on; the
+    # 'default' bucket only applies when no engagement is active.
+    args[:engagement] = PWN::Engagement.current_name if args[:engagement].to_s.empty? && PWN::Engagement.current_name
     if format == 'list'
       args[:engagement].to_s.empty? ? PWN::Triage::Findings.report : PWN::Reports::Engagement.findings(engagement: args[:engagement])
     else
       options = args.slice(:path, :dir_path, :report_name, :engagement)
       options[:format] = format unless format.empty?
       count = PWN::Reports::Engagement.findings(engagement: args[:engagement]).length
+      if count.zero?
+        # An empty report over a store that holds findings elsewhere would
+        # overwrite the deliverable with nothing: say where the findings are.
+        elsewhere = PWN::Triage::Findings.report.group_by { |row| (row[:engagement_id] || row['engagement_id']).to_s }
+                                         .transform_keys { |key| key.empty? ? 'default' : key }.transform_values(&:length)
+        if elsewhere.any?
+          next {
+            success: false,
+            code: 'REPORT_EMPTY',
+            error: "no findings recorded under engagement '#{args[:engagement] || 'default'}'; nothing was written to #{options[:path] || options[:dir_path] || 'the export directory'}",
+            findings_by_engagement: elsewhere,
+            next: "call finding_report again with engagement: '#{elsewhere.max_by { |_, n| n }.first}' (or record findings under the active engagement first)"
+          }
+        end
+      end
       PWN::Reports::Engagement.render(options).merge(findings: count)
     end
   }

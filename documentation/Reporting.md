@@ -40,15 +40,15 @@ Nuclei and SBOM leads stay recon observations until a later `verify` reproduces 
 ```ruby
 PWN::Reports::Engagement.render(
   format: 'pdf',                                    # md | html | json | pdf (inferred from the path extension when omitted)
-  path: '/tmp/securebank_pentest/container_pentest-PWN.pdf', # absolute; parent directories are created; written exactly here
-  engagement: 'securebank'                          # defaults to 'default' (rows recorded without an engagement_id)
+  path: '/tmp/webapp_pentest/pentest-report.pdf', # absolute; parent directories are created; written exactly here
+  engagement: 'webapp'                              # defaults to 'default' (rows recorded without an engagement_id)
 )
-# => { path: '/tmp/securebank_pentest/container_pentest-PWN.pdf', format: 'pdf', bytes: 8421, sha256: '…' }
+# => { path: '/tmp/webapp_pentest/pentest-report.pdf', format: 'pdf', bytes: 8421, sha256: '…' }
 ```
 
 Without `path:`, `dir_path:` + `report_name:` name the file (defaults: `~/.pwn/exports/engagement-<engagement>.<ext>`). A relative or empty `path:`, a path whose extension disagrees with `format:`, or an unknown format raises `ArgumentError` before anything is written. PDF output comes from `Reports::Format::PDF` (a minimal PDF 1.4 writer, no wkhtmltopdf). Every format goes through `PWN::Reports.report_payload`, so the unverified-linked-pair refusal above applies to the PDF too.
 
-The pwn-ai tool `finding_report` exposes the same contract to the model: `finding_report()` lists the recorded rows, while `finding_report(format: 'pdf', path: '/abs/report.pdf')` (or `dir_path:`/`report_name:`, plus `engagement:`) writes the report and returns `path`, `format`, `bytes`, `sha256`, and `findings` (the number of rows included). The returned digest lets the mission verify the deliverable it precommitted.
+The pwn-ai tool `finding_report` exposes the same contract to the model: `finding_report()` lists the recorded rows, while `finding_report(format: 'pdf', path: '/abs/report.pdf')` (or `dir_path:`/`report_name:`, plus `engagement:`) writes the report and returns `path`, `format`, `bytes`, `sha256`, and `findings` (the number of rows included). The returned digest lets the mission verify the deliverable it precommitted. Without `engagement:` the active engagement is reported on; when that engagement has no rows but the store holds findings under another one, the tool answers `{"success":false,"code":"REPORT_EMPTY","findings_by_engagement":{"webapp-pentest":8},"next":"call finding_report again with engagement: 'webapp-pentest' …"}` and writes nothing, so an empty render never replaces a finished deliverable.
 
 ## Example
 

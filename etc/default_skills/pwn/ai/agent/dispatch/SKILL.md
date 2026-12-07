@@ -39,6 +39,7 @@ PWN::AI::Agent::Dispatch.call(opts)
 - `scheduling`
 - `controller_store_tool?`
 - `effect`
+- `read_only?`
 - `authors`
 - `help`
 

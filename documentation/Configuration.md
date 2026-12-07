@@ -168,11 +168,8 @@ ai:
   agent:
     native_tools: true             # Use provider-native tool_calls / function-calling. false → legacy text-parsed tool protocol.
     max_iters: 777                 # Advisory / Swarm. Loop.run does not abort on this cap.
-    task_summary: true             # Executive task briefs via TaskSummarizer (plan + about_to). false disables.
-    task_summary_every: 5          # When task_summary_verbose: emit Progress every N completed tools.
-    task_summary_interval_s: 8.0   # When verbose: also emit when this many seconds elapsed.
-    task_summary_verbose: false    # Mid-flight Progress/Finished lines (default: only plan + about_to).
-    task_summary_llm: true         # LLM tangible-task decompose (default on). false = offline fallback.
+    task_summary: true             # Goal row on submit + TASK rows rendered from the Progress ledger. false disables both.
+    task_summary_llm: true         # LLM task decompose for the Policy plan (default on). false = enumerated steps only. Never used for the Goal row.
     max_depth: 3                   # Recursion guard: how many levels deep agent_ask/agent_debate sub-agents may spawn sub-agents.
     auto_introspect: true          # Run Learning::Learning.auto_introspect (outcome logging + lesson mining) after every final answer.
     auto_extrospect: true          # Ambient baseline after every final answer (host/repo/env ONLY - never launches burpsuite/zaproxy/msf/gqrx). Sense tools stay on-demand.
@@ -451,11 +448,8 @@ is the default schema, and migrations preserve existing operator values.
 |---|---|---|---|---|
 | `ai.agent.native_tools` | Boolean | `true` | `PWN::Runtime::REPL` (`pwn-ai` cmd) | Use provider-native `tool_calls` / function-calling. `false` falls back to the legacy text-parsed tool protocol. |
 | `ai.agent.max_iters` | Integer | `777` | `PWN::AI::Agent::Swarm` | Advisory. `Loop.run` does not abort a live goal on this counter. |
-| `ai.agent.task_summary` | Boolean | `true` | `PWN::AI::Agent::TaskSummarizer`, `Loop` | Master switch for executive task briefs (`emit_plan!` / `about_to`). |
-| `ai.agent.task_summary_every` | Integer | `5` | `TaskSummarizer.every_n` | Verbose progress cadence (tools). |
-| `ai.agent.task_summary_interval_s` | Float | `8.0` | `TaskSummarizer.interval_s` | Verbose progress cadence (seconds). |
-| `ai.agent.task_summary_verbose` | Boolean | `false` | `TaskSummarizer.verbose?` | Emit mid-flight `Progress:` / `Finished:` lines; default keeps only plan + about_to. |
-| `ai.agent.task_summary_llm` | Boolean \| `nil` | `nil` (on) | `TaskSummarizer.llm_plan_enabled?` | LLM tangible-task decomposition. `false` forces offline generic fallback (tests / air-gap). |
+| `ai.agent.task_summary` | Boolean | `true` | `PWN::AI::Agent::TaskSummarizer`, `Progress`, `Loop` | Master switch for the Goal row (`emit_plan!`) and the TASK rows (`Progress.task_line`). |
+| `ai.agent.task_summary_llm` | Boolean \| `nil` | `nil` (on) | `TaskSummarizer.llm_plan_enabled?` | LLM task decomposition for the plan the Policy scores. `false` keeps only steps the operator numbered (tests / air-gap). The Goal row never calls it. |
 | `ai.agent.max_depth` | Integer | `3` | `PWN::AI::Agent::Swarm` | Recursion guard for `agent_ask` / `agent_debate` sub-agents spawning sub-agents. |
 | `ai.agent.auto_introspect` | Boolean | `true` | `PWN::AI::Agent::Learning::Learning.auto_introspect` | Run outcome logging + lesson mining after every final answer. Toggle live via `learning_auto_introspect_toggle`. |
 | `ai.agent.auto_extrospect` | Boolean | `true` | `PWN::AI::Agent::Extrospection.auto_extrospect` | Ambient baseline after every final answer (`AUTO_SECTIONS` = host/repo/env only; never spawns GUI/JVM tools). Sense tools (`intel`/`verify`/`watch`/`rf_tune`/`observe`) stay on-demand. Toggle live via `extro_auto_toggle`. |

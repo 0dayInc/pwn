@@ -5,7 +5,7 @@ require 'digest'
 module PWN
   module AI
     module Agent
-      # Hermes-style prompt-cache breakpoints. The static system prefix +
+      # Provider prompt-cache breakpoints. The static system prefix +
       # SKILLS index stay cacheable; dynamic MEMORY / LEARNING / MISTAKES /
       # METRICS / EXTROSPECTION stay uncached so a turn-local write is not
       # baked into the prefix.

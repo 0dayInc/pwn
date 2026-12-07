@@ -10,7 +10,7 @@ describe PWN::AI::Agent::Loop, 'mission memory and exits' do
   include_context 'pwn tmp sandbox'
 
   let(:sid) { PWN::AI::Sessions.create(title: 'fixture')[:id] }
-  let(:request) { 'Analyze the SecureBank app at http://127.0.0.1 for vulnerabilities and save the PDF report to /tmp/sb/report.pdf' }
+  let(:request) { 'Analyze the web app at http://127.0.0.1 for vulnerabilities and save the PDF report to /tmp/webapp/report.pdf' }
 
   before do
     allow(Dir).to receive(:home).and_return(@tmp)
@@ -34,7 +34,7 @@ describe PWN::AI::Agent::Loop, 'mission memory and exits' do
   describe 'compact_history!' do
     it 'lets a bounced text reply and its nudge age out instead of pinning them after the request' do
       bounced = { role: 'assistant', content: "#{PWN::AI::Agent::Progress::BOUNCED_REPLY_MARK}; 19000 chars elided]\nKnown endpoints..." }
-      nudge = { role: 'user', content: '[pwn-ai] The original request is not evidenced yet. unmet=deliverable_missing:/tmp/sb/report.pdf' }
+      nudge = { role: 'user', content: '[pwn-ai] The original request is not evidenced yet. unmet=deliverable_missing:/tmp/webapp/report.pdf' }
       messages = [{ role: 'system', content: 'sys' }, { role: 'user', content: request }, bounced, nudge]
       10.times { |n| messages.concat(pair(n, "out #{n}")) }
       described_class.send(:compact_history!, messages: messages, keep_pairs: 3)

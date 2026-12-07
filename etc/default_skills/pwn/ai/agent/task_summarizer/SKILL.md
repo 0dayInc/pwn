@@ -12,7 +12,7 @@ metadata:
 
 # PWN::AI::Agent::TaskSummarizer
 
-High-level executive brief of the work the agent is about to do. Every pwn-ai request is a goal. There is no statement/question/goal request type. English tangible tasks are an advisory compass: 1. plan(request:) — break the goal into ordered plain-English tasks 2. about_to(tools:) — per tool-batch brief led by "task k/n" 3. active_task_prompt — injected into Loop as a compass only 4. record! emits an advancement brief when plan_idx moves Never dumps raw commands or tool results into the task row — those stay on the per-tool lines the REPL already prints. REPL on_tool contract (repl.rb): on_tool.call('task', full_summary_text, '') # result MUST be empty # → [ ts → pwn-ai → task ] <full summary, no truncation> on_tool.call('shell', args, result) # real tool
+Plan state for a pwn-ai request: the operator's own numbered steps, the LLM/plan_first outline the Policy scores against, and the Goal row shown once when the request is submitted. The per-batch TASK rows are NOT built here. They are rendered by PWN::AI::Agent::Progress.task_line from the host-owned ledger (what is written, recorded, probed, redirected) so the operator and the model read the same facts. Nothing in this module advances a plan index from tool counts or words in a tool result — that was the decoupling that showed "write the report" for 300 tool calls. REPL on_tool contract (repl.rb): on_tool.call('task', full_summary_text, '') # result MUST be empty # → [ ts → pwn-ai → task ] <full summary, no truncation> on_tool.call('shell', args, result) # real tool
 
 ## When to use
 
@@ -34,10 +34,7 @@ PWN::AI::Agent::TaskSummarizer.enabled?(opts)
 ## Public methods
 
 - `enabled?`
-- `verbose?`
 - `llm_plan_enabled?`
-- `every_n`
-- `interval_s`
 - `fresh`
 - `needs_task_breakdown?`
 - `plan`
@@ -45,23 +42,15 @@ PWN::AI::Agent::TaskSummarizer.enabled?(opts)
 - `emit_plan!`
 - `chat_for_plan`
 - `parse_llm_tasks`
-- `fallback_decompose`
-- `heuristic_decompose`
-- `about_to`
 - `active_task`
 - `unfinished_tasks`
 - `plan_open?`
-- `plan_context`
 - `relevance_query`
-- `active_task_prompt`
 - `canonical_request`
 - `tool_jargon_task?`
 - `parse_outline_tasks`
 - `unify_plan!`
-- `apply_prm_advancement!`
 - `record!`
-- `emit!`
-- `flush!`
 - `authors`
 - `help`
 

@@ -21,6 +21,7 @@ describe PWN::AI::Agent::TaskSummarizer, 'failed dispatch advancement' do
       described_class.record!(state: state, name: 'shell', args: { command: 'sed -i replacement report' }, result: '{"success":false,"error":"fixture failure"}')
     end
     expect(state[:plan_idx]).to eq(0)
-    expect(state[:last_prm_signal]).to eq(:hold_regress)
+    expect(state).not_to have_key(:last_prm_signal)
+    expect(described_class.unfinished_tasks(state: state).map { |t| t[:idx] }).to eq([0, 1, 2])
   end
 end

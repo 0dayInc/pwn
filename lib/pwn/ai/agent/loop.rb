@@ -1646,20 +1646,21 @@ module PWN
           false
         end
 
+        # A failed execution, or a contract gap that asks for the same call
+        # once the world is fixed (FINDING_INCOMPLETE: write the evidence file,
+        # then record again), resets the identical-payload fence.
         private_class_method def self.note_payload_result!(opts = {})
-          return unless retryable_execution_failure?(raw: opts[:raw])
+          return unless retryable_execution_failure?(raw: opts[:raw]) || opts[:raw].to_s.include?('"code":"FINDING_INCOMPLETE"')
 
           sig = payload_sig(opts)
           Thread.current[:pwn_same_payload]&.delete(sig)
           Thread.current[:pwn_extinguished]&.delete(sig)
         end
 
+        # A read is never fenced as a repeated payload: asking the same
+        # question twice is how the model sees that the world changed.
         private_class_method def self.read_like?(opts = {})
-          name = opts[:name].to_s
-          return true if name.match?(/_(read|get|list|status|recall|tail)\z/)
-          return true if %w[pty_read artifact_read artifacts_get job_status job_result].include?(name)
-
-          false
+          Dispatch.read_only?(name: opts[:name], args: opts[:args])
         end
 
         private_class_method def self.no_progress_result(opts = {})
@@ -1674,7 +1675,7 @@ module PWN
             checkpoint: true,
             payload_hash: fp[:hash],
             normalized_fields: fp[:fields],
-            error: "checkpoint: identical #{name} payload hash=#{fp[:hash]} normalized_fields=#{fp[:fields].join(',')}. Vary at least one of those fields.",
+            error: "checkpoint: identical #{name} payload hash=#{fp[:hash]} normalized_fields=#{fp[:fields].join(',')} already ran in this request and its result has not changed. Act on that earlier result or change the inputs; repeating the call does nothing.",
             result: { stdout: '', stderr: "checkpoint #{name} #{fp[:hash]}", exit: 1 }
           )
         end
@@ -2407,6 +2408,9 @@ module PWN
                 active_request = Thread.current[:pwn_active_steering_request] || Array(messages).find { |m| m[:role].to_s == 'user' }&.[](:content)
                 need_tools = needs_host_work?(request: active_request)
                 cwt_opts[:tool_choice] = has_tool_result || !need_tools ? 'auto' : 'required'
+                # Progress.finish_steer! marked this hop: every clause of the
+                # request is satisfied, so the answer comes without tools.
+                cwt_opts[:tool_choice] = 'none' if Progress.take_final_hop!
               end
             end
             response = mod.chat_with_tools(cwt_opts)
@@ -2652,6 +2656,9 @@ module PWN
           return if line.nil? || line.to_s.strip.empty?
 
           on_tool = opts[:on_tool]
+          # The request log carries the same TASK row the operator saw. The
+          # REPL on_tool path mirrors what it prints; headless runs mirror here.
+          debug_progress(msg: "task:\n#{line}", keep_newlines: true, cap: 0) unless on_tool
           return unless on_tool
 
           # name MUST be 'task'; third arg MUST be empty (no result noise).
@@ -2663,12 +2670,12 @@ module PWN
         end
 
         # Push active English task into model messages when plan_idx changes.
-        # Uses TaskSummarizer.active_task_prompt (full plan_context on first
-        # force, compact focus thereafter). No-ops when already injected.
+        # Deliberate no-op kept at its call sites: the TASK row is narration
+        # for the operator (Progress.task_line), never steering for the model.
         private_class_method def self.inject_task_focus!(opts = {})
-          # Original request is the only model-facing goal. TaskSummarizer
-          # remains TUI (emit_plan / about_to). Do not append a compass
-          # user message that can replace the operator ask.
+          # Original request is the only model-facing goal. The Goal row and
+          # TASK rows stay TUI. Do not append a compass user message that can
+          # replace the operator ask.
           return nil if opts.is_a?(Hash)
 
           nil
@@ -2695,57 +2702,63 @@ module PWN
           Thread.current[:pwn_thinking_promoted] = opts[:promoted] ? true : false
           return if text.empty?
 
+          Progress.note_thinking!(text: text)
+          debug_progress(msg: "thinking:\n#{text}", keep_newlines: true, cap: 0) unless opts[:on_tool]
           opts[:on_tool]&.call('thinking', text, '')
         rescue StandardError
           nil
         end
 
-        # Pre-dispatch: one high-level brief for the whole upcoming tool
-        # collection (pwn-ai → task is one-to-many with pwn-ai → <tool>).
-        # Prefer opts[:tools] = [{name:, args:}, ...]; falls back to single name.
+        # Pre-dispatch: one TASK row for the whole upcoming tool collection
+        # (pwn-ai → task is one-to-many with pwn-ai → <tool>), rendered by
+        # Progress from the ledger's checklist and this batch — nil when
+        # neither changed since the last row.
         private_class_method def self.task_summary_about_to!(opts = {})
           state = opts[:state]
           return nil unless state && defined?(TaskSummarizer) && TaskSummarizer.enabled?
 
-          line = TaskSummarizer.about_to(
-            name: opts[:name],
-            args: opts[:args],
-            state: state,
-            request: opts[:request],
-            tools: opts[:tools]
-          )
-          # about_to returns nil when the brief is a duplicate of the last one
+          line = Progress.task_line(tools: opts[:tools] || [{ name: opts[:name], args: opts[:args] }])
           emit_task_summary(line: line, on_tool: opts[:on_tool]) if line
           line
         rescue StandardError
           nil
         end
 
-        # Track completed tools for optional verbose/flush briefs.
-        # Never attaches tool results to a task line.
+        # Count the completed tool for the Policy's plan evidence, and print a
+        # TASK row when the result was a harness decision (scope, RoE, paging
+        # loop, finding contract, checkpoint) that redirected the model. Never
+        # attaches tool results to a task line.
         private_class_method def self.task_summary_record!(opts = {})
           state = opts[:state]
           return nil unless state && defined?(TaskSummarizer)
 
-          line = TaskSummarizer.record!(
-            state: state,
-            name: opts[:name],
-            args: opts[:args],
-            result: opts[:result]
-          )
-          # record! is silent by default; only verbose progress returns a line
+          TaskSummarizer.record!(state: state, name: opts[:name], args: opts[:args], result: opts[:result])
+          raw = opts[:raw].to_s
+          return nil unless defined?(Learning::Mistakes) && Learning::Mistakes.harness_decision?(raw: raw)
+
+          line = Progress.task_line(decision: raw)
           emit_task_summary(line: line, on_tool: opts[:on_tool]) if line
           line
         rescue StandardError
           nil
+        end
+
+        # Progress asks for the final answer once every clause of the request
+        # is satisfied on the host; the operator sees that as a TASK row.
+        private_class_method def self.steer_final!(opts = {})
+          return nil if opts[:nested] || opts[:no_tools]
+
+          steer = Progress.finish_steer!(messages: opts[:messages])
+          emit_task_summary(line: steer[:task_line], on_tool: opts[:on_tool]) if steer && steer[:task_line]
+          steer
         end
 
         private_class_method def self.task_summary_flush!(opts = {})
           state = opts[:state]
           return nil unless state && defined?(TaskSummarizer)
 
-          line = TaskSummarizer.flush!(state: state)
-          # Closing brief only — still no result payload on the task row
+          line = Progress.task_line(final: true)
+          # Closing row only — still no result payload on the task row
           emit_task_summary(line: line, on_tool: opts[:on_tool]) if line
           line
         rescue StandardError
@@ -3713,6 +3726,8 @@ module PWN
           # its reply carries the English task list as well, so the TUI task
           # line does not cost a second provider hop (70 s on a local model)
           # ahead of any tool. Without plan_first the task list is planned here.
+          # The ledger starts before the Goal row so its checklist can be shown.
+          Progress.begin!(request: request)
           task_summary_plan!(state: ts_state, request: request, on_tool: on_tool) if defined?(TaskSummarizer) && !skip_compass && !will_plan
           refresh = -> { advisory_tools(state: ts_state, request: request, pool: pool, fallback: tools) }
           tools = refresh.call
@@ -3747,7 +3762,6 @@ module PWN
           maybe_park_budget_scars!
           maybe_extinguish_parked!
 
-          Progress.begin!(request: request)
           i = 0
           loop do
             steering&.checkpoint(messages: messages)
@@ -3997,7 +4011,9 @@ module PWN
               )
               steering_tool_checkpoint!(steering: steering, messages: messages, tool_call: tc, raw: result, observations: observations, session_id: session_id, on_tool: on_tool)
 
-              unless tele[:ok]
+              # A harness decision (scope/RoE denial, contract gap, paging redirect, checkpoint) is the
+              # controller answering, not the tool failing: it never feeds the repeat guard.
+              unless tele[:ok] || (defined?(Learning::Mistakes) && Learning::Mistakes.harness_decision?(raw: raw))
                 fkey = Digest::SHA256.hexdigest("#{name}|#{args}")[0, 16]
                 turn_fails[fkey] += 1
                 persist = tele.dig(:mistake, :count).to_i
@@ -4032,7 +4048,7 @@ module PWN
               on_tool&.call(name, args, result)
               debug_tool_io!(name: name, args: args, result: result)
               wait_trace_step!(label: "tool #{name}", nested: nested)
-              task_summary_record!(state: ts_state, name: name, args: args, result: result, on_tool: on_tool)
+              task_summary_record!(state: ts_state, name: name, args: args, result: result, raw: raw, on_tool: on_tool)
               Thread.current[:pwn_last_tool_body] = result.to_s
 
               messages << {
@@ -4050,8 +4066,10 @@ module PWN
               steering&.checkpoint(messages: messages)
             end
 
-            # Do not inject "stop calling tools". Long goals keep CORE_TOOLS
-            # until may_finalize? — the original request is the only signal.
+            # Do not inject "stop calling tools" on a budget. Long goals keep CORE_TOOLS until
+            # may_finalize? — the original request is the only signal; once its own clauses are
+            # all satisfied on the host, Progress asks for the final answer.
+            steer_final!(messages: messages, on_tool: on_tool, nested: nested, no_tools: no_tools)
 
             next unless local && !escalated && dispatch_fail_n(turn_fails: turn_fails) >= ESCALATE_AFTER_FAILS
 

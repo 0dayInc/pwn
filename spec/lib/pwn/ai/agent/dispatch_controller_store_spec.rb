@@ -42,14 +42,14 @@ describe PWN::AI::Agent::Dispatch, 'controller-side evidence stores' do
 
   it 'runs engagement_open and finding_record on the controller, never inside Sandbox.protect_call' do
     expect(PWN::AI::Sandbox).not_to receive(:protect_call)
-    opened = dispatch('engagement_open', { name: 'securebank-pentest', scope: ['127.0.0.1'] })
+    opened = dispatch('engagement_open', { name: 'webapp-pentest', scope: ['127.0.0.1'] })
     expect(opened[:success]).to be(true), opened.inspect
-    expect(Dir.glob(File.join(PWN::Engagement::ROOT, '*')).map { |f| File.basename(f) }).to include(a_string_matching(/securebank-pentest/))
+    expect(Dir.glob(File.join(PWN::Engagement::ROOT, '*')).map { |f| File.basename(f) }).to include(a_string_matching(/webapp-pentest/))
     expect(runtime.events.last).to include(phase: 'end', state: 'completed', action_id: 'engagement_open-1')
     stub_const('PWN::Runtime::ArtifactRegistry::ROOT', File.join(@tmp, 'artifacts'))
-    artifact = PWN::Runtime::ArtifactRegistry.spill(bytes: 'POST /api/Auth/Login x 50 -> 200 each time', session_id: 'stores')
+    artifact = PWN::Runtime::ArtifactRegistry.spill(bytes: 'POST /api/auth/login x 50 -> 200 each time', session_id: 'stores')
     finding = { title: 'Login allows unlimited attempts', cwe: 'CWE-307', cvss_vector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N',
-                cvss_score: 5.3, affected_asset: 'http://127.0.0.1/api/Auth/Login', poc: 'for i in $(seq 50); do curl -s -X POST http://127.0.0.1/api/Auth/Login; done',
+                cvss_score: 5.3, affected_asset: 'http://127.0.0.1/api/auth/login', poc: 'for i in $(seq 50); do curl -s -X POST http://127.0.0.1/api/auth/login; done',
                 attack_chain_refs: [], remediation: 'Rate-limit and lock out after repeated failures.', confidence: 0.9,
                 artifact_handles: [{ handle: artifact[:handle], kind: 'poc', label: 'login-burst.log' }],
                 severity_justification: 'Credential stuffing is unthrottled; no account takeover demonstrated yet.',

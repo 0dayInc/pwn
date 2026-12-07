@@ -7,7 +7,7 @@ require 'securerandom'
 module PWN
   module AI
     module Agent
-      # Hermes-style post-reply learning. Loop.run returns the user-visible
+      # Post-reply learning. Loop.run returns the user-visible
       # answer first; Reward / Policy / Curriculum keep running off that path.
       #
       # User-visible turn (Loop.run)
@@ -677,7 +677,7 @@ module PWN
         #   should: true|false
         # )
         #
-        # Single entry used when a caller wants the Hermes split without
+        # Single entry used when a caller wants the post-reply split without
         # going through Learning.auto_introspect's gate.
 
         public_class_method def self.finalize(opts = {})

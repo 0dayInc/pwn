@@ -340,6 +340,6 @@ Turn it off with `ai.agent.policy: false` in `~/.pwn/pwn.yaml`.
 
 ## Task briefs vs learning
 
-`TaskSummarizer` is **UX**, not a persistence layer. Plan/`about_to` lines are ephemeral TUI briefs (deduped by `last_brief_fp`). Durable learning still flows through Learning · Mistakes · Reward · Policy · sessions. See [pwn-ai Agent § Task summaries](pwn-ai-Agent.md#task-summaries-long-autonomous-turns).
+The Goal row (`TaskSummarizer.emit_plan!`) and the TASK rows (`Progress.task_line`) are **UX**, not a persistence layer: they render the per-request ledger and are gone with the turn. Durable learning still flows through Learning · Mistakes · Reward · Policy · sessions. See [pwn-ai Agent § Task summaries](pwn-ai-Agent.md#task-summaries-long-autonomous-turns).
 
 [← Home](Home.md)

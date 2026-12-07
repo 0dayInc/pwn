@@ -19,6 +19,8 @@ module PWN
         class MemoryWriteNotStarted < StandardError; end
 
         OUTCOMES = %w[complete incomplete blocked cancelled verification_error].freeze
+        # Codes a controller refusal carries; see Learning::Mistakes::HARNESS_DECISION_CODES.
+        CONTROLLER_DECISION_CODES = %w[SCOPE_DENY ROE_DENY FINDING_INCOMPLETE PAGING_LOOP REPORT_EMPTY].freeze
         # Only literal operands can be quoted. The rest must be an entire
         # affirmative directive; free text before "to" can itself be an example.
         SKILL_OPERAND = %r{(?<!\S)(?:(?<quote>["'`])(?<quoted>(?:~?/|\.\.?/)[[:alnum:]\x20_./+-]+|[\w+-]+\.[[:alnum:]]+)\k<quote>|
@@ -400,6 +402,21 @@ module PWN
           %w[write store].include?(opts[:effect].to_s) || !opts[:target].to_s.empty?
         end
 
+        # A structured refusal the controller produced itself — a scope/RoE
+        # denial, a contract gap, a paging redirect, a payload checkpoint, a
+        # replay denial — is returned before any store is touched. It is a
+        # definitive outcome of the call, not an interrupted side effect.
+        def controller_decision?(opts = {})
+          result = opts[:result]
+          return false unless result.is_a?(Hash)
+
+          row = result.transform_keys(&:to_s)
+          inner = row['result'].is_a?(Hash) ? row['result'].transform_keys(&:to_s) : {}
+          [row, inner].any? do |hash|
+            hash['checkpoint'] == true || hash['denied'] == true || CONTROLLER_DECISION_CODES.include?(hash['code'].to_s)
+          end
+        end
+
         # A started mutation stays uncertain across interruption or process death.
         # Changing timeout/action IDs does not authorize replay of that mutation.
         def execute_tool(opts = {}, &)
@@ -427,8 +444,12 @@ module PWN
             failed = result.is_a?(Hash) && (result[:error] || result['error'] || result[:success] == false || result['success'] == false || result[:ok] == false || result['ok'] == false || (result.key?(:exit) && result[:exit] != 0) || (result.key?('exit') && result['exit'] != 0))
             timed_out = result.is_a?(Hash) && (result[:error] || result['error']).to_s.match?(/timeout/i)
             # A returned timeout still may have applied. Only a finished
-            # command (exit/stdout, no timeout) is an observation.
-            observed = result.is_a?(Hash) && !timed_out && (result.key?(:exit) || result.key?('exit') || result.key?(:stdout) || result.key?('stdout'))
+            # command (exit/stdout, no timeout) is an observation — and so is
+            # a decision the controller itself returned before touching
+            # anything (SCOPE_DENY, FINDING_INCOMPLETE, checkpoint, denied):
+            # nothing was written, so the mutation is failed, not uncertain.
+            observed = result.is_a?(Hash) && !timed_out &&
+                       (result.key?(:exit) || result.key?('exit') || result.key?(:stdout) || result.key?('stdout') || controller_decision?(result: result))
             unless failed
               # Classification is only scheduling advice: successful arbitrary
               # code may write files even when classified eval/read. The host
@@ -453,6 +474,11 @@ module PWN
             state = 'rejected'
             action[:diagnostic] = e.message
             { success: false, error: e.message, execution_state: 'not_started' }
+          rescue ArgumentError, KeyError, JSON::ParserError
+            # Argument validation raises before a handler touches its store;
+            # the mutation never started, so it is failed, not uncertain.
+            state = 'failed'
+            raise
           ensure
             @mutex.synchronize do
               state ||= mutation ? 'uncertain' : 'interrupted'
