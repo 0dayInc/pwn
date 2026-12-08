@@ -89,4 +89,31 @@ describe PWN::AI::Agent::ProviderHop do
     boom = RuntimeError.new('boom')
     expect { step.call(0, boom) }.to raise_error(boom)
   end
+
+  it 'books the provider block on the runtime only when the denial is final' do
+    runtime = Class.new do
+      attr_reader :outcome, :blocker, :unmet
+
+      def initialize
+        @unmet = ['open_goal']
+        @blocker = nil
+      end
+
+      def finish!(opts = {})
+        @outcome = opts
+      end
+    end.new
+    step = ->(refusals, error) { described_class.recover_refusal!(error: error, refusals: refusals, runtime: runtime, compactor: ->(_plan) {}, notice: ->(_text) {}) }
+    expect(step.call(0, grok_refusal)[:text]).to be_nil
+    expect(runtime.outcome).to be_nil
+    expect(step.call(2, grok_refusal)[:text]).to include('3 times')
+    expect(runtime.outcome).to include(status: 'blocked', stage: :provider, unmet: %w[open_goal provider_access_denied])
+    fresh = runtime.class.new
+    credentials = RuntimeError.new('Anthropic API Error: HTTP 401 (credentials). Check ai.anthropic.key.')
+    expect { described_class.recover_refusal!(error: credentials, refusals: 0, runtime: fresh, compactor: ->(_plan) {}, notice: ->(_text) {}) }.to raise_error(credentials)
+    expect(fresh.outcome).to include(status: 'blocked', stage: :provider)
+    untouched = runtime.class.new
+    expect { described_class.recover_refusal!(error: RuntimeError.new('boom'), refusals: 0, runtime: untouched, compactor: ->(_plan) {}, notice: ->(_text) {}) }.to raise_error(RuntimeError, 'boom')
+    expect(untouched.outcome).to be_nil
+  end
 end

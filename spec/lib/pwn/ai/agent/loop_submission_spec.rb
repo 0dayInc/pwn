@@ -58,15 +58,29 @@ describe PWN::AI::Agent::Loop, 'submission accounting' do
     denied = RestClient::Forbidden.new(Struct.new(:code, :body).new(403, 'synthetic provider detail'))
     allow(denied).to receive(:message).and_return('Gateway Time-out in a prior response')
     expect(described_class).not_to receive(:plan_first)
-    expect(PWN::AI::Providers::Grok).to receive(:chat_with_tools).once.and_raise(denied)
+    # A 403 is never a transient blip, whatever its message says. An
+    # unexplained denial is the provider's judgement of the payload, so the
+    # loop retries twice with a shorter history before it gives up.
+    expect(PWN::AI::Providers::Grok).to receive(:chat_with_tools).exactly(3).times.and_raise(denied)
     expect(PWN::AI::Agent::Learning::Reward).not_to receive(:judge)
     row = nil
-    expect do
-      described_class.run(request: 'Draft a thank-you note.', session_id: sid, engine: :grok, on_outcome: ->(result) { row = result })
-    end.to(raise_error(RestClient::Forbidden) { |error| expect(error).to equal(denied) })
+    final = described_class.run(request: 'Draft a thank-you note.', session_id: sid, engine: :grok, on_outcome: ->(result) { row = result })
+    expect(final).to include('[pwn-ai] provider refused the request payload (HTTP 403 access) 3 times', 'Provider said: synthetic provider detail', '/model')
     expect(row).to include(status: 'blocked', stage: 'provider', adjudication: 'unknown', delivery: 'unknown')
     expect(submissions.stats).to include(total: 1, unknown: 1, by_stage: { 'provider' => 1 })
     expect(policy.trajectories).to contain_exactly(hash_including(score: nil, return: nil, submission_id: row[:submission_id]))
+  end
+
+  it 'raises a credential denial at once and still books it at the provider stage' do
+    expect(described_class).not_to receive(:plan_first)
+    denied = RuntimeError.new('Anthropic API Error: HTTP 401 (credentials). Check ai.anthropic.key and its workspace permissions.')
+    expect(PWN::AI::Providers::Grok).to receive(:chat_with_tools).once.and_raise(denied)
+    row = nil
+    expect do
+      described_class.run(request: 'Draft a thank-you note.', session_id: sid, engine: :grok, on_outcome: ->(result) { row = result })
+    end.to(raise_error(RuntimeError) { |error| expect(error).to equal(denied) })
+    expect(row).to include(status: 'blocked', stage: 'provider', adjudication: 'unknown')
+    expect(submissions.stats).to include(total: 1, unknown: 1, by_stage: { 'provider' => 1 })
   end
 
   it 'measures real blocked and completed controller decisions against independent post-turn checks' do

@@ -213,11 +213,6 @@ module PWN
             yield
           rescue DisplayReply => e
             e
-          rescue StandardError => e
-            runtime = Thread.current[:pwn_request_runtime]
-            denied = PWN::AI::HttpRetry.denial_status(error: e)
-            runtime.finish!(status: 'blocked', stage: :provider, unmet: runtime.unmet + ['provider_access_denied', runtime.blocker].compact) if denied && runtime && !runtime.outcome
-            raise
           ensure
             Thread.current[:pwn_stream_preview] = previous
           end
@@ -3787,7 +3782,7 @@ module PWN
               # shrink the conversation and retry when that can change the
               # judgement, end with the provider's words when it cannot.
               refusal = ProviderHop.recover_refusal!(
-                error: e, refusals: refusals, engine: active_engine,
+                error: e, refusals: refusals, engine: active_engine, runtime: runtime,
                 compactor: ->(plan) { compact_history!(messages: messages, keep_pairs: plan[:keep_pairs], max_chars: plan[:max_chars], force: true) },
                 notice: ->(text) { messages << { role: 'user', content: text } },
                 log: ->(text) { debug_progress(msg: text) }

@@ -167,6 +167,7 @@ module PWN
         #   refusals: 'required - recoveries already spent this request',
         #   compactor: 'required - callable receiving the shrink plan Hash; it compacts the live message history',
         #   notice: 'required - callable receiving the user-role notice text to append after compaction',
+        #   runtime: 'optional - PWN::AI::Agent::RequestRuntime; a final denial finishes it as blocked at the provider stage',
         #   log: 'optional - callable receiving RN log lines',
         #   engine: 'optional - active engine name for the /model hint'
         # )
@@ -174,12 +175,18 @@ module PWN
         public_class_method def self.recover_refusal!(opts = {})
           err = opts[:error]
           denial = refusal_kind(error: err)
-          raise err if denial.nil? || !RECOVERABLE.include?(denial)
+          if denial.nil? || !RECOVERABLE.include?(denial)
+            # The outcome is recorded only once the denial is final: a denial
+            # the next hop recovers from must not leave a blocked outcome.
+            mark_denied!(runtime: opts[:runtime]) unless denial.nil?
+            raise err
+          end
 
           log = opts[:log]
           refusals = opts[:refusals].to_i
           unless refusal_recoverable?(kind: denial, attempts: refusals)
             log&.call("engine hop refused #{err.class} kind=#{denial} recoveries exhausted")
+            mark_denied!(runtime: opts[:runtime])
             return { refusals: refusals, text: refusal_final_text(kind: denial, error: err, attempts: refusals, engine: opts[:engine]) }
           end
 
@@ -188,6 +195,19 @@ module PWN
           opts[:compactor].call(shrink_plan(attempt: refusals))
           opts[:notice].call(refusal_notice(kind: denial, error: err, attempt: refusals))
           { refusals: refusals, text: nil }
+        end
+
+        # A final 401/403 is the provider blocking the request: the submission
+        # accounting keeps it apart from admission, planning and tool blocks.
+        # Callers pass only classified denials (refusal_kind() returned a kind),
+        # so a labelled provider message counts as much as a raw HTTP status.
+        private_class_method def self.mark_denied!(opts = {})
+          runtime = opts[:runtime]
+          return unless runtime.respond_to?(:finish!) && runtime.respond_to?(:outcome) && runtime.outcome.nil?
+
+          blocker = runtime.respond_to?(:blocker) ? runtime.blocker : nil
+          unmet = runtime.respond_to?(:unmet) ? Array(runtime.unmet) : []
+          runtime.finish!(status: 'blocked', stage: :provider, unmet: unmet + ['provider_access_denied', blocker].compact)
         end
 
         # Author(s):: 0day Inc. <support@0dayinc.com>
@@ -259,10 +279,12 @@ module PWN
               refusals: 'required - recoveries already spent this request',
               compactor: 'required - callable receiving the shrink plan Hash; it compacts the live message history',
               notice: 'required - callable receiving the user-role notice text to append after compaction',
+              runtime: 'optional - PWN::AI::Agent::RequestRuntime; a final denial finishes it as blocked at the provider stage',
               log: 'optional - callable receiving RN log lines',
               engine: 'optional - active engine name for the /model hint'
             )
 
+            # Print the AUTHOR(S) string for this module.
             #{self}.authors
           "
         end

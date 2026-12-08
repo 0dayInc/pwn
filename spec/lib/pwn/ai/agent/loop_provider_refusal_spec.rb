@@ -46,9 +46,13 @@ describe PWN::AI::Agent::Loop, 'provider payload refusal' do
       else { role: 'assistant', content: answer }
       end
     end
-    out = described_class.run(request: request, session_id: sid, system_role_content: 'fixture', verification_contract: contract)
+    row = nil
+    out = described_class.run(request: request, session_id: sid, system_role_content: 'fixture', verification_contract: contract, on_outcome: ->(result) { row = result })
     expect(out).to include(answer)
     expect(hops.length).to eq(6)
+    # The recovered denial leaves no provider block behind in the accounting.
+    expect(row).to include(status: 'complete')
+    expect(row[:stage]).not_to eq('provider')
     refused = hops[4]
     retried = hops[5]
     expect(refused.count { |m| m[:role] == 'tool' }).to eq(4)
@@ -65,9 +69,11 @@ describe PWN::AI::Agent::Loop, 'provider payload refusal' do
       hops += 1
       raise refusal
     end
-    out = described_class.run(request: request, session_id: sid, system_role_content: 'fixture')
+    row = nil
+    out = described_class.run(request: request, session_id: sid, system_role_content: 'fixture', on_outcome: ->(result) { row = result })
     expect(hops).to eq(3)
     expect(out).to include('[pwn-ai] provider refused the request payload (HTTP 403 policy) 3 times', "Provider said: permission-denied: I'm sorry, I can't help with that request.", '/model')
+    expect(row).to include(status: 'blocked', stage: 'provider')
   end
 
   it 'still raises denials no amount of context shrinking can change' do
@@ -76,7 +82,9 @@ describe PWN::AI::Agent::Loop, 'provider payload refusal' do
       hops += 1
       raise 'Anthropic API Error: HTTP 401 (credentials). Check ai.anthropic.key and its workspace permissions.'
     end
-    expect { described_class.run(request: request, session_id: sid, system_role_content: 'fixture') }.to raise_error(RuntimeError, /HTTP 401 \(credentials\)/)
+    row = nil
+    expect { described_class.run(request: request, session_id: sid, system_role_content: 'fixture', on_outcome: ->(result) { row = result }) }.to raise_error(RuntimeError, /HTTP 401 \(credentials\)/)
     expect(hops).to eq(1)
+    expect(row).to include(status: 'blocked', stage: 'provider')
   end
 end
