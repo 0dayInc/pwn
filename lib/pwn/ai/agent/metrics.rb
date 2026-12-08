@@ -195,6 +195,58 @@ module PWN
           load[:usage] || { tokens: 0, cost: 0.0, calls: 0 }
         end
 
+        # Supported Method Parameters::
+        # row = PWN::AI::Agent::Metrics.note_engine_latency!(
+        #   engine: 'required - engine the hop ran on',
+        #   seconds: 'required - wall seconds of one provider hop that returned'
+        # )
+        # Remember how long this engine takes to answer: a running average
+        # and the slowest recent hop, kept per engine in metrics.json so the
+        # post-final judge and critic calls size their timeouts from what
+        # the engine actually does instead of a fixed number.
+        LATENCY_ALPHA = 0.3
+
+        public_class_method def self.note_engine_latency!(opts = {})
+          seconds = opts[:seconds].to_f
+          engine = opts[:engine].to_s.downcase
+          return nil unless seconds.positive? && !engine.empty?
+
+          m = load
+          m[:engine_latency] ||= {}
+          row = m[:engine_latency][engine.to_sym] || m[:engine_latency][engine] || { ema: seconds, max: seconds, n: 0 }
+          row = row.transform_keys(&:to_sym)
+          row[:ema] = row[:n].to_i.zero? ? seconds : ((row[:ema].to_f * (1 - LATENCY_ALPHA)) + (seconds * LATENCY_ALPHA))
+          row[:max] = [row[:max].to_f * 0.9, seconds].max
+          row[:n] = row[:n].to_i + 1
+          row[:at] = Time.now.utc.iso8601
+          m[:engine_latency].delete(engine)
+          m[:engine_latency][engine.to_sym] = row
+          save(metrics: m)
+          row
+        rescue StandardError
+          nil
+        end
+
+        # Supported Method Parameters::
+        # row = PWN::AI::Agent::Metrics.engine_latency(
+        #   engine: 'optional - engine name (defaults to the active engine)'
+        # )
+        # {ema:, max:, n:} seconds for the engine, or nil when no hop was timed.
+        public_class_method def self.engine_latency(opts = {})
+          engine = opts[:engine]
+          engine = PWN::Config::Env.dig(:ai, :active) if engine.nil? && defined?(PWN::Config::Env)
+          engine = engine.to_s.downcase
+          return nil if engine.empty?
+
+          rows = load[:engine_latency]
+          return nil unless rows.is_a?(Hash)
+
+          row = rows[engine.to_sym] || rows[engine]
+          row&.transform_keys(&:to_sym)
+        rescue StandardError
+          nil
+        end
+
         public_class_method def self.routing(opts = {})
           _n = opts[:n]
           chain = (PWN::Config::Env.dig(:ai, :routing) if defined?(PWN::Config::Env))
@@ -1417,6 +1469,17 @@ module PWN
             # Return cumulative token/cost usage.
             #{self}.usage(
               session_id: 'optional - unused reserved session id'
+            )
+
+            # Remember one provider hop's wall time for an engine ({ema:, max:, n:, at:} kept in metrics.json).
+            #{self}.note_engine_latency!(
+              engine: 'required - engine the hop ran on',
+              seconds: 'required - wall seconds of one provider hop that returned'
+            )
+
+            # {ema:, max:, n:} seconds of recent hops for an engine (the active one by default), or nil.
+            #{self}.engine_latency(
+              engine: 'optional - engine name (defaults to the active engine)'
             )
 
             # Return ai.routing fallback chain from pwn.yaml.

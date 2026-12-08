@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'pwn/ai/agent/registry'
+require 'time'
 
 PWN::AI::Agent::Registry.register(
   name: 'finding_record',
@@ -127,7 +128,7 @@ PWN::AI::Agent::Registry.register(
   toolset: 'pwn',
   schema: {
     name: 'finding_report',
-    description: 'List recorded findings from ~/.pwn/findings.jsonl (format list, the default), or write the engagement report deliverable as md, html, json, or pdf through PWN::Reports::Engagement.render. Pass path when the request names the report file (absolute path; parent directories are created; the file is written exactly there), otherwise dir_path and report_name. A rendered report returns path, format, bytes, sha256, and the findings count so the write can be verified.',
+    description: 'List recorded findings from ~/.pwn/findings.jsonl (format list, the default), or write the engagement report deliverable as md, html, json, or pdf through PWN::Reports::Engagement.render. Pass path when the request names the report file (absolute path; parent directories are created; the file is written exactly there), otherwise dir_path and report_name. A rendered report returns path, format, bytes, sha256, the engagement, the findings count and how many of those findings a PoC run reproduced (reproduced / unverified), so the write and the evidence behind it can be verified.',
     parameters: {
       type: 'object',
       properties: {
@@ -152,23 +153,47 @@ PWN::AI::Agent::Registry.register(
     else
       options = args.slice(:path, :dir_path, :report_name, :engagement)
       options[:format] = format unless format.empty?
-      count = PWN::Reports::Engagement.findings(engagement: args[:engagement]).length
+      rows = PWN::Reports::Engagement.findings(engagement: args[:engagement])
+      count = rows.length
       if count.zero?
         # An empty report over a store that holds findings elsewhere would
-        # overwrite the deliverable with nothing: say where the findings are.
-        elsewhere = PWN::Triage::Findings.report.group_by { |row| (row[:engagement_id] || row['engagement_id']).to_s }
-                                         .transform_keys { |key| key.empty? ? 'default' : key }.transform_values(&:length)
+        # overwrite the deliverable with nothing: say where the findings are,
+        # and whether this request recorded them or an earlier one did. Rows
+        # from an earlier request are claims until a PoC runs again.
+        others = PWN::Triage::Findings.report.reject { |row| (row[:engagement_id] || row['engagement_id']).to_s == args[:engagement].to_s }
+        elsewhere = others.group_by { |row| (row[:engagement_id] || row['engagement_id']).to_s }
+                          .transform_keys { |key| key.empty? ? 'default' : key }.transform_values(&:length)
         if elsewhere.any?
+          started = PWN::AI::Agent::Progress.current&.dig(:started_at) if defined?(PWN::AI::Agent::Progress)
+          since_start = lambda do |row|
+            next true if started.nil?
+
+            Time.iso8601((row[:at] || row['at']).to_s) >= started
+          rescue ArgumentError
+            false
+          end
+          current = others.select(&since_start)
+                          .group_by { |row| (row[:engagement_id] || row['engagement_id']).to_s }
+                          .transform_keys { |key| key.empty? ? 'default' : key }.transform_values(&:length)
+          largest = (current.any? ? current : elsewhere).max_by { |_, n| n }.first
+          verified = others.count { |row| %w[reproduced still_open].include?((row[:verification_status] || row['verification_status']).to_s) }
+          hint = if current.any?
+                   "call finding_report again with engagement: '#{largest}' (or record findings under the active engagement first)"
+                 else
+                   "the #{elsewhere.values.sum} findings held elsewhere were recorded before this request (#{verified} verified): record what this request confirmed under the active engagement, or verify those rows with finding_record(op: 'verify') before reporting them with engagement: '#{largest}'"
+                 end
           next {
             success: false,
             code: 'REPORT_EMPTY',
             error: "no findings recorded under engagement '#{args[:engagement] || 'default'}'; nothing was written to #{options[:path] || options[:dir_path] || 'the export directory'}",
             findings_by_engagement: elsewhere,
-            next: "call finding_report again with engagement: '#{elsewhere.max_by { |_, n| n }.first}' (or record findings under the active engagement first)"
+            recorded_this_request: current,
+            next: hint
           }
         end
       end
-      PWN::Reports::Engagement.render(options).merge(findings: count)
+      reproduced = rows.count { |row| %w[reproduced still_open].include?((row[:verification_status] || row['verification_status']).to_s) }
+      PWN::Reports::Engagement.render(options).merge(findings: count, engagement: (args[:engagement] || 'default').to_s, reproduced: reproduced, unverified: count - reproduced)
     end
   }
 )

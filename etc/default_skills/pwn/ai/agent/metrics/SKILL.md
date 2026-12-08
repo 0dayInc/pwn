@@ -41,6 +41,8 @@ PWN::AI::Agent::Metrics.load(opts)
 - `snapshot`
 - `record_tokens`
 - `usage`
+- `note_engine_latency!`
+- `engine_latency`
 - `routing`
 - `to_context`
 - `proxy_trust`

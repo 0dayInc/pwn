@@ -616,11 +616,13 @@ after upgrading these files.
  can include a Q-advantage term from `Policy` after a pair has been visited
  at least twice, plus `ai.agent.tool_preference` as a smaller tie-break.
  Planning still owns the task list. *(local)* `Learning.exemplars_for` splices a compressed
- prior-success trace as few-shot; *(local)* `plan_first` forces a numbered
- tool plan before the first dispatch (optionally red-teamed by
- `Curriculum.red_team_plan`). The plan reply also carries a `TASKS:` section
- (plain-English tasks) ahead of `CALLS:`, so the task list below costs no
- second provider hop. A reply whose action arrived as display text instead of
+ prior-success trace as few-shot. *(opt-in, `ai.agent.plan_first: true`)* `plan_first`
+ spends one full-context hop before the first dispatch on a numbered tool plan
+ (optionally red-teamed by `Curriculum.red_team_plan`); the reply feeds the TUI
+ task outline (`TASKS:` ahead of `CALLS:`) and a p(success) prediction and never
+ reaches the model, whose only goal stays the original request. Off, the task
+ list comes from the cheap decomposition call instead. A reply whose action
+ arrived as display text instead of
  native `tool_calls` is bounced once ("re-issue as native tool_calls") before
  the turn may end on it.
 4. **Goal row and TASK rows** (if `ai.agent.task_summary` is on, default true):
@@ -800,9 +802,11 @@ max_iters: 777                  # scars / overconf do not lower this request
   summary turn.
 - Run `mistakes_list` before retrying something that failed last session -
   the fix may already be recorded.
-- Leave `ai.agent.tool_router` and `ai.agent.plan_first` on auto when running
-  a local model - that cuts mis-routing a lot. Tune `ai.agent.tool_preference`
-  if you want recall / sessions ahead of `shell` on ties.
+- Leave `ai.agent.tool_router` on auto when running a local model - that
+  cuts mis-routing a lot. Leave `ai.agent.plan_first` off: its plan never
+  reaches the model, and on a local engine the hop costs minutes before the
+  first tool. Tune `ai.agent.tool_preference` if you want recall / sessions
+  ahead of `shell` on ties.
 - Set `ai.reflect_engine:` to a frontier provider so lessons written to
   `~/.pwn/memory.json` stay high-signal even when the executing engine is
   local.

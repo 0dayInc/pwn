@@ -51,6 +51,31 @@ module PWN
       php asp aspx jsp sql db sqlite sqlite3 conf cfg ini env toml lock bak old tmp out err lst dat map wasm so dll exe
       elf img iso dmp core pcap pcapng har gem gemspec docx xlsx pptx doc xls ppt rtf odt mp3 mp4 wav avi mov woff woff2 ttf
       eot otf swf dex apk ipa deb rpm msi cab patch diff orig swp pid sock txt~ bin~ jsonl ndjson pyi pyo gz2
+      cookie cookies session hdr headers body resp req cache
+    ].to_set.freeze
+    # Arguments of HTTP client flags that carry data, not destinations: a
+    # header value (-H 'Origin: https://attacker.example'), a request body
+    # (-d '{"email":"a.b@lab.test"}'), a cookie jar (-c admin.cookie), an
+    # output file. The destination is the URL argument; these are payload.
+    # Only behind curl/wget in the same pipeline segment (HTTP_CLIENT_RX):
+    # python -c, ruby -e, bash -c and nc -e take programs, not payloads.
+    PAYLOAD_FLAG_RX = /(?<=\s|\A)(?:-H|--header|-d|--data(?:-raw|-binary|-urlencode|-ascii)?|--json|-F|--form(?:-string)?|-e|--referer|-A|--user-agent|-b|--cookie|-c|--cookie-jar|-o|--output|-K|--config|-T|--upload-file|-E|--cert|--cacert|--key|-w|--write-out|--post-data|--post-file|--body-data|--body-file|--load-cookies|--save-cookies|--output-document)(?:\s+|=)(?:"(?:[^"\\]|\\.)*"|'[^']*'|\S+)/
+    HTTP_CLIENT_RX = /\b(?:curl|wget)\b[^|;&\n]*\z/
+    # The same header names written as code or raw HTTP: their value is what
+    # the request carries to the target, never where the request goes.
+    HEADER_VALUE_RX = /\b(Origin|Referer|Referrer|X-Forwarded-Host|X-Forwarded-For|X-Forwarded-Server|X-Original-URL|X-Rewrite-URL|X-Host|Forwarded)\b(["']?\s*[:=]>?\s*["']?)[^"'\s,;}]+/i
+    # alice@lab.test in a login body or a wordlist is an address, not a host;
+    # only a remote-login client (LOGIN_CUE_RX) makes user@host a destination.
+    EMAIL_RX = /(?<![\w.+-])([\w.+-]+)@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?![\w.-])/
+    # Public vulnerability-intelligence and reference services: EPSS, NVD,
+    # CVE, OSV, Exploit-DB and its mirror, ATT&CK/CWE/CAPEC, OWASP, CISA KEV.
+    # A request that asks for EPSS or CVSS context needs them; reading a
+    # public reference is never an action against the engagement's targets.
+    INTEL_SOURCES = %w[
+      api.first.org epss.cyentia.com services.nvd.nist.gov nvd.nist.gov cve.mitre.org cveawg.mitre.org www.cve.org cve.org
+      api.osv.dev osv.dev www.exploit-db.com exploit-db.com gitlab.com api.github.com github.com raw.githubusercontent.com
+      www.cisa.gov cisa.gov attack.mitre.org cwe.mitre.org capec.mitre.org owasp.org cheatsheetseries.owasp.org
+      www.cvedetails.com api.cvedetails.com vulners.com api.vulners.com otx.alienvault.com
     ].to_set.freeze
 
     public_class_method def self.open(opts = {})
@@ -259,7 +284,7 @@ module PWN
         }
       end
       tokens = scope_targets(value: args)
-      bad = tokens.reject { |tok| in_scope?(host: tok) }
+      bad = tokens.reject { |tok| in_scope?(host: tok) || intel_source?(host: tok) }
       return nil if bad.empty?
 
       {
@@ -349,7 +374,7 @@ module PWN
         return [scope_host(target: value)] if opts[:typed] && !value.match?(/\s/)
 
         tokens = []
-        rest = expand_shell_vars(text: value).gsub(%r{[a-z][a-z0-9+.-]*://[^\s"'<>]+}i) do |url|
+        rest = strip_payloads(text: expand_shell_vars(text: value)).gsub(%r{[a-z][a-z0-9+.-]*://[^\s"'<>]+}i) do |url|
           tokens << scope_host(target: url)
           ' '
         end
@@ -408,6 +433,31 @@ module PWN
       text
     rescue StandardError
       opts[:text].to_s
+    end
+
+    # Drop the data a command carries to its destination before looking for
+    # destinations: header values and bodies (PAYLOAD_FLAG_RX), header
+    # values written as code or raw HTTP (HEADER_VALUE_RX), and e-mail
+    # addresses that no remote-login client precedes (EMAIL_RX).
+    private_class_method def self.strip_payloads(opts = {})
+      text = opts[:text].to_s
+      text = text.gsub(PAYLOAD_FLAG_RX) { Regexp.last_match.pre_match.match?(HTTP_CLIENT_RX) ? ' ' : Regexp.last_match[0] }
+      text = text.gsub(HEADER_VALUE_RX) { "#{Regexp.last_match(1)}#{Regexp.last_match(2)} " }
+      text.gsub(EMAIL_RX) do
+        match = Regexp.last_match
+        "#{match.pre_match}#{match[1]}@".match?(LOGIN_CUE_RX) ? match[0] : ' '
+      end
+    rescue StandardError
+      opts[:text].to_s
+    end
+
+    # A public vulnerability-intelligence or reference service is read for
+    # context (EPSS, CVSS, advisories, exploits); it is never a target.
+    private_class_method def self.intel_source?(opts = {})
+      host = opts[:host].to_s.downcase.sub(/\.\z/, '')
+      return false if host.empty?
+
+      INTEL_SOURCES.include?(host) || INTEL_SOURCES.any? { |source| host.end_with?(".#{source}") }
     end
 
     private_class_method def self.ipv4_token?(opts = {})

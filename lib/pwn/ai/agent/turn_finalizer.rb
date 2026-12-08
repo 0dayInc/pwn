@@ -343,7 +343,9 @@ module PWN
               return 'no_available_tools' if no_tools
 
               paths = runtime.contract[:required_artifacts]
-              return unless unmet.any? { |row| row.start_with?('input_unread:') || paths.include?(row.to_s.partition(':').last) }
+              # A report whose findings the host never saw reproduced is a
+              # world-judged gap too: the same rows twice means no PoC ran.
+              return unless unmet.any? { |row| row.start_with?('input_unread:', 'issue_work_unverified:') || paths.include?(row.to_s.partition(':').last) }
 
               observed = runtime.observations.slice(*paths).transform_values { |row| row[:sha256] }
               state = [unmet.uniq.sort, observed]
@@ -370,13 +372,17 @@ module PWN
             end
             self << "[pwn-ai] blocked: #{summary}"
             unread = unmet.grep(/\Ainput_unread:/).map { |row| row.delete_prefix('input_unread:') }
+            issue = unmet.grep(/\Aissue_work_unverified:/).map { |row| row.delete_prefix('issue_work_unverified:') }
             self << if unread.any?
                       " Input not fully read: #{unread.join(', ')}."
-                    elsif outstanding.empty?
+                    elsif outstanding.empty? && issue.empty?
                       ' The requested work was not verified.'
-                    else
+                    elsif outstanding.any?
                       " File delivery was not verified: #{outstanding.join(', ')}."
+                    else
+                      ''
                     end
+            self << " Reported findings were not reproduced: #{issue.join('; ')}." if issue.any?
             partial = outstanding.any? && candidate && runtime.request.match?(CHAT_DESTINATION)
             if partial
               self << "\n\nChat draft (not evidence of file delivery):\n"

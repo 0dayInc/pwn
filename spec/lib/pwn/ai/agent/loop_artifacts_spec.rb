@@ -5,11 +5,10 @@ require 'tmpdir'
 
 RSpec.describe PWN::AI::Agent::Loop do
   around do |example|
-    keys = %i[pwn_loop_active pwn_loop_nested pwn_loop_deliverables pwn_loop_no_tools pwn_artifact_contract]
+    keys = %i[pwn_loop_active pwn_loop_nested pwn_loop_no_tools pwn_artifact_contract]
     saved = keys.to_h { |key| [key, Thread.current[key]] }
     Thread.current[:pwn_loop_active] = true
     Thread.current[:pwn_loop_nested] = nil
-    Thread.current[:pwn_loop_deliverables] = nil
     Thread.current[:pwn_loop_no_tools] = nil
     Thread.current[:pwn_artifact_contract] = nil
     example.run
@@ -22,9 +21,9 @@ RSpec.describe PWN::AI::Agent::Loop do
     allow(PWN::AI::Agent::Learning::Mistakes).to receive(:record)
   end
 
-  it 'never adopts cached model destinations absent from the original request' do
-    Thread.current[:pwn_loop_deliverables] = { paths: ['/tmp/invented.pdf'] }
-    expect(described_class.send(:declared_deliverables, request: 'Generate a report')).to eq([])
+  it 'never adopts a destination absent from the original request' do
+    expect(PWN::AI::Agent::TurnFinalizer.required_artifacts(request: 'Generate a report')).to eq([])
+    expect(described_class.send(:completion_unmet, request: 'Generate a report', messages: [])).to eq([])
   end
 
   it 'does not let source read evidence bypass the destination contract' do
@@ -44,12 +43,10 @@ RSpec.describe PWN::AI::Agent::Loop do
       File.write(source, 'casefold')
       request = 'Check casefold and answer in chat.'
       PWN::AI::Agent::TurnFinalizer.commit_artifacts!(request: request)
-      Thread.current[:pwn_loop_deliverables] = { techniques: ['casefold'] }
       messages = [{ role: 'tool', name: 'artifact_read', content: { success: true, effect: 'read', result: { path: source, body: 'preview' } }.to_json }]
       allow(File).to receive(:binread).and_call_original
-      unmet = described_class.send(:completion_unmet, request: request, messages: messages)
+      described_class.send(:completion_unmet, request: request, messages: messages)
       expect(File).not_to have_received(:binread).with(source, any_args)
-      expect(unmet).to include('techniques')
       expect(described_class.evidence_satisfied?(request: request, messages: messages, text: 'Done.')).to be(false)
     end
   end
@@ -60,7 +57,6 @@ RSpec.describe PWN::AI::Agent::Loop do
       request = "Write #{path} with the casefold result."
       finalizer = PWN::AI::Agent::TurnFinalizer
       paths = finalizer.commit_artifacts!(request: request).fetch(:required_artifacts)
-      Thread.current[:pwn_loop_deliverables] = { techniques: ['casefold'] }
       before = finalizer.artifact_snapshot(paths: paths)
       File.write(path, 'casefold checked')
       observed = finalizer.observe_artifacts(paths: paths, before: before, effect: :write, success: true)
@@ -75,7 +71,7 @@ RSpec.describe PWN::AI::Agent::Loop do
       path = File.join(dir, 'answer.md')
       request = "Read /tmp/input.md and write #{path}"
       messages = [{ role: 'tool', content: '{"success":true,"effect":"read","result":{"passed":true}}' }]
-      expect(described_class.send(:declared_deliverables, request: request)).to eq([path])
+      expect(PWN::AI::Agent::TurnFinalizer.required_artifacts(request: request)).to eq([path])
       expect(described_class.send(:completion_unmet, request: request, messages: messages)).to include("deliverable_missing:#{path}")
       expect(described_class.send(:may_finalize?, request: request, messages: messages, text: "Written #{path}")).to be false
       expect(PWN::AI::Agent::Learning::Mistakes).to have_received(:record).with(hash_including(tool: 'artifact_contract'))

@@ -39,6 +39,13 @@ PWN::AI::Agent::Result.condition(opts)
 - `utf8_value`
 - `token_limit`
 - `context_floor`
+- `window_tokens`
+- `output_tokens`
+- `calibrate!`
+- `evidence_limit`
+- `history_tool_max_chars`
+- `budget`
+- `reset_budget!`
 - `page_length`
 - `preview_length`
 - `default_max`

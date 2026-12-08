@@ -96,9 +96,12 @@ module PWN
 
         # A byte is a conservative token upper bound; never assume four bytes
         # per token for arbitrary strings/hex/binary dumps. No tokenizer needed.
+        # Once the provider has reported how many tokens this request's
+        # payloads actually cost (calibrate!), the inline budget follows the
+        # engine window instead of that worst case: evidence_limit.
         public_class_method def self.token_limit(opts = {})
           configured = PWN::Config::Env.dig(:ai, :agent, :artifact_max_tokens).to_i if defined?(PWN::Config::Env)
-          limit = configured.to_i.positive? ? configured : [default_max / 4, context_floor].max
+          limit = configured.to_i.positive? ? configured : [default_max / 4, context_floor, evidence_limit].max
           cap = opts[:entry]&.max_chars.to_i
           limit = [limit, cap].min if cap.positive?
           [limit, 1024].max
@@ -111,17 +114,174 @@ module PWN
         # listing and skill text spilled to artifacts the model then paged
         # through. Only an explicit ai.agent.artifact_max_tokens overrides it.
         public_class_method def self.context_floor
-          return 0 unless defined?(PWN::Config::Env)
+          window = window_tokens
+          return 0 unless window.positive?
+
+          (window / 16).clamp(0, 8_192)
+        rescue StandardError
+          0
+        end
+
+        # The declared context window of a local engine in tokens; 0 for a
+        # hosted engine, whose window is not the binding constraint here.
+        public_class_method def self.window_tokens
+          engine = local_engine
+          return 0 unless engine
+
+          num_ctx = (PWN::Config::Env.dig(:ai, :providers, engine, :num_ctx) || PWN::Config::Env.dig(:ai, engine, :num_ctx)).to_i
+          num_ctx.positive? ? num_ctx : 32_768
+        rescue StandardError
+          0
+        end
+
+        # Tokens the engine may generate per hop (ollama num_predict); they
+        # share the window with the prompt and are reserved before evidence.
+        public_class_method def self.output_tokens
+          engine = local_engine
+          return 0 unless engine
+
+          num_predict = (PWN::Config::Env.dig(:ai, :providers, engine, :num_predict) || PWN::Config::Env.dig(:ai, engine, :num_predict)).to_i
+          num_predict.positive? ? num_predict : 4_096
+        rescue StandardError
+          0
+        end
+
+        DEFAULT_CHARS_PER_TOKEN = 2.5
+        WINDOW_SAFETY = 0.85
+        OVERFLOW_FRACTION = 0.92
+        EVIDENCE_LIMIT_MAX = 32_768
+        PAIR_RESULT_SHARE = 0.85
+
+        # Supported Method Parameters::
+        # state = PWN::AI::Agent::Result.calibrate!(
+        #   messages: 'required - the message Array sent to the provider',
+        #   tools: 'optional - the tool schema Array sent with it',
+        #   usage: 'required - provider usage Hash with prompt_tokens / input_tokens'
+        # )
+        # Learn how many characters one token of this request's payloads
+        # costs from the provider's own prompt token count, and how many of
+        # those characters are fixed per hop (system prompt, tool schemas, the
+        # request, the PROGRESS block) rather than evidence. A hop that filled
+        # the window (>= 92%) is an overflow: nothing is learned from it and
+        # the evidence budget backs off, because a truncated prompt reports a
+        # capped token count that would otherwise read as cheap tokens.
+        public_class_method def self.calibrate!(opts = {})
+          usage = opts[:usage].is_a?(Hash) ? opts[:usage] : {}
+          tokens = (usage[:prompt_tokens] || usage['prompt_tokens'] || usage[:input_tokens] || usage['input_tokens']).to_i
+          return nil unless tokens.positive?
+
+          messages = Array(opts[:messages]).grep(Hash)
+          chars = payload_chars(messages: messages, tools: opts[:tools])
+          return nil unless chars.positive?
+
+          state = budget_state
+          window = window_tokens
+          state[:tokens] = tokens
+          if window.positive? && tokens >= window * OVERFLOW_FRACTION
+            state[:overflow] += 1
+            return state
+          end
+
+          fixed = messages.sum { |msg| fixed_message?(msg: msg) ? message_chars(msg: msg) : 0 } + schema_chars(tools: opts[:tools])
+          cpt = (chars.to_f / tokens).clamp(1.0, 6.0)
+          state[:cpt] = state[:cpt] ? ((state[:cpt] * 2) + cpt) / 3.0 : cpt
+          state[:fixed] = state[:fixed] ? ((state[:fixed] * 2) + fixed) / 3 : fixed
+          state[:samples] += 1
+          state
+        rescue StandardError
+          nil
+        end
+
+        # Bytes one tool result may keep inline so that history_keep_tool_pairs
+        # results plus the fixed prompt fit the window with the output reserve
+        # and a safety margin; 0 for hosted engines. Before the first
+        # calibration the fixed part is assumed to take 40% of the window.
+        public_class_method def self.evidence_limit
+          window = window_tokens
+          return 0 unless window.positive?
+
+          state = Thread.current[:pwn_context_budget] || {}
+          cpt = state[:cpt] || DEFAULT_CHARS_PER_TOKEN
+          fixed = state[:fixed] || (window * cpt * 0.4)
+          chars = ((window - output_tokens) * cpt * WINDOW_SAFETY) - fixed
+          chars *= 0.8**state[:overflow].to_i
+          ((chars / keep_pairs) * PAIR_RESULT_SHARE).floor.clamp(0, EVIDENCE_LIMIT_MAX)
+        rescue StandardError
+          0
+        end
+
+        # Characters an older tool message may keep in history before its
+        # body is spilled: the same per-result budget, never under 2 000.
+        public_class_method def self.history_tool_max_chars
+          [token_limit, 2_000].max
+        end
+
+        # The learned budget of the current request: cpt, fixed, samples,
+        # overflow, tokens (last prompt size); nil before the first hop.
+        public_class_method def self.budget
+          Thread.current[:pwn_context_budget]
+        end
+
+        public_class_method def self.reset_budget!
+          Thread.current[:pwn_context_budget] = nil
+        end
+
+        private_class_method def self.budget_state
+          Thread.current[:pwn_context_budget] ||= { cpt: nil, fixed: nil, samples: 0, overflow: 0, tokens: 0 }
+        end
+
+        private_class_method def self.local_engine
+          return nil unless defined?(PWN::Config::Env)
 
           engine = PWN::Config::Env.dig(:ai, :active)
           engine = engine.to_s.downcase.to_sym unless engine.nil?
-          return 0 unless %i[ollama openwebui].include?(engine)
+          %i[ollama openwebui].include?(engine) ? engine : nil
+        rescue StandardError
+          nil
+        end
 
-          num_ctx = (PWN::Config::Env.dig(:ai, :providers, engine, :num_ctx) || PWN::Config::Env.dig(:ai, engine, :num_ctx)).to_i
-          num_ctx = 32_768 unless num_ctx.positive?
-          (num_ctx / 16).clamp(0, 8_192)
+        private_class_method def self.keep_pairs
+          pairs = PWN::Config::Env.dig(:ai, :agent, :history_keep_tool_pairs).to_i if defined?(PWN::Config::Env)
+          pairs.to_i.positive? ? pairs.to_i.clamp(1, 50) : 6
+        rescue StandardError
+          6
+        end
+
+        private_class_method def self.payload_chars(opts = {})
+          Array(opts[:messages]).sum { |msg| message_chars(msg: msg) } + schema_chars(tools: opts[:tools])
+        end
+
+        private_class_method def self.message_chars(opts = {})
+          msg = opts[:msg]
+          content = msg[:content] || msg['content']
+          calls = msg[:tool_calls] || msg['tool_calls']
+          size = content.is_a?(String) ? content.bytesize : JSON.generate(utf8_value(value: content)).bytesize
+          size += JSON.generate(utf8_value(value: calls)).bytesize if calls
+          size
         rescue StandardError
           0
+        end
+
+        private_class_method def self.schema_chars(opts = {})
+          tools = opts[:tools]
+          return 0 if tools.nil? || (tools.respond_to?(:empty?) && tools.empty?)
+
+          JSON.generate(utf8_value(value: tools)).bytesize
+        rescue StandardError
+          0
+        end
+
+        # System prompt, the operator request (first user message) and the
+        # re-injected PROGRESS ledger recur on every hop; everything else is
+        # this run's evidence and ages out with the tool pairs.
+        private_class_method def self.fixed_message?(opts = {})
+          msg = opts[:msg]
+          role = (msg[:role] || msg['role']).to_s
+          return true if role == 'system'
+          return false unless role == 'user'
+
+          content = (msg[:content] || msg['content']).to_s
+          content.start_with?('[pwn-ai] PROGRESS') || !content.start_with?('[pwn-ai]')
         end
 
         # Bytes per artifact_read page. The read envelope (handle, path, sha256,
@@ -131,14 +291,14 @@ module PWN
         # local floor and 2048 for frontier budgets. The old /8 formula left
         # local engines 32 bytes per page, 142 reads for a 4.5 KB curl result.
         public_class_method def self.page_length
-          ((token_limit - 448) * 2 / 3).clamp(256, 2048)
+          ((token_limit - 448) * 2 / 3).clamp(256, 8_192)
         end
 
         # Bytes of the spilled result shown inline beside the handle, sized so
         # the spill summary itself stays well under token_limit — the entry's
         # own cap when the registry entry carries a smaller one.
         public_class_method def self.preview_length(opts = {})
-          ((token_limit(entry: opts[:entry]) - 640) / 2).clamp(32, 768)
+          ((token_limit(entry: opts[:entry]) - 640) / 2).clamp(32, 2_048)
         end
 
         private_class_method def self.spill_summary(opts = {})
@@ -256,11 +416,36 @@ module PWN
               session_id: 'optional - session directory for the saved result'
             )
 
-            # Conservative byte-based token bound, configurable through ai.agent.artifact_max_tokens.
+            # Conservative byte-based token bound, configurable through ai.agent.artifact_max_tokens; follows the calibrated window budget on a local engine.
             #{self}.token_limit(entry: 'optional - registry entry imposing a smaller cap')
 
             # Least inline bytes a local engine keeps: its num_ctx / 16 (0 for hosted engines).
             #{self}.context_floor
+
+            # Declared context window of the local engine in tokens (0 for hosted engines).
+            #{self}.window_tokens
+
+            # Tokens reserved for the engine's own output per hop (ollama num_predict, default 4096; 0 for hosted engines).
+            #{self}.output_tokens
+
+            # Learn chars-per-token and the fixed prompt size of this request from the provider's prompt token count; an overflowing hop backs the budget off instead.
+            #{self}.calibrate!(
+              messages: 'required - the message Array sent to the provider',
+              tools: 'optional - the tool schema Array sent with it',
+              usage: 'required - provider usage Hash with prompt_tokens / input_tokens'
+            )
+
+            # Bytes one tool result may keep inline so history_keep_tool_pairs results plus the fixed prompt fit the window (0 for hosted engines).
+            #{self}.evidence_limit
+
+            # Characters an older tool message keeps in history before its body is spilled (the per-result budget, never under 2000).
+            #{self}.history_tool_max_chars
+
+            # The learned budget of the current request ({cpt:, fixed:, samples:, overflow:, tokens:}) or nil.
+            #{self}.budget
+
+            # Forget the learned budget at the end of a request.
+            #{self}.reset_budget!
 
             # Maximum page bytes with space reserved for response metadata.
             #{self}.page_length

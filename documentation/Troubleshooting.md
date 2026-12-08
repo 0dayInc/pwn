@@ -316,12 +316,34 @@ sources as `paged by hand: <source>×N`.
 With `ai.agent.history_keep_tool_pairs` (default 6) the model only sees its
 last six tool results; a 32k-context local model has no memory of hour-one
 by hour-two. `PWN::AI::Agent::Progress` keeps a host-owned ledger of every
-dispatch (tool counts, URLs and hosts requested, files written, findings
-recorded, engagement state, the last unmet list) and re-injects it after each
-compaction as the `[pwn-ai] PROGRESS` message, so repeated recon shows up as
-"already requested". A text-only reply that failed the evidence check is kept
-only as a 1 200-character head (the full text is in the request log) and ages
-out of history instead of being pinned behind the request.
+dispatch (tool counts, the endpoints and hosts each call reached with repeat
+counts, files left on disk, findings recorded, reports rendered, engagement
+state, the gaps the last evidence check left open) and re-injects it after
+each compaction as the `[pwn-ai] PROGRESS` message, so repeated recon shows
+up as `/api/Auth/Login×83`. The block's byte budget is spent on the
+checklist and `next:` first; the endpoint, host and file lines shrink to
+"most repeated first … +N more", never the other way round. A text-only
+reply that failed the evidence check is kept only as a 1 200-character head
+(the full text is in the request log) and ages out of history instead of
+being pinned behind the request.
+
+## Report rendered from findings nobody reproduced is accepted as the final
+
+A `finding_report` render over rows whose `verification_status` is still
+`not_executed` (recorded by an earlier session, or recorded this run without
+`finding_record op=verify`) is a claim, not a result. `Progress.issue_work`
+counts the reported engagement's rows; while a request-named target was
+probed and none of those rows was reproduced, the checklist shows
+`reported findings reproduced: 0 of N` open, the PROGRESS `next:` names
+`finding_record(op: 'verify', id: …, kind: 'http' or 'script', impact: …)`
+for the pending ids, the final is bounced with
+`issue_work_unverified:0 of N findings in <report> reproduced (N never
+executed)`, and a repeated final over the same rows ends as
+`[pwn-ai] blocked … Reported findings were not reproduced`. Verify the rows
+(a PoC whose output lacks the impact publishes the finding as `info`) and
+re-render. A `REPORT_EMPTY` answer now says whether the findings held under
+another engagement were recorded by this request (`call finding_report
+again with engagement: …`) or by an earlier one (verify them first).
 
 ## Local model cannot read its own tool output
 

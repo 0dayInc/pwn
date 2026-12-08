@@ -193,11 +193,55 @@ describe PWN::AI::Agent::Result do
       allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :artifact_max_tokens).and_return(nil)
     end
 
-    it 'keeps pages and previews usable instead of 32 bytes' do
+    it 'sizes the inline budget from the window before any hop is measured, and keeps pages and previews usable' do
       expect(described_class.context_floor).to eq(2048)
-      expect(described_class.token_limit).to eq(2048)
+      expect(described_class.window_tokens).to eq(32_768)
+      expect(described_class.output_tokens).to eq(4_096)
+      # (32768 - 4096) * 2.5 chars/token * 0.85, minus a 40% fixed-prompt assumption, over 6 pairs at 85%.
+      expect(described_class.evidence_limit).to eq(3_989)
+      expect(described_class.token_limit).to eq(3_989)
       expect(described_class.page_length).to be >= 256
       expect(described_class.preview_length).to be >= 128
+    end
+
+    it 'grows the budget from the provider token count and backs off when a hop fills the window' do
+      described_class.reset_budget!
+      progress = "[pwn-ai] PROGRESS #{'p' * 1_700}"
+      messages = [{ role: 'system', content: 'x' * 12_000 }, { role: 'user', content: 'scan 127.0.0.1' },
+                  { role: 'user', content: progress },
+                  { role: 'assistant', content: '', tool_calls: [{ id: 'c1', function: { name: 'shell', arguments: '{"command":"curl -s http://127.0.0.1/"}' } }] },
+                  { role: 'tool', tool_call_id: 'c1', content: 'y' * 1_500 }]
+      tools = [{ type: 'function', function: { name: 'shell', description: 'd' * 400, parameters: { type: 'object' } } }]
+      fixed = JSON.generate(tools).bytesize + 12_000 + 14 + progress.bytesize
+      chars = fixed + 1_500 + JSON.generate(messages[3][:tool_calls]).bytesize
+      state = described_class.calibrate!(messages: messages, tools: tools, usage: { prompt_tokens: (chars / 3.2).round })
+      expect(state[:cpt]).to be_within(0.05).of(3.2)
+      expect(state[:fixed]).to eq(fixed)
+      expect(state[:samples]).to eq(1)
+      expect(described_class.budget).to equal(state)
+      # (28672 * 3.2 * 0.85 - fixed) / 6 * 0.85 ≈ 8.7 KB per result: far more than the byte-equals-token 2048.
+      expect(described_class.evidence_limit).to be_between(8_000, 9_500)
+      expect(described_class.token_limit).to eq(described_class.evidence_limit)
+      expect(described_class.history_tool_max_chars).to eq(described_class.token_limit)
+      expect(described_class.page_length).to be > 2_048
+
+      overflow = described_class.calibrate!(messages: messages, tools: tools, usage: { prompt_tokens: 31_000 })
+      expect(overflow[:overflow]).to eq(1)
+      expect(overflow[:samples]).to eq(1)
+      expect(described_class.evidence_limit).to be < 8_000
+      expect(described_class.calibrate!(messages: messages, tools: tools, usage: {})).to be_nil
+      described_class.reset_budget!
+      expect(described_class.budget).to be_nil
+      expect(described_class.evidence_limit).to eq(3_989)
+    end
+
+    it 'leaves a hosted engine on its fixed budget' do
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :active).and_return('openai')
+      expect(described_class.window_tokens).to eq(0)
+      expect(described_class.evidence_limit).to eq(0)
+      described_class.calibrate!(messages: [{ role: 'user', content: 'hi' }], usage: { prompt_tokens: 1 })
+      expect(described_class.token_limit).to eq(described_class::DEFAULT_MAX / 4)
+      described_class.reset_budget!
     end
 
     it 'keeps the 1024-byte floor when the context window is small and lets artifact_max_tokens override it' do
@@ -222,7 +266,7 @@ describe PWN::AI::Agent::Result do
     end
 
     it 'spills with a readable preview that still fits the inline budget' do
-      content = JSON.generate(stdout: "=== HEADERS ===\nHTTP/1.1 200 OK\r\nServer: Kestrel\r\n#{'x' * 3000}", exit: 0)
+      content = JSON.generate(stdout: "=== HEADERS ===\nHTTP/1.1 200 OK\r\nServer: Kestrel\r\n#{'x' * (described_class.token_limit + 500)}", exit: 0)
       summary = JSON.parse(described_class.condition(content: content), symbolize_names: true)
       expect(summary[:preview].bytesize).to be >= 128
       expect(summary[:preview]).to include('Server: Kestrel')

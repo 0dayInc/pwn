@@ -925,22 +925,6 @@ module PWN
           0.0
         end
 
-        private_class_method def self.contract_fields_met(opts = {})
-          raw = Thread.current[:pwn_loop_deliverables]
-          return 0 unless raw.is_a?(Hash) || opts.key?(:request)
-          return 0 unless raw.is_a?(Hash)
-
-          n = 0
-          n += 1 if raw[:min_seconds].to_i.positive? || raw['min_seconds'].to_i.positive?
-          files = Array(raw[:paths] || raw['paths']) + Array(raw[:proofs] || raw['proofs'])
-          n += files.count { |path| File.file?(path.to_s) && File.size(path.to_s).positive? }
-          n += Array(raw[:hosts] || raw['hosts']).length
-          n += Array(raw[:techniques] || raw['techniques']).length
-          n
-        rescue StandardError
-          0
-        end
-
         # This is evidence-based attribution, not a claim of causal proof.
         # Only the trusted caller may construct this receipt after independent
         # checks or isolated controlled comparisons. Never parse model prose.

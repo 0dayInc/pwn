@@ -91,7 +91,7 @@ describe PWN::AI::Agent::Loop, 'mission memory and exits' do
     blocks = seen.flatten
     expect(blocks).not_to be_empty
     expect(blocks.last).to include('shell×9')
-    expect(blocks.last).to include('http://127.0.0.1/p9')
+    expect(blocks.last).to include('endpoints requested on http://127.0.0.1 (9 distinct; most repeated first): /p9 /p8')
     expect(seen.last.length).to eq(1)
     expect(PWN::AI::Agent::Progress.current).to be_nil
   end
