@@ -41,6 +41,7 @@ module PWN
       autoload :MissionNamespace, 'pwn/ai/agent/mission_namespace'
       autoload :OpenGoal, 'pwn/ai/agent/open_goal'
       autoload :PromptCache, 'pwn/ai/agent/prompt_cache'
+      autoload :ProviderHop, 'pwn/ai/agent/provider_hop'
 
       # Display a List of Every PWN::AI Module
 

@@ -266,6 +266,36 @@ the same payload like they do for a 504. If the error persists through every
 attempt the run still ends with `[pwn-ai] engine hop failed after N tries: …`
 as its final text.
 
+## Mission ends with `Grok denied the request (HTTP 403 …)` after hours of work
+
+A provider 403 on `chat/completions` used to end the mission at once with a
+fixed sentence and no response body, so the RN log could not say why. The
+denial now logs its status, diagnostic response headers (`cf-ray`,
+`x-request-id`, …) and whole redacted body (`http_body=` in the RN log) and the
+operator line carries `Provider said: …` with a denial class.
+
+xAI answers a model-safety refusal as `HTTP 403
+{"code":"permission-denied","error":"I'm sorry, I can't help with that request."}`.
+It judges the whole conversation: a mission whose history had accumulated
+SSH-probe scripts with credentials and key-directory listings was refused
+on its 45th hop, while the same system prompt, request and final tool batch
+with one fewer old tool batch were accepted. `PWN::AI::Agent::ProviderHop`
+now spills the oldest tool batches to artifacts (`keep_pairs` 3, then 1),
+appends `[pwn-ai] The provider rejected the previous request payload …` and
+retries; after two refused recoveries the mission ends with
+`[pwn-ai] provider refused the request payload … Provider said: …` and a
+`/model` hint. Lower `ai.agent.history_keep_tool_pairs` or switch engines if
+one provider keeps refusing a legitimate engagement.
+
+## `VAULT_REDACTION_FAILED` on a file the model wrote itself
+
+`artifact_read` runs every tool result through `PWN::Vault.redact` so vault
+secrets reach the model as `{{vault:label}}` handles. A failure in that pass
+withheld the whole result and named no cause, so the model retried blind.
+The redaction is now retried once and the failure names the exception class
+(`Vault redaction failed twice (IOError, then IOError)`); the whole exception
+is in the RN log under `exception Dispatch.vault_redact <tool>`.
+
 ## `PAGING_LOOP`: artifact_read answered with a redirect
 
 The history keeps `ai.agent.history_keep_tool_pairs` (6) tool pairs, so a

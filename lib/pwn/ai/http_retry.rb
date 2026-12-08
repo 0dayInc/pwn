@@ -119,7 +119,143 @@ module PWN
           'Then retry; /model openai stays selected.'
       end
 
+      # Response headers that explain a refusal without echoing the request:
+      # the edge that answered (cf-ray / cf-mitigated / server), the request id
+      # the provider can look up, the media type and any Retry-After.
+      DIAGNOSTIC_HEADERS = %w[
+        content_type content_length date server via retry_after
+        cf_ray cf_mitigated cf_cache_status x_request_id request_id x_amzn_requestid
+      ].freeze
+
+      # The first HTTP response carried by an exception or its causes.
+      # Provider wrappers often re-raise plain RuntimeErrors around a
+      # RestClient::ExceptionWithResponse; the response survives as the cause.
+      public_class_method def self.http_response(opts = {})
+        err = opts[:error]
+        depth = 0
+        while err && depth < 6
+          resp = err.respond_to?(:response) ? err.response : nil
+          return resp if resp.respond_to?(:code) && resp.respond_to?(:body)
+
+          err = err.respond_to?(:cause) ? err.cause : nil
+          depth += 1
+        end
+        nil
+      end
+
+      # Status, diagnostic headers and the WHOLE response body of a provider
+      # refusal, redacted (never shortened): the body is the only place a
+      # 403 explains itself (edge block page, policy code, plan restriction).
+      # Request headers are never read, so credentials cannot leak through here.
+      public_class_method def self.response_detail(opts = {})
+        resp = opts[:response] || http_response(error: opts[:error])
+        return nil unless resp.respond_to?(:code) && resp.respond_to?(:body)
+
+        raw = resp.respond_to?(:headers) ? resp.headers : nil
+        raw = {} unless raw.is_a?(Hash)
+        headers = raw.each_with_object({}) do |(key, val), acc|
+          name = key.to_s.downcase.tr('-', '_')
+          acc[name] = Array(val).join(', ') if DIAGNOSTIC_HEADERS.include?(name)
+        end
+        body = resp.body.to_s.dup.force_encoding(Encoding::UTF_8).scrub
+        body = scrub_request_credentials(response: resp, body: body)
+        body = PWN::Redaction.redact(value: body) if defined?(PWN::Redaction)
+        { status: resp.code.to_i, headers: headers, body: body }
+      rescue StandardError
+        nil
+      end
+
+      # Some APIs echo the rejected credential inside a 401/403 body. Every
+      # credential-bearing header value of the request that produced the
+      # response is scrubbed from the body before it is logged or published.
+      private_class_method def self.scrub_request_credentials(opts = {})
+        body = opts[:body].to_s
+        resp = opts[:response]
+        req = resp.respond_to?(:request) ? resp.request : nil
+        headers = if req.respond_to?(:processed_headers)
+                    req.processed_headers
+                  elsif req.respond_to?(:headers)
+                    req.headers
+                  end
+        return body unless headers.is_a?(Hash)
+
+        headers.each do |name, value|
+          next unless name.to_s.match?(/authorization|api[-_]?key|cookie|token|secret/i)
+
+          Array(value).flat_map { |val| val.to_s.split(/[\s;,]+/) }.each do |piece|
+            body = body.gsub(piece, '[REDACTED:credential]') if piece.length >= 8
+          end
+        end
+        body
+      rescue StandardError
+        body
+      end
+
+      # One line of provider prose lifted from a refusal body: a JSON error
+      # code/message, else the title of an HTML edge page, else the first line.
+      public_class_method def self.response_message(opts = {})
+        detail = opts[:detail] || response_detail(opts)
+        body = detail.is_a?(Hash) ? detail[:body].to_s.strip : ''
+        return '' if body.empty?
+
+        if body.start_with?('{')
+          data = begin
+            JSON.parse(body, max_nesting: 16)
+          rescue JSON::ParserError
+            nil
+          end
+          if data.is_a?(Hash)
+            error = data['error'].is_a?(Hash) ? data['error'] : data
+            code = [error['code'], data['code'], error['type']].grep(String).reject(&:empty?).first
+            text = [error['message'], error['error'], data['message'], data['error'], data['detail']].grep(String).reject(&:empty?).first
+            line = [code, text].compact.join(': ')
+            return line.gsub(/\s+/, ' ').strip[0, 512] unless line.empty?
+          end
+        end
+        if body.match?(/\A\s*<(?:!doctype|html)/i)
+          title = body[%r{<title>(.*?)</title>}im, 1].to_s.gsub(/\s+/, ' ').strip
+          return title.empty? ? 'HTML page' : "HTML page: #{title}"
+        end
+
+        body.lines.first.to_s.gsub(/\s+/, ' ').strip[0, 512]
+      end
+
+      # What a 401/403 body says refused the request, as a decision class:
+      #   :credentials  the token or key itself (401, invalid/expired key)
+      #   :quota        billing, credits or spend limits
+      #   :policy       the content of THIS payload (moderation / policy code)
+      #   :edge         a CDN/WAF block page answered instead of the provider
+      #   :plan         model or effort not included in the subscription/plan
+      #   :access       any other denial the provider did not explain
+      # nil when the error is not an explicit 401/403.
+      public_class_method def self.denial_kind(opts = {})
+        detail = opts[:detail] || response_detail(opts)
+        status = detail.is_a?(Hash) ? detail[:status] : denial_status(opts)
+        return nil unless [401, 403].include?(status)
+        return :credentials if status == 401
+        return :access unless detail.is_a?(Hash)
+
+        headers = detail[:headers] || {}
+        body = detail[:body].to_s
+        html = body.match?(/\A\s*<(?:!doctype|html)/i)
+        return :edge if headers.key?('cf_mitigated') || (html && body.match?(/cloudflare|attention required|you have been blocked|access denied|request blocked|web application firewall|security service/i))
+
+        said = response_message(detail: detail).downcase
+        return :quota if said.match?(/quota|credit|billing|spend.?limit|insufficient_funds/)
+        # A model-safety refusal delivered as a 403: x.ai answers
+        # {"code":"permission-denied","error":"I'm sorry, I can't help with that request."}
+        return :policy if said.match?(/content.?policy|moderation|safety|violat|unsafe|flagged|blocked content|prohibited|can.?t help with|cannot help with|unable to (?:help|assist) with|not able to (?:help|assist) with|i.?m sorry|refus/)
+        return :credentials if said.match?(/invalid (?:api )?key|invalid token|expired token|unauthenticated|authentication|incorrect api key|api key not valid/)
+        return :plan if said.match?(/subscription|plan|tier|not (?:available|enabled|included|supported) (?:on|for|with)|model_not_found|does not have access|no access to (?:the )?model/)
+        return :edge if html
+
+        :access
+      end
+
       # Tees provider REST events into the open pwn-ai DEBUG RN log and STDERR.
+      # A response carried by the error adds its status, diagnostic headers and
+      # whole redacted body to the RN line; the console gets the status and the
+      # provider's one-line explanation.
       public_class_method def self.report_event(opts = {})
         return unless opts.is_a?(Hash)
 
@@ -132,8 +268,16 @@ module PWN
         klass = err ? err.class : 'Error'
         msg = err ? err.message : extra
         line = "[pwn-ai/#{label}] #{klass}: #{msg} (#{meth} #{call} #{extra})".strip
+        detail = err ? response_detail(error: err) : nil
+        if detail
+          said = response_message(detail: detail)
+          line = "#{line} http_status=#{detail[:status]}#{" provider_said=#{said}" unless said.empty? || msg.to_s.include?(said)}"
+        end
         which = opts[:which_self] || self
-        PWN::Log::Log.progress(msg: line, which_self: which, cap: 0) if defined?(PWN::Log::Log) && PWN::Log::Log.debug_enabled?
+        if defined?(PWN::Log::Log) && PWN::Log::Log.debug_enabled?
+          rn = detail ? "#{line}\nhttp_headers=#{detail[:headers].inspect}\nhttp_body=#{detail[:body]}" : line
+          PWN::Log::Log.progress(msg: rn, which_self: which, cap: 0, keep_newlines: true)
+        end
         warn line unless opts[:quiet]
         line
       end
@@ -198,6 +342,29 @@ module PWN
             rest_call: 'optional - rest call value consumed by #report_event',
             which_self: 'optional - which self value consumed by #report_event (defaults to self)',
             quiet: 'optional - quiet value consumed by #report_event'
+          )
+
+          # The first HTTP response carried by an exception or its causes (nil when none).
+          #{self}.http_response(
+            error: 'required - exception whose chain is searched for a RestClient response'
+          )
+
+          # Status, diagnostic headers and the whole redacted body of a provider response.
+          #{self}.response_detail(
+            error: 'optional - exception whose response is described',
+            response: 'optional - RestClient response to describe instead of searching the error'
+          )
+
+          # One line of provider prose from a refusal body (JSON code/message, HTML title, first line).
+          #{self}.response_message(
+            detail: 'optional - Hash from #response_detail',
+            error: 'optional - exception to describe when detail is omitted'
+          )
+
+          # Decision class of a 401/403: :credentials, :quota, :policy, :edge, :plan or :access (nil otherwise).
+          #{self}.denial_kind(
+            detail: 'optional - Hash from #response_detail',
+            error: 'optional - exception to classify when detail is omitted'
           )
 
           # Print the AUTHOR(S) string for this module.

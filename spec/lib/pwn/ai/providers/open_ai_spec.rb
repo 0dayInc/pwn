@@ -847,7 +847,7 @@ describe PWN::AI::Providers::OpenAI do
         end.to raise_error(RuntimeError) { |error|
           expect(error.message).to include('OpenAI Responses protocol error', 'no usable assistant text or function calls', "output_items=#{native.length}", 'Check provider response compatibility')
           expect(error.message).not_to include('fixture-secret')
-          expect(PWN::AI::Agent::Loop.send(:engine_transient?, error: error)).to be(false)
+          expect(PWN::AI::Agent::ProviderHop.transient?(error: error)).to be(false)
         }
       end
     end

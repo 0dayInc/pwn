@@ -27,7 +27,7 @@ RSpec.describe 'engine stream truncation and page-by-page reads' do
 
     it 'is what both retry layers consult' do
       error = RuntimeError.new('ERROR: Ollama incomplete native stream for api/chat: missing terminal done frame')
-      expect(PWN::AI::Agent::Loop.send(:engine_transient?, error: error)).to be(true)
+      expect(PWN::AI::Agent::ProviderHop.transient?(error: error)).to be(true)
       runtime = PWN::AI::Agent::RequestRuntime.new(request: 'x', session_id: 'stream', request_id: 'stream', artifact_root: File.join(@tmp, 'requests'), trace: false, retrieve: false)
       expect(runtime.send(:provider_transient?, error)).to be(true)
     end

@@ -565,8 +565,15 @@ module PWN
         where = opts[:where].to_s
         where = 'Loop.run' if where.empty?
         bt = Array(err.backtrace).join("\n")
+        # A provider refusal explains itself only in its response: the status,
+        # the edge/request headers and the whole body ride along, redacted.
+        http = ''
+        if defined?(PWN::AI::HttpRetry) && PWN::AI::HttpRetry.respond_to?(:response_detail)
+          detail = PWN::AI::HttpRetry.response_detail(error: err)
+          http = "\nhttp_status=#{detail[:status]} http_headers=#{detail[:headers].inspect}\nhttp_body=#{detail[:body]}" if detail
+        end
         progress(
-          msg: "exception #{where} #{err.class}: #{err.message}\n#{bt}",
+          msg: "exception #{where} #{err.class}: #{err.message}#{http}\n#{bt}",
           which_self: opts[:which_self] || self,
           keep_newlines: true,
           cap: 0

@@ -213,11 +213,6 @@ module PWN
             yield
           rescue DisplayReply => e
             e
-          rescue StandardError => e
-            runtime = Thread.current[:pwn_request_runtime]
-            denied = PWN::AI::HttpRetry.denial_status(error: e)
-            runtime.finish!(status: 'blocked', stage: :provider, unmet: runtime.unmet + ['provider_access_denied', runtime.blocker].compact) if denied && runtime && !runtime.outcome
-            raise
           ensure
             Thread.current[:pwn_stream_preview] = previous
           end
@@ -1500,18 +1495,6 @@ module PWN
           opts[:session_id].to_s
         end
 
-        private_class_method def self.engine_transient?(opts = {})
-          err = opts[:error]
-          return false if err.nil? || PWN::AI::HttpRetry.denial_status(error: err)
-
-          return true if defined?(PWN::AI::HttpRetry) && PWN::AI::HttpRetry.respond_to?(:retryable?) &&
-                         PWN::AI::HttpRetry.retryable?(error: err)
-
-          err.message.to_s.match?(%r{HTTP 50[234]|Gateway Time-out|stream absolute timeout|tool_use_id|tool_result|not a class/module}i)
-        rescue StandardError
-          false
-        end
-
         private_class_method def self.session_tool_budget(opts = {})
           name = opts[:name].to_s
           result = opts[:result].to_s
@@ -2486,7 +2469,7 @@ module PWN
 
         private_class_method def self.compact_history!(opts = {})
           messages = opts[:messages]
-          return messages unless messages.is_a?(Array) && messages.length > 12
+          return messages unless messages.is_a?(Array) && (opts[:force] || messages.length > 12)
 
           keep_pairs = opts[:keep_pairs]
           keep_pairs = (agent_flag(key: :history_keep_tool_pairs, default: 6) || 6).to_i if keep_pairs.nil?
@@ -3436,15 +3419,6 @@ module PWN
           raise
         end
 
-        private_class_method def self.engine_failure_text(opts = {})
-          attempts = opts[:runtime]&.last_provider_attempts || opts[:attempts]
-          "[pwn-ai] engine hop failed after #{attempts} tries: #{opts[:error].message}"
-        end
-
-        private_class_method def self.engine_retry_exhausted?(opts = {})
-          !opts[:runtime].nil? || opts[:attempts] >= 5
-        end
-
         private_class_method def self.scheduled_tool_calls(opts = {})
           opts[:steering]&.checkpoint(messages: opts[:messages], phase: :tool)
           eligible = lambda do |call|
@@ -3756,6 +3730,7 @@ module PWN
           turn_fails = Hash.new(0)
           escalated  = false
           engine_blips = 0
+          refusals = 0
           last_empty = nil
           completion_gap = TurnNotice::Gap.new(opts, nested)
           reply_window = ReplyWindow.new(steering: steering, nested: nested, handoff: opts[:solve_handoff])
@@ -3790,24 +3765,34 @@ module PWN
                 debug_provider_hop(elapsed: elapsed, hop_exit: hop_exit)
               end
             rescue StandardError => e
-              if engine_transient?(error: e)
+              if ProviderHop.transient?(error: e)
                 engine_blips += 1
                 debug_progress(msg: "engine hop failed #{e.class} blip=#{engine_blips}")
-                if engine_retry_exhausted?(runtime: runtime, attempts: engine_blips)
-                  txt = engine_failure_text(runtime: runtime, attempts: engine_blips, error: e)
+                txt = ProviderHop.blip_final_text(runtime: runtime, attempts: engine_blips, error: e)
+                if txt
                   debug_final_text!(text: txt)
                   final_chars = txt.length
                   return txt
                 end
                 compact_history!(messages: messages, keep_pairs: 3, max_chars: 800)
-                messages << {
-                  role: 'user',
-                  content: '[pwn-ai] engine hop failed (transient). Keep calling CORE_TOOLS. ' \
-                           "Do not stop. (#{e.message.to_s[0, 180]})"
-                }
+                messages << { role: 'user', content: ProviderHop.blip_notice(error: e) }
                 next
               end
-              raise
+              # A 401/403 is the provider's judgement of the whole payload:
+              # shrink the conversation and retry when that can change the
+              # judgement, end with the provider's words when it cannot.
+              refusal = ProviderHop.recover_refusal!(
+                error: e, refusals: refusals, engine: active_engine, runtime: runtime,
+                compactor: ->(plan) { compact_history!(messages: messages, keep_pairs: plan[:keep_pairs], max_chars: plan[:max_chars], force: true) },
+                notice: ->(text) { messages << { role: 'user', content: text } },
+                log: ->(text) { debug_progress(msg: text) }
+              )
+              refusals = refusal[:refusals]
+              next unless refusal[:text]
+
+              debug_final_text!(text: refusal[:text])
+              final_chars = refusal[:text].length
+              return refusal[:text]
             end
             steering&.checkpoint(messages: messages)
             PWN::Log::TTYSpinner.halt_all! if defined?(PWN::Log::TTYSpinner)
