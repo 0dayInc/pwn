@@ -54,7 +54,7 @@ module PWN
       cookie cookies session hdr headers body resp req cache
     ].to_set.freeze
     # Arguments of HTTP client flags that carry data, not destinations: a
-    # header value (-H 'Origin: https://attacker.example'), a request body
+    # header value (-H 'Origin: <attacker origin>'), a request body
     # (-d '{"email":"a.b@lab.test"}'), a cookie jar (-c admin.cookie), an
     # output file. The destination is the URL argument; these are payload.
     # Only behind curl/wget in the same pipeline segment (HTTP_CLIENT_RX):
@@ -407,7 +407,7 @@ module PWN
       end
     end
 
-    # A shell variable in the authority (http://127.0.0.1:$p/) is not a
+    # A shell variable in the authority (a URL whose port is $p) is not a
     # parseable URI; the host is still the part before the port.
     private_class_method def self.url_host(opts = {})
       literal_host(host: URI.parse(opts[:url].to_s).hostname.to_s)

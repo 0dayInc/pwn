@@ -53,10 +53,6 @@ PWN::AI::Agent::Progress.begin!(opts)
 - `authors`
 - `help`
 
-## References
-
-- `references/urls.md` — URLs from source
-
 ## Source
 
 `pwn/ai/agent/progress.rb`

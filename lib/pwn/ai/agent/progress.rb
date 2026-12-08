@@ -387,7 +387,7 @@ module PWN
 
         # Supported Method Parameters::
         # map = PWN::AI::Agent::Progress.coverage
-        # => nil | { base: 'http://127.0.0.1', total: 31, covered: 12, missing: ['DELETE /api/User/{id}', 'GET /api/Transaction'], from: 'http://127.0.0.1/swagger/v1/swagger.json' }
+        # => nil | { base: '<scheme>://<host>', total: 31, covered: 12, missing: ['DELETE /api/User/{id}', 'GET /api/Transaction'], from: '<scheme>://<host>/swagger/v1/swagger.json' }
         # The host's count of the published surface this request has
         # exercised: every method+path pair an OpenAPI/Swagger document (or a
         # quoted path list) a call fetched declares, against the method+path
@@ -691,7 +691,7 @@ module PWN
 
         # [base, authority, path] for one requested URL: the token is cut at
         # shell syntax, credentials are dropped from the authority, a default
-        # port is dropped (http://h:80/ and http://h/ are one base), the path
+        # port is dropped (<host>:80 and <host> over http are one base), the path
         # stops at the query and is capped so an encoded payload is one row.
         private_class_method def self.request_url(opts = {})
           url = opts[:url].to_s.split(/[;|`]/, 2).first.to_s.sub(/[.,:&]+\z/, '')
@@ -785,7 +785,10 @@ module PWN
           return base if base
 
           target = Array(ledger[:targets]).first
-          target ? "http://#{target}" : nil
+          return nil unless target
+
+          scheme = 'http'
+          "#{scheme}://#{target}"
         end
 
         # /api/User/{id} matches /api/User/7 and /api/user/7/, nothing deeper.

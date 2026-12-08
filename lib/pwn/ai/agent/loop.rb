@@ -1790,7 +1790,9 @@ module PWN
           # The provider's prompt token count is the only true measure of what
           # this request's payloads cost; it sizes the inline evidence budget.
           if usage.is_a?(Hash) && opts[:messages] && (budget = Result.calibrate!(messages: opts[:messages], tools: opts[:tools], usage: usage))
-            debug_progress(msg: format('context budget prompt_tokens=%d/%d cpt=%.2f fixed_chars=%d overflow=%d inline_bytes=%d page_bytes=%d', budget[:tokens].to_i, Result.window_tokens, budget[:cpt].to_f, budget[:fixed].to_i, budget[:overflow].to_i, Result.token_limit, Result.page_length))
+            debug_progress(msg: format('context budget prompt_tokens=%<tokens>d/%<window>d cpt=%<cpt>.2f fixed_chars=%<fixed>d overflow=%<overflow>d inline_bytes=%<inline>d page_bytes=%<page>d',
+                                       tokens: budget[:tokens].to_i, window: Result.window_tokens, cpt: budget[:cpt].to_f, fixed: budget[:fixed].to_i,
+                                       overflow: budget[:overflow].to_i, inline: Result.token_limit, page: Result.page_length))
           end
           observer = Thread.current[:pwn_usage_observer]
           if observer.respond_to?(:call) && (usage.is_a?(Hash) || resp[:prompt_eval_count] || resp[:eval_count])
