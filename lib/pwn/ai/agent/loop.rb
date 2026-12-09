@@ -52,8 +52,9 @@ module PWN
       #     tool set (:tool_router),
       #   * splices Learning.exemplars_for(request:) between system and user
       #     as few-shot behaviour retrieval,
-      #   * runs a plan-then-act pre-pass (:plan_first) so the model
-      #     externalises a tool plan before its first dispatch,
+      #   * runs a plan-then-act pre-pass (:plan_first, opt-in) whose reply
+      #     feeds the TUI task outline and a p(success) prediction — never
+      #     the model wire,
       #   * escalates to a frontier persona for a 3-line corrective hint
       #     once ≥ ESCALATE_AFTER_FAILS in-turn failures accumulate
       #     (:escalation_persona) — the local model still produces the final
@@ -935,17 +936,14 @@ module PWN
         }.freeze
 
         private_class_method def self.duration_unsatisfied?(opts = {})
-          secs = declared_min_seconds(request: opts[:request])
-          if secs <= 0
-            req = opts[:request].to_s
-            hours = nil
-            if (m = req.match(/\b(\d+)\s*(?:hours?|hrs?)\b/i))
-              hours = m[1].to_i
-            elsif (m = req.match(/\b(twenty-four|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s*(?:hours?|hrs?)\b/i))
-              hours = HOUR_WORDS[m[1].downcase]
-            end
-            secs = hours.to_i * 3600
+          req = opts[:request].to_s
+          hours = nil
+          if (m = req.match(/\b(\d+)\s*(?:hours?|hrs?)\b/i))
+            hours = m[1].to_i
+          elsif (m = req.match(/\b(twenty-four|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s*(?:hours?|hrs?)\b/i))
+            hours = HOUR_WORDS[m[1].downcase]
           end
+          secs = hours.to_i * 3600
           return false if secs <= 0
 
           t0 = Thread.current[:pwn_loop_t0]
@@ -956,90 +954,40 @@ module PWN
           false
         end
 
-        EMPTY_CONTRACT = {
-          paths: [],
-          min_seconds: 0,
-          skills: [],
-          proofs: [],
-          hosts: [],
-          techniques: [],
-          issue_work: false
-        }.freeze
-
-        private_class_method def self.declared_min_seconds(opts = {})
-          declared_contract(request: opts[:request])[:min_seconds].to_i
-        end
-
         private_class_method def self.declared_contract_unsatisfied?(opts = {})
           completion_unmet(opts).any?
         rescue StandardError
           true
         end
 
+        # What the original request still lacks on this host. Every row is a
+        # world observation: an input page not yet read, a path the request
+        # names that is absent or was not written this turn, a runtime gap, a
+        # report whose findings no PoC reproduced, a swarm honesty gap. No
+        # model-declared contract: the request text and the host decide.
         private_class_method def self.completion_unmet(opts = {})
-          contract = declared_contract(request: opts[:request])
+          paths = TurnFinalizer.required_artifacts(request: opts[:request])
           request = verification_text(text: opts[:request])
           unmet = opts[:input_pages]&.unmet || []
-          files = Array(contract[:paths]) + Array(contract[:proofs])
-          files.each { |path| unmet << "deliverable_missing:#{path}" if deliverable_missing?(path: path) }
-          artifact = TurnFinalizer.arbitrate(request: request, paths: contract[:paths], messages: opts[:messages])
+          paths.each { |path| unmet << "deliverable_missing:#{path}" if deliverable_missing?(path: path) }
+          artifact = TurnFinalizer.arbitrate(request: request, paths: paths, messages: opts[:messages])
           artifact[:unmet].each do |row|
             unmet << "#{verification_text(text: row[:criterion])}:#{verification_text(text: row[:detail])}"
           end
           unmet.concat(Thread.current[:pwn_request_runtime].unmet) if Thread.current[:pwn_request_runtime]
-          unmet << 'issue_work_proofs' if contract[:issue_work] && files.empty?
-          if contract[:issue_work] && defined?(PWN::Triage::Findings)
-            gaps = PWN::Triage::Findings.issue_work_gaps(session_id: Thread.current[:pwn_session_id].to_s)
-            unmet << 'issue_work_unverified' if Array(gaps[:recorded]).any? && Array(gaps[:reproduced]).empty?
-            unmet << 'issue_work_unchained' if gaps[:unchained]
-          end
-          unmet << 'skills' if declared_skills_missing?(skills: contract[:skills], request: request)
-          asked_hosts = Array(contract[:hosts]).select { |host| request.downcase.include?(verification_text(text: host).downcase) }
-          asked_tech = Array(contract[:techniques]).select { |tech| request.downcase.include?(verification_text(text: tech).downcase) }
-          unmet << 'hosts' unless asked_hosts.all? { |host| Thread.current[:pwn_request_runtime]&.host_evidenced?(host) }
-          unless asked_tech.empty?
-            blob = evidence_blob(messages: opts[:messages], ledger: artifact.fetch(:ledger))
-            unmet << 'techniques' if evidence_tokens_missing?(tokens: asked_tech, blob: blob)
-          end
+          # A report this request rendered states its findings as results; the
+          # host's verdict on whether any PoC ran is a gap like a missing file.
+          # The outer request owns it: a nested critic or swarm hop does not.
+          issue = Progress.issue_work unless Thread.current[:pwn_loop_nested]
+          unmet << issue[:unmet] if issue && issue[:unmet]
           Array(Swarm.honesty_unmet(swarm_id: Thread.current[:pwn_swarm_id])).each { |u| unmet << u } if defined?(Swarm)
           unmet
         rescue StandardError => e
           ["verification_error:#{e.class}:#{verification_text(text: e.message)}"]
         end
 
-        private_class_method def self.declared_skills_missing?(opts = {})
-          names = Array(opts[:skills]).map(&:to_s).reject(&:empty?)
-          req = opts[:request].to_s.downcase
-          names = names.select { |name| req.include?(name.downcase) }
-          return false if names.empty?
-          return true unless defined?(PWN::AI::Skills) && PWN::AI::Skills.is_a?(Hash)
-
-          have = PWN::AI::Skills.keys.map(&:to_s)
-          names.any? { |name| !have.include?(name) }
-        end
-
-        private_class_method def self.evidence_tokens_missing?(opts = {})
-          tokens = Array(opts[:tokens]).map(&:to_s).reject(&:empty?)
-          return false if tokens.empty?
-
-          blob = verification_text(text: opts[:blob]).downcase
-          tokens.any? { |tok| !blob.include?(verification_text(text: tok).downcase) }
-        end
-
         private_class_method def self.verification_text(opts = {})
           opts[:text].to_s.dup.force_encoding(Encoding::UTF_8).scrub
-        end
-
-        private_class_method def self.evidence_blob(opts = {})
-          parts = Array(opts[:messages]).select { |msg| msg.is_a?(Hash) && %w[tool assistant].include?(msg[:role].to_s) }.map do |msg|
-            verification_text(text: unwrap_untrusted(text: msg[:content]))
-          end
-          # Reuse the verifier's observed bytes. A filename in prose is not
-          # permission to open that file, nor proof that a tool delivered it.
-          opts.fetch(:ledger).each_value do |row|
-            row.fetch(:evidence).values_at(:head, :tail).each { |bytes| parts << verification_text(text: bytes) }
-          end
-          parts.join("\n").downcase
         end
 
         private_class_method def self.unwrap_untrusted(opts = {})
@@ -1055,44 +1003,6 @@ module PWN
 
           runtime.finish!(status: 'blocked', stage: :tool, unmet: runtime.unmet + [diagnostic])
           "[pwn-ai] blocked: #{diagnostic}"
-        end
-
-        private_class_method def self.declared_deliverables(opts = {})
-          Array(declared_contract(request: opts[:request])[:paths])
-        end
-
-        private_class_method def self.declared_contract(opts = {})
-          literals = TurnFinalizer.required_artifacts(request: opts[:request])
-          cached = Thread.current[:pwn_loop_deliverables]
-          contract = if cached.is_a?(Array) || cached.is_a?(Hash)
-                       normalize_contract(raw: cached)
-                     else
-                       EMPTY_CONTRACT.dup
-                     end
-          # Paths are user-owned. Inference cannot invent a destination or
-          # convert the source document into a write obligation.
-          contract = contract.merge(paths: literals)
-          Thread.current[:pwn_loop_deliverables] = contract if Thread.current[:pwn_loop_active]
-          contract
-        end
-
-        private_class_method def self.normalize_contract(opts = {})
-          raw = opts[:raw]
-          return EMPTY_CONTRACT.merge(paths: abs_paths(rows: raw)) if raw.is_a?(Array)
-          return EMPTY_CONTRACT.dup unless raw.is_a?(Hash)
-
-          hours = raw[:hours] || raw['hours']
-          secs = (raw[:min_seconds] || raw['min_seconds']).to_i
-          secs = hours.to_i * 3600 if secs <= 0 && hours.to_i.positive?
-          {
-            paths: abs_paths(rows: raw[:paths] || raw['paths']),
-            min_seconds: secs,
-            skills: Array(raw[:skills] || raw['skills']).map(&:to_s).reject(&:empty?).uniq,
-            proofs: abs_paths(rows: raw[:proofs] || raw['proofs']),
-            hosts: Array(raw[:hosts] || raw['hosts']).map(&:to_s).reject(&:empty?).uniq,
-            techniques: Array(raw[:techniques] || raw['techniques']).map(&:to_s).reject(&:empty?).uniq,
-            issue_work: raw[:issue_work] == true || raw['issue_work'] == true
-          }
         end
 
         private_class_method def self.wrap_untrusted_tool(opts = {})
@@ -1116,57 +1026,6 @@ module PWN
 
           Thread.current[:pwn_request_runtime]&.finish!(status: 'blocked', stage: :admission)
           'Refused: request is not from the bound operator account.'
-        end
-
-        private_class_method def self.abs_paths(opts = {})
-          Array(opts[:rows]).map(&:to_s).reject(&:empty?).map { |path| File.expand_path(path) }.uniq
-        end
-
-        private_class_method def self.infer_deliverables(opts = {})
-          request = opts[:request].to_s
-          return EMPTY_CONTRACT.dup if request.strip.empty?
-
-          reply = call_engine(
-            messages: [
-              {
-                role: 'system',
-                content: 'Reply with JSON only. No markdown. No tools.'
-              },
-              {
-                role: 'user',
-                content: "Operator request:\n#{request}\n\n" \
-                         'When that request is complete, what must be true on this host? ' \
-                         'JSON only: {"paths":["/abs/file"],"min_seconds":0,"skills":["name"],' \
-                         '"proofs":["/abs/poc"],"hosts":["ip-or-hostname"],' \
-                         '"techniques":["T1059"],"issue_work":false}. ' \
-                         'issue_work=true when the ask needs findings, PoCs, or severity — then proofs must be non-empty absolute paths. ' \
-                         'Write reports with PWN::Reports::Format::PDF.generate / HTML / Markdown / XML / CSV / JSON (path: or dir_path: + report_name:). ' \
-                         'Use [] or 0 when a field is not required. Do not invent work. Paths must be absolute.'
-              }
-            ],
-            tools: nil
-          )
-          text = reply.is_a?(Hash) ? (reply[:content] || reply['content']).to_s : reply.to_s
-          parse_contract(text: text)
-        rescue StandardError
-          EMPTY_CONTRACT.dup
-        end
-
-        private_class_method def self.parse_contract(opts = {})
-          text = opts[:text].to_s
-          json = nil
-          begin
-            json = JSON.parse(text, symbolize_names: true)
-          rescue JSON::ParserError
-            start = text.index('{')
-            stop = text.rindex('}')
-            return EMPTY_CONTRACT.dup unless start && stop && stop > start
-
-            json = JSON.parse(text[start..stop], symbolize_names: true)
-          end
-          normalize_contract(raw: json)
-        rescue StandardError
-          EMPTY_CONTRACT.dup
         end
 
         private_class_method def self.deliverable_missing?(opts = {})
@@ -1221,6 +1080,13 @@ module PWN
           if unmet.any? { |row| row.to_s.start_with?('deliverable_missing:') }
             return "[pwn-ai] artifact not written; write it now. unmet=#{unmet.join(',')} " \
                    'Keep calling CORE_TOOLS (shell, pwn_eval) until that path exists and is non-empty.'
+          end
+          if (issue = unmet.find { |row| row.to_s.start_with?("#{Progress::ISSUE_UNMET}:") })
+            verdict = Progress.issue_work
+            ids = Array(verdict&.dig(:ids)).map { |id| "'#{id}'" }.join(', ')
+            return "[pwn-ai] The report states findings this host never saw reproduced: #{issue.delete_prefix("#{Progress::ISSUE_UNMET}:")}. " \
+                   "Run each PoC with finding_record(op: 'verify', id: <id>, kind: 'http' or 'script', impact: '<text the PoC output must contain>')#{" starting with #{ids}" unless ids.empty?}, " \
+                   'then re-render the report; a PoC that fails publishes that finding as info. Do not declare completion from the rendered file alone.'
           end
 
           "[pwn-ai] The original request is not evidenced yet. unmet=#{unmet.join(',')} " \
@@ -1921,6 +1787,13 @@ module PWN
             ct = resp[:eval_count].to_i
             usage = { prompt_tokens: pt, completion_tokens: ct, total_tokens: pt + ct }
           end
+          # The provider's prompt token count is the only true measure of what
+          # this request's payloads cost; it sizes the inline evidence budget.
+          if usage.is_a?(Hash) && opts[:messages] && (budget = Result.calibrate!(messages: opts[:messages], tools: opts[:tools], usage: usage))
+            debug_progress(msg: format('context budget prompt_tokens=%<tokens>d/%<window>d cpt=%<cpt>.2f fixed_chars=%<fixed>d overflow=%<overflow>d inline_bytes=%<inline>d page_bytes=%<page>d',
+                                       tokens: budget[:tokens].to_i, window: Result.window_tokens, cpt: budget[:cpt].to_f, fixed: budget[:fixed].to_i,
+                                       overflow: budget[:overflow].to_i, inline: Result.token_limit, page: Result.page_length))
+          end
           observer = Thread.current[:pwn_usage_observer]
           if observer.respond_to?(:call) && (usage.is_a?(Hash) || resp[:prompt_eval_count] || resp[:eval_count])
             begin
@@ -2300,12 +2173,18 @@ module PWN
           reply.present(opts[:on_notice], verification, blocker)
         end
 
-        # plan_first runs for host work when forced by calibration, enabled for
-        # the engine (default on for local models) or when budgets are hot.
+        # plan_first runs for host work when forced by calibration, enabled
+        # by the operator (ai.agent.plan_first: true) or when budgets are
+        # hot. It is off by default on every engine: the plan never reaches
+        # the model (the original request is the only model-facing goal), so
+        # the hop buys only the TUI outline, which the cheap decomposition
+        # call provides anyway, and a p(success) prediction. On a local
+        # engine that hop carried the full system prompt and cost two
+        # minutes before the first tool in a 3.5 h run.
         private_class_method def self.plan_first_wanted?(opts = {})
           return false if opts[:skip_plan] || Array(opts[:tools]).empty?
 
-          opts[:force_plan] || agent_flag(key: :plan_first, default: opts[:local]) || budget_exhaustion_hot?
+          opts[:force_plan] || agent_flag(key: :plan_first, default: false) || budget_exhaustion_hot?
         end
 
         # One display-only pending action per request may be re-issued as
@@ -2397,7 +2276,7 @@ module PWN
               end
             end
             response = mod.chat_with_tools(cwt_opts)
-            publish_usage(response: response, engine: engine)
+            publish_usage(response: response, engine: engine, messages: cwt_opts[:messages], tools: tools)
             normalize_llm(response: response, chat_only: chat, tools_off: tools_off)
           else
             raise "#{engine} does not support conversation history" if public_reply
@@ -2474,7 +2353,7 @@ module PWN
           keep_pairs = opts[:keep_pairs]
           keep_pairs = (agent_flag(key: :history_keep_tool_pairs, default: 6) || 6).to_i if keep_pairs.nil?
           max_chars = opts[:max_chars]
-          max_chars = (agent_flag(key: :history_tool_max_chars, default: 2_000) || 2_000).to_i if max_chars.nil?
+          max_chars = (agent_flag(key: :history_tool_max_chars, default: nil) || Result.history_tool_max_chars).to_i if max_chars.nil?
 
           head = []
           rest = messages.dup
@@ -3529,6 +3408,7 @@ module PWN
 
         private_class_method def self.debug_provider_hop(opts = {})
           debug_progress(msg: "provider hop elapsed_s=#{opts.fetch(:elapsed).round(3)} exit=#{opts.fetch(:hop_exit)}")
+          Metrics.note_engine_latency!(engine: active_engine, seconds: opts.fetch(:elapsed)) if opts[:hop_exit] == 'returned' && defined?(Metrics)
         rescue StandardError
           nil # A diagnostic failure must not retry the call or mask its unwind.
         end
@@ -3583,10 +3463,7 @@ module PWN
           Thread.current[:pwn_extinguished] = {}
           Thread.current[:pwn_same_payload] = Hash.new(0)
           Thread.current[:pwn_loop_t0] = Time.now unless nested
-          unless nested
-            Thread.current[:pwn_loop_active] = true
-            Thread.current[:pwn_loop_deliverables] = nil
-          end
+          Thread.current[:pwn_loop_active] = true unless nested
           debug_progress(msg: "intent=#{intent} engine=#{engine}", debug: opts[:debug])
           expose_current_session(session_id: session_id)
           Learning::Mistakes.check_user_correction(request: request, session_id: session_id) if defined?(Learning::Mistakes)
@@ -4090,8 +3967,8 @@ module PWN
           Thread.current[:pwn_active_steering_request] = prior_steering_request
           unless nested
             Thread.current[:pwn_loop_active] = nil
-            Thread.current[:pwn_loop_deliverables] = nil
             Progress.reset!
+            Result.reset_budget!
             Thread.current[:pwn_loop_nested] = nil
             Thread.current[:pwn_last_tool_body] = nil
           end

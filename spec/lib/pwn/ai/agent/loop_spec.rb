@@ -498,19 +498,13 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
     it 'searches binary tool output and files without an encoding verification error' do
       path = File.join(@tmp, 'binary-evidence.bin')
       File.binwrite(path, "prefix \xff\xfe suffix\n".b)
-      Thread.current[:pwn_loop_deliverables] = {
-        paths: [], min_seconds: 0, skills: [], proofs: [], hosts: [],
-        techniques: ['T1059'], issue_work: false
-      }
       messages = [
         { role: 'assistant', content: "notes include T1059 and #{path}" },
         { role: 'tool', content: "payload \xff".b }
       ]
       unmet = described_class.send(:completion_unmet, request: 'check T1059', messages: messages)
       expect(unmet.grep(/\Averification_error:/)).to eq([])
-      expect(unmet).not_to include('techniques')
-    ensure
-      Thread.current[:pwn_loop_deliverables] = nil
+      expect(unmet).to eq([])
     end
 
     it 'terminates checker errors with a durable verification_error outcome, not a success' do
@@ -1524,21 +1518,23 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
         { role: 'system', content: 'sys' },
         { role: 'user', content: 'goal' }
       ]
+      # The default cap follows the inline evidence budget (Result.history_tool_max_chars), not a fixed 2000.
+      size = PWN::AI::Agent::Result.history_tool_max_chars
       8.times do |n|
         msgs << { role: 'assistant', content: '', tool_calls: [{ id: "c#{n}" }] }
-        msgs << { role: 'tool', tool_call_id: "c#{n}", name: 'shell', content: ('x' * 4_000) + n.to_s }
+        msgs << { role: 'tool', tool_call_id: "c#{n}", name: 'shell', content: ('x' * size) + n.to_s }
       end
       out = described_class.send(:compact_history!, messages: msgs)
       tool_bodies = out.select { |m| m[:role].to_s == 'tool' }
       expect(tool_bodies.length).to be <= 6
       last = tool_bodies.last(2)
-      expect(last.map { |m| m[:content].to_s.length }.min).to eq(4_001)
+      expect(last.map { |m| m[:content].to_s.length }.min).to eq(size + 1)
       older = tool_bodies[0...-2]
       expect(older).not_to be_empty
       older.each do |m|
         expect(m[:content].to_s).to include('[compacted path=')
         expect(m[:content].to_s).to include('...')
-        expect(m[:content].to_s.length).to be < 4_001
+        expect(m[:content].to_s.length).to be < size + 1
       end
     end
 
@@ -2094,7 +2090,6 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       allow(PWN::AI::Agent::Learning::Mistakes).to receive(:record)
       path = "/tmp/pwn-deliv-#{Process.pid}.bin"
       FileUtils.rm_f(path)
-      Thread.current[:pwn_loop_deliverables] = [path]
       req = "Exhaustively analyze the docker app. 100% coverage. Store the PDF in #{path}"
       recap = 'Good! Let me continue the penetration test with more aggressive testing now.'
       msgs = [
@@ -2129,39 +2124,24 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       expect(described_class.send(:request_unsatisfied?, request: req, messages: msgs)).to eq(false)
     ensure
       FileUtils.rm_f(path)
-      Thread.current[:pwn_loop_deliverables] = nil
     end
 
-    it 'does not promote inferred acceptance criteria into mandatory obligations' do
+    it 'has no model-declared acceptance contract: the request text names the deliverables and no engine call infers them' do
       src = File.read(described_class.method(:run).source_location.first)
       expect(src).not_to match(/NAMED_PATH_RX/)
       expect(src).not_to include('%PDF')
-      expect(src).to include('PWN::Reports::Format::PDF.generate')
-      payload = {
-        paths: ['/tmp/out.json'],
-        min_seconds: 28_800,
-        skills: ['penetration-testing'],
-        proofs: ['/tmp/poc.sh'],
-        hosts: ['127.0.0.1'],
-        techniques: ['T1059'],
-        issue_work: true
-      }
-      allow(described_class).to receive(:call_engine).and_return(payload.to_json)
+      expect(src).not_to include('Crit/High')
+      expect(src).not_to match(/infer_deliverables|EMPTY_CONTRACT|pwn_loop_deliverables|normalize_contract|parse_contract/)
+      allow(described_class).to receive(:call_engine).and_return({ paths: ['/tmp/invented.json'], issue_work: true }.to_json)
       Thread.current[:pwn_loop_active] = true
-      Thread.current[:pwn_loop_deliverables] = nil
-      paths = described_class.send(:declared_deliverables, request: 'write a report to /tmp/out.json')
-      expect(paths).to eq(['/tmp/out.json'])
-      contract = described_class.send(:declared_contract, request: 'write a report to /tmp/out.json')
-      expect(contract[:min_seconds]).to eq(0)
-      expect(contract[:skills]).to eq([])
-      expect(contract[:proofs]).to eq([])
-      expect(contract[:hosts]).to eq([])
-      expect(contract[:techniques]).to eq([])
-      expect(contract[:issue_work]).to eq(false)
+      expect(PWN::AI::Agent::TurnFinalizer.required_artifacts(request: 'write a report to /tmp/out.json')).to eq(['/tmp/out.json'])
+      unmet = described_class.send(:completion_unmet, request: 'write a report to /tmp/out.json', messages: [])
+      expect(unmet).to include('deliverable_missing:/tmp/out.json')
+      expect(unmet).not_to include(a_string_matching(/invented|issue_work_proofs|\Ahosts\z|\Atechniques\z|\Askills\z/))
+      expect(described_class.send(:completion_unmet, request: 'hunt issues', messages: [])).to eq([])
       expect(described_class).not_to have_received(:call_engine)
     ensure
       Thread.current[:pwn_loop_active] = nil
-      Thread.current[:pwn_loop_deliverables] = nil
     end
 
     it 'does not bounce with empty unmet after a redirected write whose body mentions browsers' do
@@ -2211,49 +2191,14 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       end
     end
 
-    it 'keeps issue_work unsatisfied until proofs exist, without Crit/High regex' do
-      src = File.read(described_class.method(:run).source_location.first)
-      expect(src).not_to include('Crit/High')
-      Thread.current[:pwn_loop_deliverables] = {
-        paths: [],
-        min_seconds: 0,
-        skills: [],
-        proofs: [],
-        hosts: [],
-        techniques: ['T1059'],
-        issue_work: true
-      }
-      msgs = [{ role: 'tool', content: 'no techniques yet' }]
-      expect(
-        described_class.send(:declared_contract_unsatisfied?, request: 'unique hunt', messages: msgs)
-      ).to eq(true)
-      poc = "/tmp/pwn-issue-#{Process.pid}.poc"
-      File.write(poc, 'working poc')
-      Thread.current[:pwn_loop_deliverables][:proofs] = [poc]
-      msgs = [{ role: 'tool', content: 'used T1059 on host' }]
-      expect(
-        described_class.send(:declared_contract_unsatisfied?, request: 'unique hunt', messages: msgs)
-      ).to eq(false)
-    ensure
-      FileUtils.rm_f(poc) if defined?(poc)
-      Thread.current[:pwn_loop_deliverables] = nil
-    end
-
     it 'does not accept a tool message naming a pre-existing file as proof of delivery' do
       path = File.join(@runtime_control, 'existing.txt')
       File.write(path, 'earlier contents')
+      File.utime(Time.now - 7200, Time.now - 7200, path)
       Thread.current[:pwn_loop_active] = true
-      Thread.current[:pwn_loop_deliverables] = {
-        paths: [],
-        min_seconds: 0,
-        skills: ['invented-skill-not-installed'],
-        proofs: [],
-        hosts: ['this-host-was-invented.example'],
-        techniques: ['T9999'],
-        issue_work: true
-      }
+      request = "Write #{path} with the audit result"
       msgs = [
-        { role: 'user', content: 'hunt issues' },
+        { role: 'user', content: request },
         {
           role: 'assistant',
           tool_calls: [{ function: { name: 'pwn_eval', arguments: '{"code":"1"}' } }]
@@ -2264,18 +2209,19 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
           content: { success: true, result: { stdout: "wrote #{path}" }, effect: 'eval' }.to_json
         }
       ]
+      unmet = described_class.send(:completion_unmet, request: request, messages: msgs)
+      expect(unmet).to include(a_string_matching(/\A(?:write_missing|readback_missing|artifact_mtime_before_session):#{Regexp.escape(path)}\z/))
       expect(
-        described_class.send(:declared_contract_unsatisfied?, request: 'hunt issues', messages: msgs)
+        described_class.send(:declared_contract_unsatisfied?, request: request, messages: msgs)
       ).to eq(true)
       expect(
-        described_class.send(:request_unsatisfied?, request: 'hunt issues', messages: msgs)
+        described_class.send(:request_unsatisfied?, request: request, messages: msgs)
       ).to eq(true)
       expect(
-        described_class.send(:may_finalize?, request: 'hunt issues', messages: msgs, text: "See #{path}")
+        described_class.send(:may_finalize?, request: request, messages: msgs, text: "See #{path}")
       ).to eq(false)
     ensure
       Thread.current[:pwn_loop_active] = nil
-      Thread.current[:pwn_loop_deliverables] = nil
     end
 
     it 'does not append PLAN: onto the model wire from plan_first' do
@@ -2288,48 +2234,6 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       src = File.read(described_class.method(:run).source_location.first)
       expect(src).to match(/nested && needs_host_work\?/)
       expect(src).to match(/opts\[:enabled_toolsets\] = nil/)
-    end
-
-    it 'verifies LLM-declared duration, skills, proofs, and hosts in the world' do
-      proof = "/tmp/pwn-proof-#{Process.pid}.txt"
-      FileUtils.rm_f(proof)
-      req = 'black-box test 127.0.0.1 using penetration-testing'
-      recap = 'done'
-      msgs = [
-        { role: 'user', content: req },
-        {
-          role: 'assistant',
-          tool_calls: [{ function: { name: 'pwn_eval', arguments: '{"code":"1"}' } }]
-        },
-        {
-          role: 'tool',
-          name: 'pwn_eval',
-          content: '{"success":true,"result":{"value":"1","stdout":"scanned 10.0.0.1"},"effect":"eval"}'
-        },
-        { role: 'assistant', content: recap }
-      ]
-      Thread.current[:pwn_loop_t0] = Time.now
-      Thread.current[:pwn_loop_deliverables] = {
-        paths: [],
-        min_seconds: 60,
-        skills: ['no-such-bundled-skill'],
-        proofs: [proof],
-        hosts: ['127.0.0.1']
-      }
-      expect(described_class.send(:request_unsatisfied?, request: req, messages: msgs)).to eq(true)
-      Thread.current[:pwn_loop_deliverables][:min_seconds] = 0
-      expect(described_class.send(:request_unsatisfied?, request: req, messages: msgs)).to eq(true)
-      Thread.current[:pwn_loop_deliverables][:skills] = []
-      expect(described_class.send(:request_unsatisfied?, request: req, messages: msgs)).to eq(true)
-      File.write(proof, 'poc')
-      expect(described_class.send(:request_unsatisfied?, request: req, messages: msgs)).to eq(true)
-      msgs[2][:content] = '{"success":true,"result":{"value":"1","stdout":"open 127.0.0.1:5000"},"effect":"eval"}'
-      expect(described_class.send(:request_unsatisfied?, request: req, messages: msgs)).to eq(true)
-      expect(described_class.send(:may_finalize?, request: req, messages: msgs, text: recap)).to eq(false)
-    ensure
-      FileUtils.rm_f(proof)
-      Thread.current[:pwn_loop_t0] = nil
-      Thread.current[:pwn_loop_deliverables] = nil
     end
 
     it 'forces tool_choice required on host-work before any tool result, for every engine' do
@@ -2832,9 +2736,6 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       req = 'summarize the conversation of this session.'
       recap = 'This session only recapped itself. You asked what we had been discussing, then asked for a summary.'
       Thread.current[:pwn_loop_active] = true
-      Thread.current[:pwn_loop_deliverables] = {
-        paths: [], min_seconds: 0, skills: [], proofs: [], hosts: [], techniques: [], issue_work: false
-      }
       Thread.current[:pwn_swarm_honesty] = [{ name: 'pwn_red_team', gap: 'child_filed_nothing' }]
       Thread.current[:pwn_swarm_id] = nil
       msgs = [
@@ -2848,7 +2749,6 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       expect(described_class.send(:may_finalize?, request: req, messages: msgs, text: recap)).to eq(true)
     ensure
       Thread.current[:pwn_loop_active] = nil
-      Thread.current[:pwn_loop_deliverables] = nil
       Thread.current[:pwn_swarm_honesty] = nil
       Thread.current[:pwn_swarm_id] = nil
     end

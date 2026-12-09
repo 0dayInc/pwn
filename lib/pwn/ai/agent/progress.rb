@@ -17,7 +17,27 @@ module PWN
         PAGE_RUN_LIMIT = 6
         URL_RX = %r{https?://[^\s"'`<>\\)\]\},]+}
         PATH_RX = %r{(?<![\w./-])/(?:tmp|home|opt|var|srv|mnt|root)/[^\s"'`<>:;|&)\]\},]+}
-        WRITE_RX = /(?:\btee\b|>|\bcp\b|\bmv\b|\binstall\b|\bdd\b|\s-[oO]\s|--output\b|\s-o[A-Za-z]*\s)/
+        # One endpoint is one row however often it was requested, so a path
+        # longer than this (an encoded payload) is cut, not listed in full.
+        ENDPOINT_MAX = 80
+        # The harness's own stores (spilled results, sessions, logs, the
+        # findings store) are not work products of the request; the reports it
+        # exports and the mission workspaces are.
+        HARNESS_STATE_RX = %r{/\.pwn/(?!exports/|workspaces/)}
+        # Calls into the harness's evidence stores quote hosts and URLs (a
+        # scope, an affected asset, PoC steps) without sending anything.
+        STORE_CALLS = %w[engagement_open engagement_close engagement_status finding_record finding_report chain_score].freeze
+        # The completion gap for a report whose findings the host never saw
+        # reproduced; the text after the colon carries the counts.
+        ISSUE_UNMET = 'issue_work_unverified'
+        ISSUE_IDS = 4
+        # The history lines share what the decision lines leave of MAX_BYTES
+        # by these percentages, and the decision lines never take the last
+        # HISTORY_FLOOR bytes from them.
+        HISTORY_SHARES = { tools: 15, endpoints: 45, hosts: 10, files: 30 }.freeze
+        HISTORY_FLOOR = 240
+        PAGED_SHOWN = 3
+        CLIP_MIN = 48
         BOUNCED_REPLY_MARK = '[pwn-ai: earlier reply, not accepted as final'
         BOUNCED_REPLY_KEEP = 1_200
         # Once every clause is satisfied the request itself says the work is
@@ -32,6 +52,24 @@ module PWN
         # about vulnerabilities gets a findings clause.
         TASK_TARGET_RX = %r{https?://(?:[^\s/@]+@)?([\w.-]+)|(?<![\w.])((?:\d{1,3}\.){3}\d{1,3})(?![\w.])}
         PENTEST_RX = /vulnerab|pentest|exploit|assess|audit|security|bug|cve|finding|poc|attack/i
+        # Attack surface the target itself published: the paths object of an
+        # OpenAPI/Swagger document a call fetched (path keys begin with "/",
+        # each holding its methods), or a plain list of quoted paths such as
+        # grep leaves of one. Requested method+path pairs are matched against
+        # it, so "100% coverage" is a count the host keeps, not a claim.
+        SURFACE_PATH_RX = %r{"(/[^"\s\\]{1,160})"\s*:\s*\{}
+        SURFACE_METHOD_RX = /"(get|post|put|delete|patch|head|options)"\s*:\s*\{/i
+        # One quoted path per line (grep -o output, a JSON key list); a path
+        # quoted inside markup (href="/css/x") or a static asset is not one.
+        SURFACE_LIST_RX = %r{^\s*"(/[A-Za-z0-9_\-./{}:~]{2,160})"\s*,?\s*$}
+        SURFACE_ASSET_RX = %r{\.(?:css|js|mjs|map|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|eot|otf|html?|txt|xml|pdf)\z|\A//}i
+        SURFACE_LIST_MIN = 3
+        SURFACE_MAX = 400
+        SURFACE_SHOWN = 8
+        HTTP_METHODS = %w[GET POST PUT DELETE PATCH HEAD OPTIONS].freeze
+        # A request that demands coverage of the surface ("100% test
+        # coverage", "every endpoint", "all routes") gets a coverage clause.
+        COVERAGE_RX = /\b(?:100\s*%|full|complete|total|exhaustive\w*|every|all)\b[^.\n]{0,40}\b(?:coverage|endpoints?|routes?|apis?|attack surface)\b|\bcoverage\b/i
         SCANNER_RX = /\b(nmap|masscan|rustscan|sqlmap|nikto|nuclei|ffuf|gobuster|feroxbuster|dirb|wfuzz|hydra|wpscan|whatweb|wafw00f|enum4linux|smbmap|testssl(?:\.sh)?|amass|subfinder|httpx)\b/
         NET_CLIENT_RX = /\b(curl|wget|httpie|http|nc|ncat|netcat|openssl s_client|telnet)\b/
         SCRIPT_RX = /\A(?:sudo\s+)?(?:env\s+)?(python3?|ruby|node|perl|bash|sh|php|pwsh)\b/
@@ -53,12 +91,16 @@ module PWN
             request: opts[:request].to_s,
             tools: Hash.new(0),
             failed: Hash.new(0),
-            urls: Set.new,
+            endpoints: {},
+            surface: {},
+            surface_from: nil,
+            seq: 0,
             hosts: Set.new,
             written: Set.new,
             findings: 0,
             drafts: {},
             pages: {},
+            reports: {},
             artifacts: 0,
             engagement: nil,
             unmet: [],
@@ -68,7 +110,10 @@ module PWN
             task: { key: nil, decision: nil, rows: 0 },
             complete_batches: 0,
             final_hop: false,
-            started: Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            started: Process.clock_gettime(Process::CLOCK_MONOTONIC),
+            # Wall clock the request began at, one second early: file
+            # timestamps can lag Time.now by a clock tick.
+            started_at: Time.at(Time.now.to_i - 1)
           }
         end
 
@@ -97,18 +142,11 @@ module PWN
           ledger[:tools][name] += 1
           ledger[:failed][name] += 1 unless ok
           blob = args.values.join(' ')
-          blob.scan(URL_RX).each do |url|
-            ledger[:urls] << url.sub(/[.,;:]+\z/, '')
-            host = url[%r{\Ahttps?://([^/?#]+)}, 1]
-            ledger[:hosts] << host if host
-          end
-          # A scanner or client aimed at a request target by bare address
-          # (nmap -sV 10.0.0.9) probes it as surely as a URL does.
-          Array(ledger[:targets]).each do |target|
-            ledger[:hosts] << target if blob.match?(/(?<![\w.])#{Regexp.escape(target)}(?![\w.])/)
-          end
-          note_writes!(ledger: ledger, name: name, args: args, blob: blob, ok: ok)
+          note_targets!(ledger: ledger, blob: blob) if reached_target?(name: name, args: args, result: result)
+          note_surface!(ledger: ledger, name: name, blob: blob, result: result, ok: ok)
+          note_writes!(ledger: ledger, name: name, args: args, blob: blob, result: result, ok: ok)
           note_findings!(ledger: ledger, name: name, args: args, result: result, ok: ok)
+          note_reports!(ledger: ledger, name: name, args: args, result: result, ok: ok)
           note_pages!(ledger: ledger, name: name, args: args, result: result, ok: ok)
           ledger[:artifacts] += 1 if result.include?('"artifact"') && result.include?('"handle"')
           ledger[:engagement] = args[:name] || args['name'] || ledger[:engagement] || 'open' if name == 'engagement_open' && ok
@@ -177,31 +215,13 @@ module PWN
           ledger = current
           return nil unless ledger && ledger[:tools].values.sum.positive?
 
-          lines = ["#{MARK} (host-verified ledger of THIS request so far; do not repeat finished steps):"]
-          tools = ledger[:tools].sort_by { |_, n| -n }.map do |name, count|
-            failed = ledger[:failed][name]
-            failed.positive? ? "#{name}×#{count} (#{failed} failed)" : "#{name}×#{count}"
-          end
-          lines << "- tool calls: #{tools.join(' ')}"
-          urls = ledger[:urls].to_a
-          if urls.any?
-            shown = urls.last(MAX_URLS)
-            lines << "- URLs already requested (#{shown.length} of #{urls.length}): #{shown.join(' ')}"
-          end
-          lines << "- hosts touched: #{ledger[:hosts].to_a.join(' ')}" if ledger[:hosts].any?
-          lines << "- files written: #{ledger[:written].to_a.last(MAX_PATHS).join(' ')}" if ledger[:written].any?
-          lines << "- findings recorded: #{ledger[:findings]} · engagement: #{ledger[:engagement] || 'none'} · artifacts spilled: #{ledger[:artifacts]}"
-          ledger[:drafts].each { |id, missing| lines << "- finding draft #{id} kept, still missing: #{missing.join(', ')}" }
-          paged = ledger[:pages].select { |_, row| row[:count] >= PAGE_RUN_LIMIT }
-          lines << "- paged by hand: #{paged.map { |src, row| "#{src}×#{row[:count]}" }.join(' ')} — use artifact_grep / a script, not more pages" if paged.any?
-          lines << "- still unmet: #{ledger[:unmet].join(', ')}" if ledger[:unmet].any?
-          items = checklist
-          lines << "- checklist: #{items.map { |item| "#{item[:done] ? 'done' : 'open'}: #{item[:label]}" }.join(' · ')}" if items.any?
-          nxt = next_step(ledger: ledger)
-          lines << "- next: #{nxt}" if nxt
-          text = lines.join("\n")
-          text = "#{text.byteslice(0, MAX_BYTES - 24).to_s.scrub} … [ledger trimmed]" if text.bytesize > MAX_BYTES
-          text
+          head = "#{MARK} (host-verified ledger of THIS request so far; do not repeat finished steps):"
+          # What decides the next step is kept whole and stays last; what was
+          # already done shares the bytes that are left and shrinks to counts.
+          # A long run must never cost the model its checklist and next step.
+          decisions = decision_lines(ledger: ledger, room: MAX_BYTES - head.bytesize - HISTORY_FLOOR)
+          room = MAX_BYTES - head.bytesize - decisions.sum { |line| line.bytesize + 1 }
+          ([head] + history_lines(ledger: ledger, room: room) + decisions).join("\n")
         end
 
         # Supported Method Parameters::
@@ -270,29 +290,42 @@ module PWN
         # items = PWN::AI::Agent::Progress.checklist
         # => [{ label: 'PDF /tmp/report.pdf absent', done: false }, ...]
         # The clauses this request has to satisfy, each judged against the
-        # world: a deliverable exists on disk, a finding was recorded, a host
-        # the request names was probed, a gap the last evidence check reported.
-        # Tool counts and words inside tool results never close a clause.
+        # world: a deliverable is a non-empty file written since the request
+        # began (absent, empty and 'older than this request' stay open), a
+        # finding was recorded, the findings a rendered report lists were
+        # reproduced (issue_work), a host the request names was probed, a gap
+        # the last evidence check reported. Tool counts and words inside tool
+        # results never close a clause.
 
         public_class_method def self.checklist
           ledger = current
           return [] unless ledger
 
           items = Array(ledger[:deliverables]).map do |path|
-            done = File.file?(path) || ledger[:written].include?(path)
-            { label: "#{deliverable_kind(path: path)} #{path} #{done ? 'written' : 'absent'}", done: done }
+            state = deliverable_state(path: path, ledger: ledger)
+            { label: "#{deliverable_kind(path: path)} #{path} #{state}", done: state == 'written' }
           end
+          verdict = issue_work
           if ledger[:request].to_s.match?(PENTEST_RX)
             drafts = ledger[:drafts].size
             label = "findings recorded: #{ledger[:findings]}"
             label += " (#{drafts} draft#{'s' if drafts > 1} incomplete)" if drafts.positive?
-            items << { label: label, done: ledger[:findings].positive? }
+            # A report of findings an earlier turn recorded and reproduced
+            # satisfies the clause as surely as a finding recorded now.
+            items << { label: label, done: ledger[:findings].positive? || (!verdict.nil? && verdict[:reproduced].positive?) }
+          end
+          items << { label: "reported findings reproduced: #{verdict[:reproduced]} of #{verdict[:reported]}", done: !verdict[:open] } if verdict && verdict[:live] && verdict[:reported].positive?
+          map = coverage
+          if map && ledger[:request].to_s.match?(COVERAGE_RX)
+            # The request asked for coverage: the published surface, not
+            # the model's own count of what it tested, decides the clause.
+            items << { label: "surface covered: #{map[:covered]} of #{map[:total]} (#{map[:missing].length} untested)", done: map[:missing].empty? }
           end
           Array(ledger[:targets]).each do |host|
             probed = ledger[:hosts].any? { |seen| seen.to_s.sub(/:\d+\z/, '') == host }
             items << { label: "#{host} #{probed ? 'probed' : 'not yet probed'}", done: probed }
           end
-          ledger[:unmet].each do |gap|
+          open_unmet(ledger: ledger).each do |gap|
             items << { label: "unmet: #{gap}", done: false } unless gap.start_with?('deliverable_missing:')
           end
           items
@@ -313,11 +346,84 @@ module PWN
 
           items = checklist
           return false if items.empty? || items.any? { |item| !item[:done] }
-          return false unless Array(ledger[:unmet]).empty?
+          return false unless open_unmet(ledger: ledger).empty?
 
           Array(ledger[:deliverables]).any? || ledger[:request].to_s.match?(PENTEST_RX)
         rescue StandardError
           false
+        end
+
+        # Supported Method Parameters::
+        # verdict = PWN::AI::Agent::Progress.issue_work
+        # => nil | { path: '/tmp/out/report.pdf', engagements: ['web'], reported: 8, reproduced: 0, pending: 8, ids: ['f1', 'f2'], live: true, open: true, unmet: 'issue_work_unverified:0 of 8 findings in /tmp/out/report.pdf reproduced (8 never executed)' }
+        # The host's verdict on the findings this request reported, read from
+        # the findings store and never from the request wording or the model's
+        # prose. nil until finding_report rendered a report from recorded
+        # findings in this request. reported counts the rows of the reported
+        # engagement(s); reproduced those whose PoC the host saw succeed
+        # (verification_status reproduced or still_open); pending those a
+        # finding_record call claimed and nothing ever executed
+        # (not_executed). live is true when this request probed a target the
+        # request names or an asset a reported finding names. open (and the
+        # unmet row the completion check adds) means live, nothing reproduced
+        # and something pending: the report states claims as results. A
+        # request that only renders a report from earlier work is never open,
+        # and neither is a report whose every finding was executed.
+
+        public_class_method def self.issue_work
+          ledger = current
+          return nil unless ledger && ledger[:reports].any? && defined?(PWN::Reports::Engagement)
+
+          stamp = [issue_store_stamp, ledger[:reports].to_a, ledger[:hosts].length]
+          cached = ledger[:issue_cache]
+          return cached.last if cached && cached.first == stamp
+
+          verdict = issue_verdict(ledger: ledger)
+          ledger[:issue_cache] = [stamp, verdict]
+          verdict
+        rescue StandardError
+          nil
+        end
+
+        # Supported Method Parameters::
+        # map = PWN::AI::Agent::Progress.coverage
+        # => nil | { base: '<scheme>://<host>', total: 31, covered: 12, missing: ['DELETE /api/User/{id}', 'GET /api/Transaction'], from: '<scheme>://<host>/swagger/v1/swagger.json' }
+        # The host's count of the published surface this request has
+        # exercised: every method+path pair an OpenAPI/Swagger document (or a
+        # quoted path list) a call fetched declares, against the method+path
+        # pairs the request actually sent to that base. nil until such a
+        # document was seen. A template path ({id}) matches any one segment.
+        # The model's prose never changes the count; only requests do.
+
+        public_class_method def self.coverage
+          ledger = current
+          return nil unless ledger && ledger[:surface].any?
+
+          base, rows = ledger[:surface].max_by { |_, paths| paths.length }
+          requested = ledger[:endpoints][base] || {}
+          # A literal path wins over a template: /api/User/GetUser is the
+          # GetUser route, not an {id} of /api/User/{id}.
+          literals = rows.keys.grep_v(TEMPLATE_RX).to_set { |path| path.downcase.chomp('/') }
+          missing = []
+          total = 0
+          rows.each do |template, methods|
+            rx = template_rx(template: template)
+            templated = template.match?(TEMPLATE_RX)
+            hits = requested.select { |path, _| path.match?(rx) && !(templated && literals.include?(path.downcase.chomp('/'))) }
+            if methods.empty?
+              total += 1
+              missing << template if hits.empty?
+              next
+            end
+            seen = hits.values.flat_map { |row| Array(row[2]) }
+            methods.each do |method|
+              total += 1
+              missing << "#{method} #{template}" unless seen.include?(method)
+            end
+          end
+          { base: base, total: total, covered: total - missing.length, missing: missing.sort, from: ledger[:surface_from] }
+        rescue StandardError
+          nil
         end
 
         # Supported Method Parameters::
@@ -456,18 +562,535 @@ module PWN
           !result.match?(/\A\s*(?:error|Error|\[pwn-ai\] Not executed)/)
         end
 
+        # A call reached a target only when something was sent: not a read of
+        # a spilled result or a recall, not a call into the harness's evidence
+        # stores (their arguments quote scopes and assets), and not a call the
+        # harness refused before it ran.
+        private_class_method def self.reached_target?(opts = {})
+          name = opts[:name].to_s
+          return false if STORE_CALLS.include?(name) || local_call?(name: name, args: opts[:args])
+
+          !refused?(result: opts[:result])
+        end
+
+        LOCAL_EFFECTS = %i[read recall store].freeze
+
+        private_class_method def self.local_call?(opts = {})
+          return LOCAL_EFFECTS.include?(Dispatch.effect(name: opts[:name], args: opts[:args])) if defined?(Dispatch) && Dispatch.respond_to?(:effect)
+
+          %w[artifact_read artifact_grep artifacts_get artifact_get job_tail memory_recall session_recall skills_recall sessions_view].include?(opts[:name].to_s)
+        rescue StandardError
+          false
+        end
+
+        private_class_method def self.refused?(opts = {})
+          result = opts[:result].to_s
+          return true if result.include?('[pwn-ai] Not executed')
+          return Learning::Mistakes.harness_decision?(raw: result) if defined?(Learning::Mistakes) && Learning::Mistakes.respond_to?(:harness_decision?)
+
+          result.include?('"checkpoint":true') || result.match?(/"code":"(?:SCOPE|ROE)_DENY"/)
+        rescue StandardError
+          false
+        end
+
+        # Every URL the call requested, as an endpoint (one row per
+        # scheme://authority/path however often it was hit) plus the host.
+        # A scanner or client aimed at a request target by bare address
+        # (nmap -sV 10.0.0.9) probes it as surely as a URL does.
+        private_class_method def self.note_targets!(opts = {})
+          ledger = opts[:ledger]
+          blob = opts[:blob].to_s
+          command_requests(blob: blob).each do |url, method|
+            base, authority, path = request_url(url: url)
+            next unless base
+
+            ledger[:seq] += 1
+            row = ((ledger[:endpoints][base] ||= {})[path] ||= [0, 0, Set.new])
+            row[0] += 1
+            row[1] = ledger[:seq]
+            (row[2] ||= Set.new) << method
+            ledger[:hosts] << authority
+          end
+          Array(ledger[:targets]).each do |target|
+            ledger[:hosts] << target if blob.match?(/(?<![\w.])#{Regexp.escape(target)}(?![\w.])/)
+          end
+        end
+
+        # `B=<base URL>; curl "$B/api/x"` requests /api/x, not the bare
+        # assignment: URL-valued variables are substituted into their
+        # references and the assignment itself is dropped. A `for u in a b;
+        # do … done` loop runs its body once per item: a URL naming the loop
+        # variable fans out into one URL per item, any other URL in the body
+        # counts once per item. Each URL carries the HTTP method its command
+        # segment sends (curl -X/-d/-I/-T, requests.post, Net::HTTP::Put…).
+        URL_TOKEN_RX = %r{https?://(?:[^\s"'`<>\\)\]\},]|\$\{\w+\})+}
+        ASSIGN_RX = %r{(?:\A|[\s;&|(])([A-Za-z_]\w*)\s*=\s*(["']?)(https?://[^\s"'`;|&)]+)\2}
+        LOOP_RX = /\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n]+?)\s*(?:;|\n)\s*do\b(.*?)\bdone\b/m
+        VAR_FANOUT = 60
+        SEGMENT_RX = /[;|\n]|&&/
+        METHOD_FLAG_RX = /(?:\s|\A)(?:-X|--request)[= ]*["']?([A-Za-z]+)/
+        BODY_FLAG_RX = /(?:\s|\A)(?:-d|--data(?:-\w+)?|--json|-F|--form(?:-string)?|--post-data|--post-file|--body-data|--body-file)\b/
+        CODE_METHOD_RX = /\.(get|post|put|delete|patch|head|options)\s*\(|method\s*[:=]>?\s*["']([A-Za-z]+)["']|Net::HTTP::(Get|Post|Put|Delete|Patch|Head|Options)\b/i
+
+        private_class_method def self.command_urls(opts = {})
+          command_requests(opts).map(&:first)
+        end
+
+        private_class_method def self.command_requests(opts = {})
+          text = opts[:blob].to_s.dup
+          vars = {}
+          text.scan(ASSIGN_RX) { |name, _quote, url| vars[name] = url }
+          text = text.gsub(ASSIGN_RX, ' ') if vars.any?
+          vars.each do |name, url|
+            escaped = Regexp.escape(name)
+            text = text.gsub(/\$\{#{escaped}\}|\$#{escaped}(?!\w)|#\{#{escaped}\}|\{#{escaped}\}/, url)
+            text = text.gsub(/\b#{escaped}\s*\+\s*(["'])/) { "#{Regexp.last_match(1)}#{url}" }
+          end
+          requests = []
+          text = text.gsub(LOOP_RX) do
+            name, items, body = Regexp.last_match.captures
+            list = items.split.map { |item| item.gsub(/\A["']|["']\z/, '') }.first(VAR_FANOUT)
+            list = [''] if list.empty?
+            ref = /\$\{#{Regexp.escape(name)}\}|\$#{Regexp.escape(name)}(?!\w)/
+            # The body runs once per item with the variable bound to it, in
+            # the URL and in the method flag alike (`for m in GET PUT; do curl -X $m …`).
+            list.each do |item|
+              bound = body.gsub(ref, item)
+              bound.to_enum(:scan, URL_TOKEN_RX).each do
+                requests << [Regexp.last_match[0], segment_method(text: bound, at: Regexp.last_match.begin(0))]
+              end
+            end
+            ' '
+          end
+          text.to_enum(:scan, URL_TOKEN_RX).each do
+            requests << [Regexp.last_match[0], segment_method(text: text, at: Regexp.last_match.begin(0))]
+          end
+          requests.first(VAR_FANOUT * 4)
+        end
+
+        # The HTTP method the command segment around a URL sends: an explicit
+        # -X/--request, -I (HEAD), -T (PUT), a body flag (POST), a client
+        # library call (.post(, method: 'PUT', Net::HTTP::Delete); else GET.
+        private_class_method def self.segment_method(opts = {})
+          text = opts[:text].to_s
+          at = opts[:at].to_i
+          start = text.rindex(SEGMENT_RX, at)
+          start = start ? start + 1 : 0
+          stop = text.index(SEGMENT_RX, at) || text.length
+          seg = text[start...stop].to_s
+          explicit = seg[METHOD_FLAG_RX, 1].to_s.upcase
+          return explicit if HTTP_METHODS.include?(explicit)
+          return 'HEAD' if seg.match?(/(?:\s|\A)(?:-I|--head)\b/)
+          return 'PUT' if seg.match?(/(?:\s|\A)(?:-T|--upload-file)\b/)
+          return 'POST' if seg.match?(BODY_FLAG_RX)
+
+          code = seg.match(CODE_METHOD_RX)
+          method = code ? (code[1] || code[2] || code[3]).to_s.upcase : 'GET'
+          HTTP_METHODS.include?(method) ? method : 'GET'
+        end
+
+        # [base, authority, path] for one requested URL: the token is cut at
+        # shell syntax, credentials are dropped from the authority, a default
+        # port is dropped (<host>:80 and <host> over http are one base), the path
+        # stops at the query and is capped so an encoded payload is one row.
+        private_class_method def self.request_url(opts = {})
+          url = opts[:url].to_s.split(/[;|`]/, 2).first.to_s.sub(/[.,:&]+\z/, '')
+          m = url.match(%r{\A(https?)://(?:[^/@\s]+@)?([A-Za-z0-9.-]+(?::\d+)?)(.*)\z})
+          return nil unless m && m[2].match?(/[A-Za-z0-9]/)
+
+          authority = m[2].sub(m[1] == 'https' ? /:443\z/ : /:80\z/, '')
+          rest = m[3].to_s
+          path = if rest.empty? || rest.start_with?('?', '#')
+                   '/'
+                 else
+                   rest.split(/[?#]/, 2).first.to_s.squeeze('/')
+                 end
+          path = "#{path[0, ENDPOINT_MAX - 1]}…" if path.length > ENDPOINT_MAX
+          ["#{m[1]}://#{authority}", authority, path]
+        end
+
+        # The surface a successful call brought back: path keys of an
+        # OpenAPI/Swagger paths object with their methods, or a list of at
+        # least SURFACE_LIST_MIN quoted paths (grep over such a document).
+        # Strings nested in the tool result envelope are read unescaped, so a
+        # document inside shell stdout or an artifact page counts. The store
+        # tools quote paths (PoC steps, affected assets) without fetching.
+        private_class_method def self.note_surface!(opts = {})
+          ledger = opts[:ledger]
+          return unless opts[:ok] && !STORE_CALLS.include?(opts[:name].to_s)
+
+          result = opts[:result].to_s
+          return unless result.include?('"/') || result.include?('\"/')
+
+          found = {}
+          result_strings(result: result).each { |text| found.merge!(surface_paths(text: text)) { |_, a, b| (a + b).uniq } }
+          return if found.empty?
+
+          base = surface_base(ledger: ledger, blob: opts[:blob])
+          return unless base
+
+          rows = (ledger[:surface][base] ||= {})
+          found.each do |path, methods|
+            break if rows.length >= SURFACE_MAX && !rows.key?(path)
+
+            (rows[path] ||= []).concat(methods).uniq!
+          end
+          ledger[:surface_from] ||= opts[:blob].to_s[%r{https?://[^\s"'`<>]*(?:swagger|openapi|api-docs)[^\s"'`<>]*}i] || opts[:blob].to_s[PATH_RX] || opts[:name].to_s
+        end
+
+        private_class_method def self.surface_paths(opts = {})
+          text = opts[:text].to_s
+          found = {}
+          matches = text.to_enum(:scan, SURFACE_PATH_RX).map { [Regexp.last_match[1], Regexp.last_match.begin(0), Regexp.last_match.end(0)] }
+          matches.each_with_index do |(path, _, from), idx|
+            to = matches[idx + 1] ? matches[idx + 1][1] : text.length
+            window = text[from...to].to_s
+            next if window.length > 200_000
+
+            found[path] = window.scan(SURFACE_METHOD_RX).flatten.map(&:upcase).uniq
+          end
+          return found if found.any?
+
+          listed = text.scan(SURFACE_LIST_RX).flatten.uniq.grep_v(SURFACE_ASSET_RX)
+          listed.length >= SURFACE_LIST_MIN ? listed.to_h { |path| [path, []] } : {}
+        end
+
+        # The strings a tool result holds, unescaped: the raw text and every
+        # String leaf of its JSON envelope (stdout, an artifact page, content).
+        private_class_method def self.result_strings(opts = {})
+          raw = opts[:result].to_s
+          parsed = JSON.parse(raw)
+          leaves = []
+          walk = lambda do |node, depth|
+            case node
+            when String then leaves << node if node.include?('"/')
+            when Hash then node.each_value { |v| walk.call(v, depth + 1) } if depth < 6
+            when Array then node.each { |v| walk.call(v, depth + 1) } if depth < 6
+            end
+          end
+          walk.call(parsed, 0)
+          [raw] + leaves
+        rescue JSON::ParserError
+          [raw]
+        end
+
+        # The base the surface belongs to: the base of the URL the call
+        # requested, else the base most requested so far, else the first
+        # target the request names.
+        private_class_method def self.surface_base(opts = {})
+          ledger = opts[:ledger]
+          url = command_urls(blob: opts[:blob]).first
+          base = request_url(url: url)&.first if url
+          base ||= ledger[:endpoints].max_by { |_, rows| rows.values.sum(&:first) }&.first
+          return base if base
+
+          target = Array(ledger[:targets]).first
+          return nil unless target
+
+          scheme = 'http'
+          "#{scheme}://#{target}"
+        end
+
+        # /api/User/{id} matches /api/User/7 and /api/user/7/, nothing deeper.
+        TEMPLATE_RX = /\{[^}]+\}|:[A-Za-z_]\w*/
+
+        private_class_method def self.template_rx(opts = {})
+          parts = opts[:template].to_s.split(/(\{[^}]+\}|:[A-Za-z_]\w*)/).map do |part|
+            part.match?(TEMPLATE_RX) ? '[^/]+' : Regexp.escape(part)
+          end
+          Regexp.new("\\A#{parts.join}/?\\z", Regexp::IGNORECASE)
+        end
+
+        # Files written are the paths a successful call named that are now
+        # non-empty regular files newer than this request; the harness's own
+        # stores never count. Reads name files too, so a read of an old dump
+        # does not make it "written".
         private_class_method def self.note_writes!(opts = {})
           ledger = opts[:ledger]
           args = opts[:args]
-          return unless opts[:ok]
+          return unless opts[:ok] && !local_call?(name: opts[:name], args: args)
 
-          %i[path dir_path output out_path dest].each do |key|
-            value = args[key] || args[key.to_s]
-            ledger[:written] << value.to_s if value.to_s.start_with?('/')
+          candidates = %i[path output out_path dest].filter_map do |key|
+            value = (args[key] || args[key.to_s]).to_s
+            value if value.start_with?('/')
           end
-          return unless %w[shell job_run pwn_eval].include?(opts[:name]) && opts[:blob].match?(WRITE_RX)
+          candidates.concat(opts[:blob].to_s.scan(PATH_RX)) if %w[shell job_run pwn_eval].include?(opts[:name])
+          page = result_page(result: opts[:result])
+          candidates << page['path'].to_s if page['path'].to_s.start_with?('/')
+          candidates.uniq.each do |path|
+            ledger[:written] << path if fresh_file?(path: path, ledger: ledger) && !path.match?(HARNESS_STATE_RX)
+          end
+        end
 
-          opts[:blob].scan(PATH_RX).each { |path| ledger[:written] << path }
+        private_class_method def self.fresh_file?(opts = {})
+          path = opts[:path].to_s
+          return false unless File.file?(path) && File.size(path).positive?
+
+          started = opts[:ledger][:started_at]
+          started.nil? || File.mtime(path) >= started
+        rescue StandardError
+          false
+        end
+
+        private_class_method def self.deliverable_state(opts = {})
+          path = opts[:path].to_s
+          return 'absent' unless File.file?(path)
+          return 'empty' if File.empty?(path)
+
+          started = opts[:ledger][:started_at]
+          return 'older than this request' if started && File.mtime(path) < started
+
+          'written'
+        rescue StandardError
+          'absent'
+        end
+
+        private_class_method def self.result_page(opts = {})
+          parsed = JSON.parse(opts[:result].to_s)
+          return {} unless parsed.is_a?(Hash)
+
+          parsed['result'].is_a?(Hash) ? parsed['result'] : parsed
+        rescue JSON::ParserError
+          {}
+        end
+
+        # A rendered report is the model's own statement that the findings it
+        # lists are results. The ledger keeps which engagement each report
+        # drew on so the completion check can judge those rows.
+        private_class_method def self.note_reports!(opts = {})
+          ledger = opts[:ledger]
+          args = opts[:args].is_a?(Hash) ? opts[:args] : {}
+          return unless opts[:name] == 'finding_report' && opts[:ok]
+
+          format = (args[:format] || args['format']).to_s
+          return if format == 'list' || (format.empty? && (args[:path] || args['path']).to_s.empty?)
+
+          page = result_page(result: opts[:result])
+          path = (page['path'] || args[:path] || args['path']).to_s
+          return if path.empty?
+
+          row = (ledger[:reports][path] ||= { renders: 0, findings: 0, sha256: nil, same: false, engagement: nil })
+          row[:renders] += 1
+          row[:same] = !row[:sha256].nil? && row[:sha256] == page['sha256']
+          row[:sha256] = page['sha256'] if page['sha256']
+          row[:findings] = page['findings'].to_i if page.key?('findings')
+          row[:engagement] = (page['engagement'] || args[:engagement] || args['engagement'] || ledger[:engagement] || 'default').to_s
+          ledger[:issue_cache] = nil
+        end
+
+        private_class_method def self.issue_store_stamp
+          return nil unless defined?(PWN::Triage::Findings::FILE) && File.file?(PWN::Triage::Findings::FILE)
+
+          [File.mtime(PWN::Triage::Findings::FILE).to_f, File.size(PWN::Triage::Findings::FILE)]
+        rescue StandardError
+          nil
+        end
+
+        REPRODUCED_STATUSES = %w[reproduced still_open].freeze
+        PENDING_STATUSES = ['', 'not_executed'].freeze
+
+        private_class_method def self.issue_verdict(opts = {})
+          ledger = opts[:ledger]
+          engagements = ledger[:reports].values.map { |row| row[:engagement].to_s }.reject(&:empty?).uniq
+          rows = engagements.flat_map { |name| Array(PWN::Reports::Engagement.findings(engagement: name)) }
+          rows = rows.uniq { |row| (row[:id] || row['id']).to_s }
+          pending_rows = rows.select { |row| PENDING_STATUSES.include?(row_status(row: row)) }
+          reproduced = rows.count { |row| REPRODUCED_STATUSES.include?(row_status(row: row)) }
+          live = issue_work_live?(ledger: ledger, rows: rows)
+          path = ledger[:reports].max_by { |_, row| row[:renders] }&.first.to_s
+          open = live && rows.any? && reproduced.zero? && pending_rows.any?
+          {
+            path: path,
+            engagements: engagements,
+            reported: rows.length,
+            reproduced: reproduced,
+            pending: pending_rows.length,
+            ids: pending_rows.first(ISSUE_IDS).map { |row| (row[:id] || row['id']).to_s },
+            live: live,
+            open: open,
+            unmet: open ? "#{ISSUE_UNMET}:#{reproduced} of #{rows.length} findings in #{path} reproduced (#{pending_rows.length} never executed)" : nil
+          }
+        end
+
+        private_class_method def self.row_status(opts = {})
+          row = opts[:row]
+          (row[:verification_status] || row['verification_status']).to_s
+        end
+
+        # Issue work is live when this request probed a target the request
+        # names or a host a reported finding names; a request that only
+        # renders a report from earlier work is not asked to reproduce it.
+        private_class_method def self.issue_work_live?(opts = {})
+          ledger = opts[:ledger]
+          touched = ledger[:hosts].to_set { |host| host.to_s.sub(/:\d+\z/, '').downcase }
+          return true if Array(ledger[:targets]).any? { |target| touched.include?(target.to_s.downcase) }
+
+          Array(opts[:rows]).any? do |row|
+            %i[affected_asset host target url].any? do |key|
+              value = (row[key] || row[key.to_s]).to_s
+              host = value[%r{\Ahttps?://(?:[^/@\s]+@)?([A-Za-z0-9.-]+)}, 1] || value[%r{\A([A-Za-z0-9.-]+)(?::\d+)?(?:/|\z)}, 1]
+              host && touched.include?(host.downcase)
+            end
+          end
+        end
+
+        # The gaps the last evidence check reported, minus the ones the world
+        # has since closed: a deliverable row whose file is now fresh, and an
+        # issue-work row once a report exists (the live verdict replaces it).
+        STALE_PATH_GAPS = %w[deliverable_missing artifact_missing empty_artifact artifact_mtime_before_session].freeze
+
+        private_class_method def self.open_unmet(opts = {})
+          ledger = opts[:ledger]
+          Array(ledger[:unmet]).reject do |gap|
+            key, _, detail = gap.to_s.partition(':')
+            next ledger[:reports].any? if key == ISSUE_UNMET
+
+            STALE_PATH_GAPS.include?(key) && fresh_file?(path: detail.strip, ledger: ledger)
+          end
+        end
+
+        # What was already done, each line fitted to its share of the bytes
+        # the decision lines left: counts and the most repeated endpoints
+        # first, a "+N more" tail for the rest, never a cut through the lines
+        # that decide the next step.
+        private_class_method def self.history_lines(opts = {})
+          ledger = opts[:ledger]
+          room = opts[:room].to_i
+          parts = history_parts(ledger: ledger)
+          return [] if room <= 0 || parts.empty?
+
+          need = parts.transform_values { |label, items| label.bytesize + items.sum { |item| item.bytesize + 1 } + 1 }
+          shares = HISTORY_SHARES.values_at(*parts.keys).sum
+          budget = parts.to_h { |key, _| [key, [room * HISTORY_SHARES[key] / shares, need[key]].min] }
+          spare = room - budget.values.sum
+          %i[endpoints files hosts tools].each do |key|
+            next unless parts[key] && spare.positive?
+
+            extra = [need[key] - budget[key], spare].min
+            next unless extra.positive?
+
+            budget[key] += extra
+            spare -= extra
+          end
+          %i[tools endpoints hosts files].filter_map do |key|
+            next unless parts[key]
+
+            label, items = parts[key]
+            fit_line(label: label, items: items, room: budget[key] - 1)
+          end
+        end
+
+        private_class_method def self.history_parts(opts = {})
+          ledger = opts[:ledger]
+          parts = {}
+          tools = ledger[:tools].sort_by { |_, n| -n }.map do |name, count|
+            failed = ledger[:failed][name]
+            failed.positive? ? "#{name}×#{count} (#{failed} failed)" : "#{name}×#{count}"
+          end
+          parts[:tools] = ['- tool calls:', tools] if tools.any?
+          if ledger[:endpoints].any?
+            primary, paths = ledger[:endpoints].max_by { |_, rows| rows.values.sum(&:first) }
+            others = ledger[:endpoints].reject { |base, _| base == primary }
+            items = paths.sort_by { |_, (count, seq)| [-count, -seq] }.map { |path, (count, _)| count > 1 ? "#{path}×#{count}" : path }
+            items += others.flat_map { |base, rows| rows.sort_by { |_, (count, seq)| [-count, -seq] }.map { |path, (count, _)| count > 1 ? "#{base}#{path}×#{count}" : "#{base}#{path}" } }
+            distinct = ledger[:endpoints].values.sum(&:length)
+            parts[:endpoints] = ["- endpoints requested on #{primary} (#{distinct} distinct; most repeated first):", items]
+          end
+          parts[:hosts] = ['- hosts touched:', ledger[:hosts].to_a] if ledger[:hosts].any?
+          parts[:files] = ['- files written (most recent first):', ledger[:written].to_a.reverse] if ledger[:written].any?
+          parts
+        end
+
+        # "label a b c +N more" within room bytes; nil when not even the label fits.
+        private_class_method def self.fit_line(opts = {})
+          label = opts[:label].to_s
+          all = Array(opts[:items])
+          items = all.first(MAX_URLS)
+          room = opts[:room].to_i
+          costs = items.map { |item| item.bytesize + 1 }
+          shown = []
+          used = label.bytesize
+          items.each_with_index do |item, idx|
+            rest = all.length - idx - 1
+            # Keep room for a "+N more" tail unless listing the rest is cheaper.
+            listing = all.length > items.length ? Float::INFINITY : costs[(idx + 1)..].sum
+            reserve = rest.positive? ? [" +#{rest} more".bytesize, listing].min : 0
+            break if used + costs[idx] + reserve > room
+
+            shown << item
+            used += costs[idx]
+          end
+          rest = all.length - shown.length
+          tail = rest.positive? ? " +#{rest} more" : ''
+          return nil if used + tail.bytesize > room
+
+          "#{label} #{shown.join(' ')}".rstrip + tail
+        end
+
+        # The lines that decide what happens next, in display order; when
+        # they do not all fit, the least decisive are clipped or dropped first
+        # (paged, drafts, report, findings, unmet, checklist, next).
+        private_class_method def self.decision_lines(opts = {})
+          ledger = opts[:ledger]
+          verdict = issue_work
+          rows = [{ p: 3, text: "- findings recorded: #{ledger[:findings]} · engagement: #{ledger[:engagement] || 'none'} · artifacts spilled: #{ledger[:artifacts]}" }]
+          rows << { p: 4, text: report_line(ledger: ledger, verdict: verdict) } if ledger[:reports].any?
+          ledger[:drafts].each { |id, missing| rows << { p: 5, text: "- finding draft #{id} kept, still missing: #{missing.join(', ')}" } }
+          paged = ledger[:pages].select { |_, row| row[:count] >= PAGE_RUN_LIMIT }
+          if paged.any?
+            shown = paged.sort_by { |_, row| -row[:count] }.first(PAGED_SHOWN).map { |src, row| "#{File.basename(src)}×#{row[:count]}" }
+            more = paged.length > PAGED_SHOWN ? " +#{paged.length - PAGED_SHOWN} more" : ''
+            rows << { p: 6, text: "- paged by hand: #{shown.join(' ')}#{more} — use artifact_grep / a script, not more pages" }
+          end
+          unmet = open_unmet(ledger: ledger)
+          rows << { p: 2, text: "- still unmet: #{unmet.join(', ')}" } if unmet.any?
+          rows << { p: 7, text: surface_line(map: coverage) } if coverage
+          items = checklist
+          rows << { p: 1, text: "- checklist: #{items.map { |item| "#{item[:done] ? 'done' : 'open'}: #{item[:label]}" }.join(' · ')}" } if items.any?
+          nxt = next_step(ledger: ledger, verdict: verdict)
+          rows << { p: 0, text: "- next: #{nxt}" } if nxt
+          fit_rows(rows: rows, room: opts[:room].to_i)
+        end
+
+        private_class_method def self.report_line(opts = {})
+          ledger = opts[:ledger]
+          verdict = opts[:verdict]
+          reports = ledger[:reports].map do |path, row|
+            same = row[:same] ? ' (identical to the previous render)' : ''
+            "#{path}#{" ×#{row[:renders]}" if row[:renders] > 1}#{same} — #{row[:findings]} findings from engagement #{row[:engagement]}"
+          end
+          line = "- report rendered: #{reports.join('; ')}"
+          line += "; #{verdict[:reproduced]} reproduced, #{verdict[:pending]} never executed" if verdict
+          line
+        end
+
+        # "- surface (31 method+path pairs from …/swagger.json): 12 probed, 19
+        # untested: DELETE /api/User/{id} GET /api/Transaction +17 more"
+        private_class_method def self.surface_line(opts = {})
+          map = opts[:map]
+          from = map[:from].to_s.sub(%r{\Ahttps?://[^/]+}, '')
+          line = "- surface (#{map[:total]} method+path pairs from #{from}): #{map[:covered]} probed"
+          return "#{line}, all of them" if map[:missing].empty?
+
+          shown = map[:missing].first(SURFACE_SHOWN)
+          more = map[:missing].length > SURFACE_SHOWN ? " +#{map[:missing].length - SURFACE_SHOWN} more" : ''
+          "#{line}, #{map[:missing].length} untested: #{shown.join(' ')}#{more}"
+        end
+
+        private_class_method def self.fit_rows(opts = {})
+          rows = Array(opts[:rows]).dup
+          room = opts[:room].to_i
+          total = -> { rows.sum { |row| row[:text].bytesize + 1 } }
+          while rows.any? && total.call > room
+            row, idx = rows.each_with_index.max_by { |r, i| [r[:p], i] }
+            keep = row[:text].bytesize - (total.call - room) - ' …'.bytesize
+            if keep >= CLIP_MIN
+              rows[idx] = row.merge(text: "#{row[:text].byteslice(0, keep).to_s.scrub('').rstrip} …")
+            else
+              rows.delete_at(idx)
+            end
+          end
+          rows.map { |row| row[:text] }
         end
 
         # Only a recorded row (it carries claimed_severity) counts as a finding;
@@ -795,16 +1418,32 @@ module PWN
 
         private_class_method def self.next_step(opts = {})
           ledger = opts[:ledger]
+          verdict = opts[:verdict]
           total = ledger[:tools].values.sum
-          deliverable = ledger[:unmet].find { |row| row.start_with?('deliverable_missing:') }&.split(':', 2)&.last
+          deliverable = open_unmet(ledger: ledger).find { |row| row.start_with?('deliverable_missing:') }&.split(':', 2)&.last
+          deliverable ||= Array(ledger[:deliverables]).find { |path| deliverable_state(path: path, ledger: ledger) != 'written' }
           if ledger[:drafts].any?
             id, missing = ledger[:drafts].first
             return "finish finding draft #{id}: finding_record(op: 'record', id: '#{id}', #{missing.join(', ')}) — nothing else is needed again"
           end
-          if ledger[:findings].zero? && total >= 12 && ledger[:request].match?(/vulnerab|pentest|exploit|assess|audit|security|bug|cve/i)
+          if verdict && verdict[:open]
+            ids = verdict[:ids].map { |id| "'#{id}'" }.join(', ')
+            more = verdict[:pending] > verdict[:ids].length ? " and #{verdict[:pending] - verdict[:ids].length} more" : ''
+            return "the report lists #{verdict[:reported]} findings none of which this host saw reproduced: run each PoC with finding_record(op: 'verify', id: <id>, kind: 'http' or 'script', impact: '<text the PoC output must contain>') for #{ids}#{more}, then re-render #{verdict[:path]}; a PoC that fails publishes that finding as info"
+          end
+          if ledger[:findings].zero? && (verdict.nil? || verdict[:reproduced].zero?) && total >= 12 && ledger[:request].match?(/vulnerab|pentest|exploit|assess|audit|security|bug|cve/i)
             tail = deliverable ? " then finding_report(format: 'pdf', path: '#{deliverable}')" : ''
             return "record each issue you have already confirmed with finding_record (evidence = the exact request/response), verify it, #{tail.strip}".sub(/, \z/, '.')
           end
+          map = coverage
+          if map && map[:missing].any? && ledger[:request].to_s.match?(COVERAGE_RX)
+            shown = map[:missing].first(SURFACE_SHOWN).join(', ')
+            more = map[:missing].length > SURFACE_SHOWN ? " and #{map[:missing].length - SURFACE_SHOWN} more" : ''
+            tail = deliverable ? "; the request asks for coverage, so probe them before writing #{deliverable}" : ''
+            return "#{map[:missing].length} of the #{map[:total]} published method+path pairs were never requested: #{shown}#{more}#{tail}"
+          end
+          no_surface = map.nil? && deliverable.nil? && total >= 12 && ledger[:request].to_s.match?(COVERAGE_RX) && ledger[:endpoints].any?
+          return 'the request asks for coverage but no API description has been fetched: get the OpenAPI/Swagger document (swagger/v1/swagger.json, openapi.json, api-docs) or crawl the app so the surface is on this ledger' if no_surface
           return "write #{deliverable} now (finding_report with format/path, or the tool that produces it)" if deliverable
 
           nil
@@ -830,7 +1469,7 @@ module PWN
             # Return the ledger Hash for this thread (nil outside a mission).
             ledger = #{self}.current
 
-            # Record one tool dispatch: counts, URLs and hosts from the args, files written, findings, artifacts, engagement state.
+            # Record one tool dispatch: counts, the endpoints and hosts the call reached, files it left on disk, findings, reports rendered, artifacts, engagement state.
             #{self}.note!(
               name: 'required - tool name that ran',
               args: 'required - tool arguments (Hash, or the provider JSON string)',
@@ -877,6 +1516,12 @@ module PWN
 
             # True once a request with a deliverable or findings clause has every clause satisfied and no evidence-check gap.
             done = #{self}.complete?
+
+            # The host's verdict on the findings a report rendered in this request lists (nil until finding_report wrote one): reported, reproduced, pending counts, whether issue work is live and open, and the unmet row for the completion check.
+            verdict = #{self}.issue_work
+
+            # The published surface (OpenAPI/Swagger paths a call fetched) against the method+path pairs this request sent: base, total, covered, missing, from; nil until such a document was seen.
+            map = #{self}.coverage
 
             # After a tool batch: when complete?, append the COMPLETE notice asking for the final answer (first time) and, for a request with a deliverable, from the #{FINAL_FORCE_AFTER}rd complete batch on every #{FINAL_FORCE_EVERY}rd mark the next hop to answer without tools; nil otherwise.
             steer = #{self}.finish_steer!(

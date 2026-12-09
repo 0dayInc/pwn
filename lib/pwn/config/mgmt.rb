@@ -154,8 +154,13 @@ module PWN
               # also run PWN::AI::Agent::Extrospection.auto_extrospect from auto_introspect
               # (host/repo/env probes only — no toolchain/GUI/net side-effects)
               auto_extrospect: true,
-              # engine-agnostic scaffolding (defaults tuned for local models)
-              plan_first: nil, # nil = auto (true when :active is :ollama or :openwebui)
+              # engine-agnostic scaffolding
+              # plan-then-act pre-pass before the first tool: one full-context
+              # hop whose reply feeds the TUI task outline and a p(success)
+              # prediction, never the model (the request is its only goal).
+              # nil/false = off on every engine; calibration and hot budgets
+              # still force it.
+              plan_first: nil,
               # Retrieval-augmented skills: before the first hop the request is
               # ranked against every SKILL.md under ~/.pwn/skills and the best
               # procedure skills plus PWN module cards are loaded into the
@@ -197,11 +202,14 @@ module PWN
               reward_llm: true,
               # optional cheaper model id for Reward.judge / .prm (nil = engine default)
               reward_model: nil,
-              # cheap ORM chat timeout seconds (clamped 2..30)
-              reward_llm_timeout: 12,
-              # history compaction keep last K tool pairs + plan (chars budget for ollama)
+              # judge/critic chat timeout seconds; nil = auto from the engine's
+              # measured hop latency (PWN::AI::Agent::Metrics.engine_latency)
+              reward_llm_timeout: nil,
+              # history compaction keep last K tool pairs + plan
               history_keep_tool_pairs: 6,
-              history_tool_max_chars: 2_000,
+              # chars an older tool result keeps in history; nil = auto from the
+              # engine's context window (PWN::AI::Agent::Result.history_tool_max_chars)
+              history_tool_max_chars: nil,
               # R5 — live tabular Q / REINFORCE. nil/true = on; false = off.
               # Advisory only: never replaces TaskSummarizer / plan_first.
               policy: true,
@@ -675,8 +683,30 @@ module PWN
         ].each { |from, to| move_vault_path!(document: document, from: from, to: to) }
 
         document[:ai].delete(:openclaw) if document[:ai].is_a?(Hash)
+        retire_tuning_defaults!(document: document)
         document.delete(:plugins) if document[:plugins].is_a?(Hash) && document[:plugins].empty?
         document.delete(:plugins) if document[:plugins].is_a?(Hash) && document[:plugins].keys.all? { |key| %i[asm blockchain github hackerone hunter shodan jira_data_center google_workspace meshtastic].include?(key) }
+        document
+      end
+
+      # Tuning numbers the harness now derives at run time (the inline
+      # history budget from the engine's context window, the judge timeout
+      # from measured hop latency). A stored value equal to the number the
+      # template used to ship is the template's, not the operator's, and
+      # becomes nil (= auto); any other value stays as the operator set it.
+      RETIRED_TUNING_DEFAULTS = {
+        %i[ai agent history_tool_max_chars] => 2_000,
+        %i[ai agent reward_llm_timeout] => 12
+      }.freeze
+
+      private_class_method def self.retire_tuning_defaults!(opts = {})
+        document = opts[:document]
+        RETIRED_TUNING_DEFAULTS.each do |path, shipped|
+          parent = vault_dig(document: document, path: path[0..-2])
+          next unless parent.is_a?(Hash) && parent.key?(path.last) && parent[path.last] == shipped
+
+          parent[path.last] = nil
+        end
         document
       end
 

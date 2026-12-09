@@ -44,6 +44,8 @@ PWN::AI::Agent::Progress.begin!(opts)
 - `note_thinking!`
 - `checklist`
 - `complete?`
+- `issue_work`
+- `coverage`
 - `finish_steer!`
 - `take_final_hop!`
 - `task_line`

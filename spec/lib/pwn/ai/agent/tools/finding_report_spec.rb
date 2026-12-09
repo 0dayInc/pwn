@@ -48,8 +48,8 @@ describe 'PWN::AI::Agent::Tools finding_report' do
   it 'writes the pdf deliverable at the exact path and returns a sha256 that matches the bytes' do
     path = File.join(@tmp, 'webapp_pentest', 'pentest-report.pdf')
     result = tool.handler.call('format' => 'pdf', 'path' => path, 'engagement' => 'lab')
-    expect(result.keys).to contain_exactly(:path, :format, :bytes, :sha256, :findings)
-    expect(result).to include(path: path, format: 'pdf', findings: 2)
+    expect(result.keys).to contain_exactly(:path, :format, :bytes, :sha256, :findings, :engagement, :reproduced, :unverified)
+    expect(result).to include(path: path, format: 'pdf', findings: 2, engagement: 'lab', reproduced: 0, unverified: 2)
     bytes = File.binread(path)
     expect(bytes.start_with?('%PDF-')).to be(true)
     expect(bytes.bytesize).to be > 500

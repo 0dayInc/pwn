@@ -1470,11 +1470,25 @@ module PWN
             }[opts[:verdict_class].to_s] || 'Produce evidence that matches the original request.'
           end
 
+          # The judge's timeout follows the engine: an explicit
+          # ai.agent.reward_llm_timeout wins; otherwise twice the engine's
+          # running hop latency plus a margin, never under the old fixed 12 s.
+          # A fixed 12 s on an engine whose ordinary hop took 11.6 s timed out
+          # every post-final judge and silently lost the learning.
+          AUTO_ORM_TIMEOUT_MAX = 180
+
           private_class_method def self.cheap_orm_timeout
-            n = agent_flag(key: :reward_llm_timeout, default: CHEAP_ORM_TIMEOUT).to_i
-            n = CHEAP_ORM_TIMEOUT if n < 2
-            n = 30 if n > 30
-            n
+            configured = agent_flag(key: :reward_llm_timeout, default: nil)
+            if configured.to_i.positive?
+              n = configured.to_i
+              n = CHEAP_ORM_TIMEOUT if n < 2
+              return [n, 300].min
+            end
+
+            latency = defined?(Metrics) ? Metrics.engine_latency : nil
+            return CHEAP_ORM_TIMEOUT unless latency.is_a?(Hash) && latency[:ema].to_f.positive?
+
+            ((latency[:ema].to_f * 2) + 5).ceil.clamp(CHEAP_ORM_TIMEOUT, AUTO_ORM_TIMEOUT_MAX)
           rescue StandardError
             CHEAP_ORM_TIMEOUT
           end

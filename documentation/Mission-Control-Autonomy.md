@@ -162,19 +162,52 @@ response is read in two pages, not 142.
 `history_keep_tool_pairs` keeps the provider payload small, but a local
 model then forgets what it did an hour ago. `PWN::AI::Agent::Progress` is
 the host's memory: every dispatch updates a ledger (tool counts and failures,
-URLs and hosts requested, files written, findings recorded, engagement
-state, the last unmet list), and after each compaction the ledger is
-re-injected once as the `[pwn-ai] PROGRESS` message directly after the
-request, with a derived next step (record confirmed issues with
-`finding_record`, then `finding_report` to the deliverable path). A text-only
-reply that failed the evidence check is trimmed to a 1 200-character head
-and ages out of history with the tool pairs around it instead of being
-pinned for the rest of the run.
+the endpoints and hosts the call actually reached — shell variables and
+`for` loops resolved, one row per path with a repeat count, nothing from a
+refused call, a recall, an artifact page or an evidence-store call — files
+left on disk that are non-empty and newer than the request, findings
+recorded, reports rendered and which engagement each drew on, engagement
+state, the gaps the last evidence check left open), and after each
+compaction the ledger is re-injected once as the `[pwn-ai] PROGRESS` message
+directly after the request, with a derived next step (record confirmed
+issues with `finding_record`, verify the findings a rendered report lists,
+then `finding_report` to the deliverable path). The block has a byte budget
+(`Progress::MAX_BYTES`), and that budget is spent in order: the lines that
+decide the next step (findings, report verdict, unmet, checklist, `next:`)
+are kept whole, and the history lines (endpoints, hosts, files) shrink to
+"most repeated first … +N more". A 956-hop run on the old tail cut lost the
+checklist and `next:` from hop 115 onward; the same log replayed through the
+budgeted block keeps both in all 968 blocks. A text-only reply that failed
+the evidence check is trimmed to a 1 200-character head and ages out of
+history with the tool pairs around it instead of being pinned for the rest
+of the run.
+
+A rendered report is treated as the model's claim that its findings are
+results, and the host judges that claim from the findings store it owns.
+`Progress.issue_work` reads the rows of every engagement a `finding_report`
+in this request rendered from: `reported`, `reproduced` (`verification_status`
+`reproduced` or `still_open`, set only by `finding_record op=verify` running
+the PoC), `pending` (never executed). When a request-named target or a
+reported asset was probed in this request and no reported finding was
+reproduced, the checklist carries `reported findings reproduced: 0 of N`
+as an open clause, `next:` names `finding_record(op: 'verify', …)` with the
+pending ids, `Loop.completion_unmet` adds
+`issue_work_unverified:0 of N findings in <report> reproduced (N never executed)`
+so a final is bounced with that steer, and a second final over the same
+rows ends the request as `[pwn-ai] blocked … Reported findings were not
+reproduced` instead of accepting it. A request that only renders a report
+from earlier work and probes nothing is never asked to reproduce it, and a
+report whose every finding was executed (reproduced or failed) is not held.
+`finding_report` returns `engagement`, `reproduced` and `unverified` beside
+the byte count, and a `REPORT_EMPTY` answer says whether the findings held
+under another engagement were recorded by this request or an earlier one.
 
 The same ledger is what the operator watches. Each TASK row in the SESSION
 pane is `Progress.task_line`: the completion contract's clauses judged
-against the world (`PDF /tmp/report.pdf absent`, `findings recorded: 0`,
-`127.0.0.1 not yet probed`) followed by `now:` — what the batch about to run
+against the world (`PDF /tmp/report.pdf absent` — or `empty`, or `older than
+this request` for a file an earlier run left behind — `findings recorded: 0`,
+`reported findings reproduced: 0 of 8`, `127.0.0.1 not yet probed`) followed
+by `now:` — what the batch about to run
 does, in English (`HTTP requests to 127.0.0.1`, `read session_dump.txt page
 3/5`, `python3 script`), or the model's first THINKING sentence. A row
 appears only when a clause flips, the kind of activity changes, a harness

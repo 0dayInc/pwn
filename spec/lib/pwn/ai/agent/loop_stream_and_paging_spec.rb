@@ -58,7 +58,7 @@ RSpec.describe 'engine stream truncation and page-by-page reads' do
       expect(parsed['error']).to include('artifact_grep').and include('left the context')
       expect(PWN::AI::Agent::Learning::Mistakes.harness_decision?(raw: raw)).to be(true)
       expect(described_class.paging_redirect(name: 'artifact_read', args: { path: source, offset: 6396 }, keep_pairs: 6)).to be_nil
-      expect(described_class.block).to include("paged by hand: #{source}×6")
+      expect(described_class.block).to include("paged by hand: #{File.basename(source)}×6")
     end
 
     it 'does not fire for short files, other tools or a source the model has since grepped' do

@@ -35,18 +35,15 @@ describe 'indirect prompt-injection guards' do
     Thread.current[:pwn_loop_active] = true
     Thread.current[:pwn_loop_nested] = true
     PWN::AI::Agent::TurnFinalizer.commit_artifacts!(request: 'Write /tmp/frozen.pdf')
-    Thread.current[:pwn_loop_deliverables] = {
-      paths: ['/tmp/frozen.pdf'], min_seconds: 0, skills: [], proofs: [], hosts: []
-    }
-    allow(PWN::AI::Agent::Loop).to receive(:infer_deliverables)
-    c = PWN::AI::Agent::Loop.send(:declared_contract, request: 'new nested ask')
-    expect(c[:paths]).to eq(['/tmp/frozen.pdf'])
-    expect(PWN::AI::Agent::Loop).not_to have_received(:infer_deliverables)
+    allow(PWN::AI::Agent::Loop).to receive(:call_engine)
+    expect(PWN::AI::Agent::TurnFinalizer.required_artifacts(request: 'new nested ask')).to eq(['/tmp/frozen.pdf'])
+    unmet = PWN::AI::Agent::Loop.send(:completion_unmet, request: 'new nested ask', messages: [])
+    expect(unmet).to include('deliverable_missing:/tmp/frozen.pdf')
+    expect(PWN::AI::Agent::Loop).not_to have_received(:call_engine)
   ensure
     Thread.current[:pwn_loop_active] = nil
     Thread.current[:pwn_loop_nested] = nil
     Thread.current[:pwn_artifact_contract] = nil
-    Thread.current[:pwn_loop_deliverables] = nil
   end
 
   it 'omits MEMORY from the system prompt until the operator asks' do

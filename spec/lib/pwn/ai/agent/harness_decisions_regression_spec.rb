@@ -15,7 +15,8 @@ describe 'PWN::AI::Agent harness decisions (e865f037 regression)' do
 
   let(:loop_class) { PWN::AI::Agent::Loop }
   let(:progress) { PWN::AI::Agent::Progress }
-  let(:request) { 'Analyze the web app at http://127.0.0.1 for vulnerabilities. Once complete, write a PDF report to /tmp/webapp/pentest-report.pdf' }
+  let(:report) { File.join(@tmp, 'webapp', 'pentest-report.pdf') }
+  let(:request) { "Analyze the web app at http://127.0.0.1 for vulnerabilities. Once complete, write a PDF report to #{report}" }
 
   before do
     Thread.current[:pwn_same_payload] = Hash.new(0)
@@ -80,7 +81,14 @@ describe 'PWN::AI::Agent harness decisions (e865f037 regression)' do
     expect(progress.complete?).to be(false)
     expect(progress.finish_steer!(messages: messages)).to be_nil
     progress.note!(name: 'finding_record', args: { title: 'SQLi' }, result: '{"success":true,"result":{"artifact":{"handle":"a/b.bin"}}}')
-    progress.note!(name: 'finding_report', args: { format: 'pdf', path: '/tmp/webapp/pentest-report.pdf' }, result: '{"success":true,"path":"/tmp/webapp/pentest-report.pdf","bytes":28592,"findings":1}')
+    # The deliverable clause is judged against the world: a report path in a
+    # tool result closes nothing until that file exists, non-empty and newer
+    # than the request.
+    progress.note!(name: 'finding_report', args: { format: 'pdf', path: report }, result: JSON.generate(success: true, path: report, bytes: 28_592, findings: 1))
+    expect(progress.complete?).to be(false)
+    expect(progress.checklist.map { |item| item[:label] }).to include("PDF #{report} absent")
+    FileUtils.mkdir_p(File.dirname(report))
+    File.write(report, '%PDF-1.4 report')
     expect(progress.complete?).to be(true)
     first = progress.finish_steer!(messages: messages)
     expect(first).to include(force_final: false)
