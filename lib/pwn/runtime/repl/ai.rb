@@ -1077,7 +1077,10 @@ module PWN
                 row = Array(rows).find { |item| item.is_a?(Hash) && (item[:id] || item[:slug] || item['id'] || item['slug']) == model } || {}
                 levels = row[:supported_reasoning_levels] || row['supported_reasoning_levels']
                 efforts = Array(levels).filter_map { |level| level.is_a?(Hash) ? (level[:effort] || level['effort']) : nil }.map(&:to_s)
+                # The Codex catalog lists client-side levels the API refuses (ultra); offer the wire values.
+                efforts = PWN::AI::Providers::OpenAI.send(:api_reasoning_efforts, efforts: efforts)
                 default = row[:default_reasoning_level] || row['default_reasoning_level'] || default
+                default = PWN::AI::Providers::OpenAI.send(:wire_reasoning_effort, effort: default)
               rescue StandardError => e
                 warn "[pwn-ai] reasoning catalog unavailable: #{e.class}; using documented capabilities."
               end

@@ -1059,18 +1059,37 @@ module PWN
           false
         end
 
-        # 3.1 — compact fat tool dumps so remote ReadTimeout hops do not retry
-        # the same 70-message payload; the host-owned PROGRESS ledger then
-        # replaces what compaction dropped, so a short-context model keeps what
-        # it already did; finally the active plain-English task is restated.
+        # The transcript is append-only: nothing above the newest message
+        # changes between hops, so the engine's prefix cache serves every hop.
+        # Transcript compacts once when the projected prompt reaches the
+        # window budget (one model-written summary, newest groups verbatim);
+        # the host ledger then speaks only when its decisions changed, as a
+        # message appended at the tail.
         private_class_method def self.refresh_history!(opts = {})
           messages = opts[:messages]
-          compact_history!(messages: messages)
+          stats = Transcript.prepare!(messages: messages, summarizer: transcript_summarizer, session_id: Thread.current[:pwn_session_id])
+          debug_progress(msg: "context compacted: #{stats[:reason]} evicted=#{stats[:evicted]} kept=#{stats[:kept]} summary_chars=#{stats[:summary_chars]} method=#{stats[:method]} archive=#{stats[:archive]}") if stats
           unless opts[:nested] || opts[:no_tools]
-            min_calls = (agent_flag(key: :history_keep_tool_pairs, default: 6) || 6).to_i.clamp(1, 50)
-            Progress.inject!(messages: messages, min_calls: min_calls)
+            notice = Progress.tail_notice(min_calls: Result.keep_pairs)
+            messages << { role: 'user', content: notice } if notice
           end
           inject_task_focus!(messages: messages, state: opts[:state], request: opts[:request]) unless opts[:skip_compass]
+        end
+
+        # One tool-less hop on the active engine that writes the compaction
+        # summary; its usage never calibrates the budget (its prompt is not
+        # the transcript). nil on any failure so Transcript folds instead.
+        private_class_method def self.transcript_summarizer
+          lambda do |system:, user:|
+            prior = Thread.current[:pwn_skip_calibration]
+            Thread.current[:pwn_skip_calibration] = true
+            begin
+              reply = call_engine(messages: [{ role: 'system', content: system }, { role: 'user', content: user }], tools: nil)
+            ensure
+              Thread.current[:pwn_skip_calibration] = prior
+            end
+            reply.is_a?(Hash) ? reply[:content].to_s : reply.to_s
+          end
         end
 
         private_class_method def self.completion_nudge(opts = {})
@@ -1410,7 +1429,46 @@ module PWN
           nil
         end
 
+        # The engine went away (denied, unreachable, timed out, a token that
+        # would not refresh): the mission's work is intact and the run ends
+        # with a handoff. Anything else is a defect this code must raise.
+        private_class_method def self.provider_failure?(opts = {})
+          error = opts[:error]
+          return false unless error.is_a?(Exception)
+          return true if defined?(PWN::AI::HttpRetry) && (PWN::AI::HttpRetry.denial_status(error: error) || PWN::AI::HttpRetry.retryable?(error: error))
+
+          name = error.class.name.to_s
+          return true if name.start_with?('RestClient::', 'Net::', 'OpenSSL::') || name.match?(/OAuth|Auth(?:entication|orization)?Error|ProviderError|EngineError/)
+          return true if error.is_a?(SocketError) || error.is_a?(IOError) || error.is_a?(SystemCallError) || error.is_a?(Timeout::Error)
+
+          error.message.to_s.match?(/\bHTTP [45]\d\d\b|refresh (?:token|response)|rate limit|overloaded|unavailable/i)
+        rescue StandardError
+          false
+        end
+
         PAYLOAD_SHA256 = Digest::SHA256
+
+        # The text a run that did work ends with when its engine is gone:
+        # the ledger's handoff, saved on the session as a notice row for the
+        # next request to recall. Re-raises the error when nothing was done,
+        # when a nested run failed, or when the error is a harness defect
+        # (the notice is still saved first).
+        private_class_method def self.handoff_or_raise!(opts = {})
+          error = opts[:error]
+          raise error unless opts[:tools_called].to_i.positive? && !opts[:nested]
+
+          handoff = begin
+            Progress.handoff(error: error)
+          rescue StandardError
+            nil
+          end
+          raise error unless handoff
+
+          append_session(session_id: opts[:session_id], role: 'notice', content: handoff)
+          raise error unless provider_failure?(error: error)
+
+          handoff
+        end
 
         private_class_method def self.payload_fingerprint(opts = {})
           args = opts[:args]
@@ -1787,12 +1845,14 @@ module PWN
             ct = resp[:eval_count].to_i
             usage = { prompt_tokens: pt, completion_tokens: ct, total_tokens: pt + ct }
           end
+          Thread.current[:pwn_last_hop_stats] = hop_stats(response: resp, usage: usage)
           # The provider's prompt token count is the only true measure of what
           # this request's payloads cost; it sizes the inline evidence budget.
-          if usage.is_a?(Hash) && opts[:messages] && (budget = Result.calibrate!(messages: opts[:messages], tools: opts[:tools], usage: usage))
-            debug_progress(msg: format('context budget prompt_tokens=%<tokens>d/%<window>d cpt=%<cpt>.2f fixed_chars=%<fixed>d overflow=%<overflow>d inline_bytes=%<inline>d page_bytes=%<page>d',
+          # A side hop (compaction summary) is not the transcript: never learn from it.
+          if usage.is_a?(Hash) && opts[:messages] && !Thread.current[:pwn_skip_calibration] && (budget = Result.calibrate!(messages: opts[:messages], tools: opts[:tools], usage: usage))
+            debug_progress(msg: format('context budget prompt_tokens=%<tokens>d/%<window>d cpt=%<cpt>.2f fixed_chars=%<fixed>d overflow=%<overflow>d inline_bytes=%<inline>d page_bytes=%<page>d free_chars=%<free>d',
                                        tokens: budget[:tokens].to_i, window: Result.window_tokens, cpt: budget[:cpt].to_f, fixed: budget[:fixed].to_i,
-                                       overflow: budget[:overflow].to_i, inline: Result.token_limit, page: Result.page_length))
+                                       overflow: budget[:overflow].to_i, inline: Result.token_limit, page: Result.page_length, free: Result.free_chars))
           end
           observer = Thread.current[:pwn_usage_observer]
           if observer.respond_to?(:call) && (usage.is_a?(Hash) || resp[:prompt_eval_count] || resp[:eval_count])
@@ -2351,7 +2411,7 @@ module PWN
           return messages unless messages.is_a?(Array) && (opts[:force] || messages.length > 12)
 
           keep_pairs = opts[:keep_pairs]
-          keep_pairs = (agent_flag(key: :history_keep_tool_pairs, default: 6) || 6).to_i if keep_pairs.nil?
+          keep_pairs = Result.keep_pairs if keep_pairs.nil?
           max_chars = opts[:max_chars]
           max_chars = (agent_flag(key: :history_tool_max_chars, default: nil) || Result.history_tool_max_chars).to_i if max_chars.nil?
 
@@ -2607,12 +2667,47 @@ module PWN
 
         # Progress asks for the final answer once every clause of the request
         # is satisfied on the host; the operator sees that as a TASK row.
+        # When nothing has moved for REVIEW_AFTER_CALLS tool calls it asks
+        # for the strategy instead — through progress_note, so the model
+        # keeps acting; a text reply here would read as a final attempt.
         private_class_method def self.steer_final!(opts = {})
           return nil if opts[:nested] || opts[:no_tools]
 
           steer = Progress.finish_steer!(messages: opts[:messages])
           emit_task_summary(line: steer[:task_line], on_tool: opts[:on_tool]) if steer && steer[:task_line]
+          if steer.nil? && (notice = Progress.review_notice!(messages: opts[:messages]))
+            debug_progress(msg: "review notice: #{notice[0, 160]}")
+            line = Progress.task_line(decision: JSON.generate(code: 'REVIEW', error: notice[0, 120]))
+            emit_task_summary(line: line, on_tool: opts[:on_tool]) if line
+          end
           steer
+        end
+
+        # The ledger for this request: its environment facts from the start,
+        # and the strategy, facts and blockers of the run it continues.
+        private_class_method def self.begin_progress!(opts = {})
+          request = opts[:request]
+          session_id = opts[:session_id]
+          Progress.begin!(request: request, session_id: session_id)
+          Progress.note_environment!(facts: environment_facts)
+          Progress.resume_from!(session_id: session_id) if defined?(OpenGoal) && OpenGoal.resume?(request: request)
+        end
+
+        # What the harness knows about where its tools run, stated to the
+        # ledger once: the writable workspace, the shell, the default tool
+        # deadline and the toolset size. The model otherwise learns each of
+        # these by failing, and forgets them with the tool results.
+        private_class_method def self.environment_facts
+          facts = []
+          facts << "new files belong under #{PWN::AI::Sandbox.workspace} (the process cwd grants nothing)" if defined?(PWN::AI::Sandbox) && PWN::AI::Sandbox.respond_to?(:workspace)
+          if defined?(ToolGuard)
+            shell = ToolGuard.respond_to?(:shell_name) ? ToolGuard.shell_name.to_s : ''
+            facts << "shell is #{shell}#{' (POSIX sh: no bashisms)' if shell.end_with?('/sh')}" unless shell.empty?
+            facts << "default shell deadline #{ToolGuard.deadline_s(kind: :shell, payload: '')}s; pass timeout: for longer work, or job_run for anything unattended" if ToolGuard.respond_to?(:deadline_s)
+          end
+          facts
+        rescue StandardError
+          []
         end
 
         private_class_method def self.task_summary_flush!(opts = {})
@@ -2762,16 +2857,34 @@ module PWN
                 this\s+subnet|this\s+network|find\s+(?:for\s+me|me)|discover)\b/ix
           )
           return :recon_act if live || (req.match?(LIVE_RECON_RX) && !req.match?(HOWTO_RX))
-          return :howto if req.match?(HOWTO_RX)
+          return :howto if req.match?(HOWTO_RX) && !act_structure?(request: req)
           # Interrogative documentation without "how to"
           if req.match?(/\b(what\s+(?:flags?|options?|switches?)|usage|syntax)\b/i) &&
-             !req.match?(/\b(run|execute|scan|find|discover)\b/i)
+             !req.match?(/\b(run|execute|scan|find|discover)\b/i) && !act_structure?(request: req)
             return :howto
           end
 
           :act
         rescue StandardError
           :act
+        end
+
+        # Tokens only a request about a concrete place carries: a login, an
+        # address, a URL, a file path, a quoted or backticked name.
+        ACT_TARGET_RX = %r{\b[\w.+-]+@[a-z0-9][a-z0-9.-]*\b|\b(?:\d{1,3}\.){3}\d{1,3}\b|https?://|(?:(?<![.:/\w])/(?!/)|~/)[\w./-]+|`[^`]+`|\b(?:ssh|scp|rsync|sftp|telnet|mosh)\b}i
+        ACT_VERB_RX = /\b(?:run|launch|start|stop|restart|deploy|drive|play|connect|log\s*in|ssh|install|configure|set\s+up|build|compile|exploit|attack|probe|scan|fuzz|capture|record|monitor|watch|keep|hold|continue|resume|finish|complete|use|execute|open|write|create|fix|patch|kill|copy|upload|download|mount|flash|boot|reach|get\s+to|beat|clear|solve)\b/i
+
+        # A request with the structure of work — an act verb aimed at a
+        # concrete target — is :act however it is phrased. "show me how far
+        # you can get on host `node-a` over ssh" asks for the doing, not the
+        # explanation; a how-to is a question with no place to act on.
+        private_class_method def self.act_structure?(opts = {})
+          req = opts[:request].to_s
+          return false if req.length < 40 || !req.match?(ACT_TARGET_RX)
+
+          req.match?(ACT_VERB_RX) && req.scan(/[.!;\n]|\band\b|\bthen\b/i).length >= 2
+        rescue StandardError
+          false
         end
 
         # Pure how-to: one text-only chat (no tools, no plan_first, no task recon).
@@ -3407,10 +3520,44 @@ module PWN
         end
 
         private_class_method def self.debug_provider_hop(opts = {})
-          debug_progress(msg: "provider hop elapsed_s=#{opts.fetch(:elapsed).round(3)} exit=#{opts.fetch(:hop_exit)}")
+          stats = Thread.current[:pwn_last_hop_stats]
+          Thread.current[:pwn_last_hop_stats] = nil
+          line = "provider hop elapsed_s=#{opts.fetch(:elapsed).round(3)} exit=#{opts.fetch(:hop_exit)}"
+          line += " #{hop_stats_line(stats: stats)}" if stats.is_a?(Hash) && opts[:hop_exit] == 'returned'
+          debug_progress(msg: line)
           Metrics.note_engine_latency!(engine: active_engine, seconds: opts.fetch(:elapsed)) if opts[:hop_exit] == 'returned' && defined?(Metrics)
         rescue StandardError
           nil # A diagnostic failure must not retry the call or mask its unwind.
+        end
+
+        # What one hop cost in the provider's own numbers: prompt and output
+        # tokens, prompt tokens served from a cache (hosted engines), and the
+        # prefill/decode seconds a local engine reports. With a stable prefix
+        # a local engine's prefill covers only the new tokens, which shows as
+        # a prefill rate far above the hardware's real rate.
+        private_class_method def self.hop_stats(opts = {})
+          resp = opts[:response]
+          usage = opts[:usage].is_a?(Hash) ? opts[:usage] : {}
+          stats = {}
+          prompt = (usage[:prompt_tokens] || usage[:input_tokens]).to_i
+          output = (usage[:completion_tokens] || usage[:output_tokens]).to_i
+          stats[:prompt_tokens] = prompt if prompt.positive?
+          stats[:output_tokens] = output if output.positive?
+          cached = usage.dig(:prompt_tokens_details, :cached_tokens) || usage[:cache_read_input_tokens] || usage[:cached_tokens]
+          cached = resp.dig(:usage, :cache_read_input_tokens) if cached.nil? && resp[:usage].is_a?(Hash)
+          stats[:cached_tokens] = cached.to_i unless cached.nil?
+          prefill_ns = resp[:prompt_eval_duration].to_i
+          decode_ns = resp[:eval_duration].to_i
+          stats[:prefill_s] = (prefill_ns / 1e9).round(3) if prefill_ns.positive?
+          stats[:decode_s] = (decode_ns / 1e9).round(3) if decode_ns.positive?
+          stats[:prefill_tok_s] = (prompt / (prefill_ns / 1e9)).round if prefill_ns.positive? && prompt.positive?
+          stats
+        rescue StandardError
+          {}
+        end
+
+        private_class_method def self.hop_stats_line(opts = {})
+          Hash(opts[:stats]).map { |key, value| "#{key}=#{value}" }.join(' ')
         end
 
         private_class_method def self.run_turn(opts = {})
@@ -3578,7 +3725,7 @@ module PWN
           # line does not cost a second provider hop (70 s on a local model)
           # ahead of any tool. Without plan_first the task list is planned here.
           # The ledger starts before the Goal row so its checklist can be shown.
-          Progress.begin!(request: request)
+          begin_progress!(request: request, session_id: session_id)
           task_summary_plan!(state: ts_state, request: request, on_tool: on_tool) if defined?(TaskSummarizer) && !skip_compass && !will_plan
           refresh = -> { advisory_tools(state: ts_state, request: request, pool: pool, fallback: tools) }
           tools = refresh.call
@@ -3961,7 +4108,14 @@ module PWN
           else
             debug_progress(msg: "exception Loop.run #{e.class}: #{e.message}\n#{Array(e.backtrace).join("\n")}", keep_newlines: true, cap: 0)
           end
-          raise
+          # Work happened and the run cannot continue: the host says what was
+          # done and how to resume instead of losing it behind a stack trace.
+          # A provider that went away becomes that handoff; a harness defect
+          # still raises after the handoff is on the session.
+          handoff = handoff_or_raise!(error: e, tools_called: tools_called, nested: nested, session_id: opts[:session_id])
+          final_chars = handoff.length
+          debug_final_text!(text: handoff, debug: opts[:debug])
+          handoff
         ensure
           Thread.current[:pwn_artifact_contract] = prior_artifact_contract
           Thread.current[:pwn_active_steering_request] = prior_steering_request
@@ -3969,6 +4123,7 @@ module PWN
             Thread.current[:pwn_loop_active] = nil
             Progress.reset!
             Result.reset_budget!
+            Transcript.reset!
             Thread.current[:pwn_loop_nested] = nil
             Thread.current[:pwn_last_tool_body] = nil
           end

@@ -58,7 +58,16 @@ module PWN
         # to its global logger; use a request-local sink, never change global state.
         # Both explicit nils clear any Basic credentials inferred by RestClient.
         CREDENTIAL_HTTP = { user: nil, password: nil, verify_ssl: true, max_redirects: 0, log: Logger.new(nil) }.freeze
-        private_constant :CREDENTIAL_HTTP
+        REFRESH_GUIDANCE = 'The saved refresh token no longer renews this grant (rotated by another pwn process, revoked, or expired): ' \
+                           'run PWN::AI::Providers::OpenAI.obtain_oauth_bearer_token to enroll again, or set ai.providers.openai.key.'
+        # Reasoning effort values the Responses and Chat Completions APIs take,
+        # lowest to highest. The Codex model catalog can list a client-side
+        # level above them ("ultra": maximum reasoning plus the Codex client's
+        # own task delegation); on the wire that is the highest API level, and
+        # sending the catalog word is a 400 invalid_value on every hop.
+        API_REASONING_EFFORTS = %w[none minimal low medium high xhigh max].freeze
+        REASONING_EFFORT_ALIASES = { 'ultra' => 'max' }.freeze
+        private_constant :CREDENTIAL_HTTP, :REFRESH_GUIDANCE, :API_REASONING_EFFORTS, :REASONING_EFFORT_ALIASES
 
         private_class_method def self.https_endpoint!(opts = {})
           uri = URI.parse(opts[:uri].to_s)
@@ -316,32 +325,144 @@ module PWN
           store_oauth_grant!(oauth: opts, configured: configured, data: data, registration: registration, previous_refresh: refresh_token, deadline: deadline)
           data.fetch('access_token')
         rescue RestClient::ExceptionWithResponse => e
-          raise "OpenAI OAuth refresh failed (HTTP #{e.http_code}).", cause: nil
+          raise "OpenAI OAuth refresh failed (HTTP #{e.http_code}#{oauth_error_code(body: e.response&.body)}).", cause: nil
         end
 
-        # Mirror refreshed OAuth material into PWN::Config::Env[:ai][:providers][:openai][:oauth].
-        # Nested Env hashes are mutable even when PWN::Config::Env itself is frozen.
+        # Only the bare OAuth error code of a refused grant is published
+        # (invalid_grant: rotated or revoked refresh token); never the body.
+        private_class_method def self.oauth_error_code(opts = {})
+          data = JSON.parse(opts[:body].to_s)
+          return '' unless data.is_a?(Hash)
+
+          code = data['error']
+          code = code['code'] || code['type'] if code.is_a?(Hash)
+          code = code.to_s[/\A[a-z][a-z0-9_]{0,63}\z/i]
+          code ? ", #{code}" : ''
+        rescue StandardError
+          ''
+        end
+
+        # One renewal at a time for this process, never with a refresh token
+        # another holder already rotated: a newer copy of the grant in the
+        # live configuration (another thread) or the vault (another pwn
+        # process) is adopted first — its usable bearer instead of a second
+        # refresh, else its rotated refresh token for ours. After a refusal
+        # the vault is read once more and a rotation that landed in between
+        # is adopted; otherwise the refusal stands.
+        private_class_method def self.renew_oauth_bearer(opts = {})
+          oauth = opts[:oauth]
+          PWN::AI::ProviderAuth.refresh_lock(engine: :openai) do
+            # Another thread may have renewed this very mapping while we waited.
+            return oauth[:bearer_token] if usable_bearer?(oauth: oauth)
+
+            adopted = adopt_fresher_grant!(oauth: oauth)
+            return adopted[:bearer] if adopted&.dig(:bearer)
+
+            before = oauth[:refresh_token]
+            begin
+              bearer = refresh_oauth_bearer_token(oauth)
+              oauth_debug(msg: "refresh ok (rotated=#{oauth[:refresh_token] != before} expires_at=#{oauth[:expires_at].inspect})")
+              bearer
+            rescue ArgumentError
+              raise
+            rescue StandardError => e
+              oauth_debug(msg: "refresh refused: #{e.message}")
+              adopted = adopt_fresher_grant!(oauth: oauth, force: true)
+              raise unless adopted
+              return adopted[:bearer] if adopted[:bearer]
+
+              # A rotation another holder saved in between: once more with its token.
+              refresh_oauth_bearer_token(oauth)
+            end
+          end
+        end
+
+        private_class_method def self.usable_bearer?(opts = {})
+          oauth = opts[:oauth]
+          oauth_credential?(value: oauth[:bearer_token]) && !oauth_token_expiring?(token: oauth[:bearer_token], expires_at: oauth[:expires_at])
+        end
+
+        # { bearer: token } when a newer copy of this grant still has a usable
+        # bearer, { bearer: nil } when a newer copy only lends its rotated
+        # refresh token to the caller's mapping, nil when no copy is newer.
+        private_class_method def self.adopt_fresher_grant!(opts = {})
+          oauth = opts[:oauth]
+          registration = request_registration(configured: oauth, supplied: {})
+          sources = {}
+          if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
+            live = PWN::Config::Env.dig(:ai, :providers, :openai)
+            sources['the live configuration'] = PWN::AI::ProviderAuth.options(live) if live.is_a?(Hash)
+          end
+          vault = PWN::AI::ProviderAuth.vault_oauth(engine: :openai, force: opts[:force])
+          sources['the vault'] = vault[:oauth] if vault
+          grant = PWN::AI::ProviderAuth.fresher_grant(
+            current: oauth, candidates: sources.values,
+            same_grant: ->(row) { same_grant?(row: row, registration: registration) },
+            usable: ->(row) { usable_bearer?(oauth: row) }
+          )
+          return nil unless grant
+
+          fresh = grant[:oauth].slice(:bearer_token, :refresh_token, :id_token, :account_id).select { |_, value| oauth_credential?(value: value) }
+          fresh[:expires_at] = grant[:oauth][:expires_at] unless grant[:oauth][:expires_at].nil?
+          update = { oauth: fresh, registration: registration, previous_refresh: oauth[:refresh_token], clear_expiry: !fresh.key?(:expires_at) }
+          merge_oauth_fields!(**update, target: oauth, partial: true)
+          sync_oauth_into_env(**update)
+          origin = sources.find { |_, row| row.equal?(grant[:oauth]) }&.first
+          oauth_debug(msg: "adopted a #{grant[:usable] ? 'usable bearer' : 'rotated refresh token'} from #{origin}")
+          { bearer: (fresh[:bearer_token] if grant[:usable]) }
+        rescue StandardError
+          nil
+        end
+
+        private_class_method def self.same_grant?(opts = {})
+          row = opts[:row]
+          return false unless row.is_a?(Hash)
+          return row[:grant_registration] == opts[:registration] if row.key?(:grant_registration)
+
+          oauth_registration(registration_fields(row)) == opts[:registration]
+        rescue StandardError
+          false
+        end
+
+        # The RN debug log carries the renewal story without any token.
+        private_class_method def self.oauth_debug(opts = {})
+          return unless defined?(PWN::Log::Log) && PWN::Log::Log.respond_to?(:debug_enabled?) && PWN::Log::Log.debug_enabled?
+
+          PWN::Log::Log.progress(msg: "openai oauth #{opts[:msg]}", which_self: self)
+        rescue StandardError
+          nil
+        end
+
+        # Mirror refreshed OAuth material into the request's runtime copy AND
+        # PWN::Config::Env[:ai][:providers][:openai][:oauth]: the runtime for
+        # the rest of this request, the live Env for other threads and the
+        # next request, which snapshots it. A rotated refresh token left in
+        # only one copy is an HTTP 400 for the other. Nested Env hashes are
+        # mutable even when PWN::Config::Env itself is frozen.
         private_class_method def self.sync_oauth_into_env(opts = {})
           oauth = opts[:oauth]
           return false unless oauth.is_a?(Hash)
 
+          synced = false
           if (runtime = Thread.current[:pwn_request_runtime])
             # A request owns its client and issuer; do not replace them with one-off call options.
             live = PWN::AI::ProviderAuth.options(runtime.provider_config(:openai))
-            return runtime.update_provider_oauth(:openai, merge_oauth_fields!(**opts, target: live))
+            synced = runtime.update_provider_oauth(:openai, merge_oauth_fields!(**opts, target: live))
           end
-          return false unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
+          return synced unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
 
           engine = PWN::Config::Env.dig(:ai, :providers, :openai)
-          return false unless engine.is_a?(Hash)
+          return synced unless engine.is_a?(Hash)
 
           live = engine[:oauth]
           live = engine[:oauth] = PWN::AI::ProviderAuth.options(engine) unless live.is_a?(Hash)
+          # A request-scoped registration never rewrites the console's own.
+          return synced if runtime && oauth_registration(registration_fields(live.fetch(:grant_registration, {})).merge(registration_fields(live))) != opts.fetch(:registration)
 
           merge_oauth_fields!(**opts, target: live)
           true
         rescue StandardError
-          false
+          synced || false
         end
 
         # Persist refreshed OpenAI OAuth tokens into the encrypted pwn.yaml using
@@ -384,6 +505,7 @@ module PWN
 
             merge_oauth_fields!(**opts, target: vault_oauth)
           end
+          PWN::AI::ProviderAuth.vault_seen!(engine: :openai)
 
           true
         rescue StandardError => e
@@ -500,11 +622,11 @@ module PWN
 
           if token.nil? && oauth_credential?(value: oauth[:refresh_token])
             begin
-              token = refresh_oauth_bearer_token(oauth)
+              token = renew_oauth_bearer(oauth: oauth)
             rescue ArgumentError
               raise # Invalid grant endpoints/configuration must fail before other I/O.
-            rescue StandardError
-              warn '[!] OpenAI OAuth refresh failed.' unless opts[:quiet]
+            rescue StandardError => e
+              warn "[!] OpenAI OAuth refresh failed (#{e.message}). #{REFRESH_GUIDANCE}" unless opts[:quiet]
             end
           end
 
@@ -575,6 +697,7 @@ module PWN
           spin = PWN::Log::TTYSpinner.start if spinner
 
           retry_count = 0
+          effort_retried = false
           begin
             case http_method
             when :delete, :get
@@ -621,6 +744,21 @@ module PWN
               raise @@logger.error("Unsupported HTTP Method #{http_method} for #{self} Plugin")
             end
             oauth_responses ? parse_responses(raw: decode_responses_stream(response: response)).to_json : response
+          rescue RestClient::BadRequest => e
+            # The API names the reasoning levels this model takes; one retry
+            # with the nearest accepted level, remembered for the process and
+            # corrected in the stored setting, instead of a 400 on every hop.
+            correction = effort_retried ? nil : reasoning_effort_correction(error: e, effort: body_reasoning_effort(http_body: http_body))
+            raise e unless correction
+
+            effort_retried = true
+            replace_body_reasoning_effort!(http_body: http_body, effort: correction[:to])
+            remember_reasoning_effort!(model: http_body[:model], **correction)
+            PWN::AI::HttpRetry.report_event(
+              label: 'openai', which_self: self, quiet: opts[:quiet], http_method: http_method, rest_call: rest_call,
+              extra: "reasoning effort #{correction[:from].inspect} is not accepted for #{http_body[:model]}; using #{correction[:to].inspect} from now on"
+            )
+            retry
           rescue RestClient::TooManyRequests => e
             retry_count += 1
             quota = PWN::AI::HttpRetry.quota_exhausted?(error: e)
@@ -797,7 +935,7 @@ module PWN
           http_body[:tool_choice] = opts[:tool_choice] if opts[:tool_choice]
 
           endpoint = api_endpoint(model: model, tools: opts[:tools])
-          effort = opts[:reasoning_effort] || engine[:reasoning_effort]
+          effort = wire_reasoning_effort(effort: opts[:reasoning_effort] || engine[:reasoning_effort], model: model)
           http_body[:reasoning_effort] = effort if reasoning && !effort.to_s.empty?
           if endpoint == 'responses'
             http_body = responses_http_body(
@@ -843,6 +981,101 @@ module PWN
         private_class_method def self.reasoning_model?(opts = {})
           m = opts[:model].to_s.downcase
           m.start_with?('o1', 'o3', 'o4', 'o5', 'gpt-5', 'gpt-6') || m.include?('reason') || m.include?('astra')
+        end
+
+        # The effort value the API receives for a configured or selected one:
+        # a catalog alias folds into its API level; a level the API refused
+        # for this model earlier in the process is replaced by the accepted one.
+        private_class_method def self.wire_reasoning_effort(opts = {})
+          effort = opts[:effort].to_s.strip.downcase
+          return effort if effort.empty?
+
+          override = reasoning_effort_overrides[[opts[:model].to_s, effort]]
+          return override if override
+
+          REASONING_EFFORT_ALIASES.fetch(effort, effort)
+        end
+
+        private_class_method def self.reasoning_effort_overrides
+          @reasoning_effort_overrides ||= {}
+        end
+
+        # Catalog levels the API takes, in API order, each client-only level
+        # folded into its wire value so the operator is offered what works.
+        private_class_method def self.api_reasoning_efforts(opts = {})
+          levels = Array(opts[:efforts]).map { |effort| wire_reasoning_effort(effort: effort) }
+          API_REASONING_EFFORTS & levels
+        end
+
+        # A 400 invalid_value on reasoning.effort names the values the model
+        # takes. Pick the nearest accepted level at or below the requested
+        # one (else the lowest), remember it for this model, and correct the
+        # stored setting so the next request does not pay the same 400.
+        private_class_method def self.reasoning_effort_correction(opts = {})
+          error = opts[:error]
+          body = JSON.parse(error.response&.body.to_s)
+          detail = body.is_a?(Hash) ? body['error'] : nil
+          return nil unless detail.is_a?(Hash) && detail['param'].to_s == 'reasoning.effort' && detail['code'].to_s == 'invalid_value'
+
+          requested = opts[:effort].to_s
+          supported = detail['message'].to_s.scan(/'([a-z]+)'/).flatten.uniq - [requested]
+          supported = API_REASONING_EFFORTS & supported
+          return nil if requested.empty? || supported.empty?
+
+          rank = API_REASONING_EFFORTS.index(REASONING_EFFORT_ALIASES.fetch(requested, requested)) || API_REASONING_EFFORTS.length
+          replacement = supported.reverse.find { |level| API_REASONING_EFFORTS.index(level) <= rank } || supported.first
+          { from: requested, to: replacement }
+        rescue JSON::ParserError
+          nil
+        end
+
+        private_class_method def self.remember_reasoning_effort!(opts = {})
+          model = opts[:model].to_s
+          from = opts[:from].to_s
+          to = opts[:to].to_s
+          reasoning_effort_overrides[[model, from]] = to
+          return unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
+
+          engine = PWN::Config::Env.dig(:ai, :providers, :openai)
+          return unless engine.is_a?(Hash) && engine[:reasoning_effort].to_s == from
+
+          engine[:reasoning_effort] = to
+          persist_reasoning_effort!(from: from, to: to)
+        rescue StandardError
+          nil
+        end
+
+        # The stored value was never valid for the API: correct it in the
+        # vault the process loaded so every later process starts right.
+        private_class_method def self.persist_reasoning_effort!(opts = {})
+          driver = PWN::Config::Env[:driver_opts]
+          return false unless driver.is_a?(Hash) && File.file?(driver[:pwn_env_path].to_s)
+
+          PWN::Vault.update(file: driver[:pwn_env_path], decryptor_file: driver[:pwn_dec_path]) do |cfg|
+            slot = cfg.dig(:ai, :providers, :openai)
+            return false unless slot.is_a?(Hash) && slot[:reasoning_effort].to_s == opts[:from].to_s
+
+            slot[:reasoning_effort] = opts[:to].to_s
+          end
+          PWN::AI::ProviderAuth.vault_seen!(engine: :openai)
+          true
+        rescue StandardError
+          false
+        end
+
+        # The effort a request body carries, wherever this body keeps it.
+        private_class_method def self.body_reasoning_effort(opts = {})
+          body = opts[:http_body]
+          return nil unless body.is_a?(Hash)
+
+          body.dig(:reasoning, :effort) || body[:reasoning_effort]
+        end
+
+        private_class_method def self.replace_body_reasoning_effort!(opts = {})
+          body = opts[:http_body]
+          body[:reasoning][:effort] = opts[:effort] if body[:reasoning].is_a?(Hash)
+          body[:reasoning_effort] = opts[:effort] if body.key?(:reasoning_effort)
+          body
         end
 
         private_class_method def self.responses_api?(opts = {})
@@ -914,7 +1147,7 @@ module PWN
           elsif !tc.to_s.empty?
             body[:tool_choice] = tc
           end
-          effort = opts[:reasoning_effort].to_s
+          effort = wire_reasoning_effort(effort: opts[:reasoning_effort], model: model)
           body[:reasoning] = { effort: effort, summary: 'auto' } unless effort.empty? || (effort == 'none' && model.to_s.start_with?('gpt-6-astra'))
           body
         end
@@ -1130,7 +1363,7 @@ module PWN
           }
           # Reasoning models reject sampler params (temperature, top_p, etc.)
           http_body[:temperature] = temp unless reasoning
-          effort = opts[:reasoning_effort].to_s
+          effort = wire_reasoning_effort(effort: opts[:reasoning_effort], model: model)
           if reasoning && !effort.empty?
             http_body[:reasoning_effort] = effort == 'none' ? 'minimal' : effort
           end

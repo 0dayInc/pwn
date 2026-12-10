@@ -193,6 +193,14 @@ describe PWN::Runtime::REPL do # rubocop:disable Metrics/BlockLength
       expect(ollama[:default]).to eq('medium')
     end
 
+    it 'offers only the reasoning levels the OpenAI API takes when the Codex catalog lists a client-side level' do
+      levels = %w[low medium high xhigh max ultra].map { |effort| { effort: effort, description: effort } }
+      allow(PWN::AI::Providers::OpenAI).to receive(:get_models).and_return(data: [{ id: 'gpt-6-astra', supported_reasoning_levels: levels, default_reasoning_level: 'ultra' }])
+      selection = described_class.pwn_ai_reasoning_selection(engine: 'openai', model: 'gpt-6-astra')
+      expect(selection[:efforts]).to eq(%w[low medium high xhigh max])
+      expect(selection[:default]).to eq('max')
+    end
+
     it 'cancels without changing any configuration or persisting' do
       PWN::Config::Env[:ai] = { active: 'ollama', providers: { ollama: { model: 'old' }, grok: { model: 'old', reasoning_effort: 'high' } } }
       before = Marshal.dump(PWN::Config::Env[:ai])

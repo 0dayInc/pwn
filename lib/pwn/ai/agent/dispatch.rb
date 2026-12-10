@@ -618,7 +618,7 @@ module PWN
         ].freeze
 
         STORE_TOOLS = %w[
-          memory_remember mistakes_record mistakes_resolve
+          memory_remember progress_note mistakes_record mistakes_resolve
           learning_note_outcome skill_create skill_add_reference skills_update
         ].freeze
 

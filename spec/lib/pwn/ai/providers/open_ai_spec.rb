@@ -753,6 +753,54 @@ describe PWN::AI::Providers::OpenAI do
     expect(body[:reasoning]).to include(effort: 'none')
   end
 
+  # The Codex catalog advertised "ultra" (maximum reasoning plus the Codex
+  # client's own task delegation) for a model; the API refused it on every
+  # hop with 400 invalid_value and the mission ended before its first tool.
+  it 'sends the API level for a catalog-only reasoning effort' do
+    body = described_class.send(:responses_http_body, model: 'gpt-6.2-astra', messages: [], reasoning_effort: 'ultra')
+    expect(body[:reasoning]).to include(effort: 'max')
+    expect(described_class.send(:api_reasoning_efforts, efforts: %w[ultra max xhigh low bogus])).to eq(%w[low xhigh max])
+  end
+
+  it 'retries once with the level the API names after a 400 invalid_value on reasoning.effort, then remembers and persists it' do
+    oauth_home = Dir.mktmpdir('pwn-openai-effort')
+    vault = File.join(oauth_home, 'pwn.yaml')
+    key = Base64.strict_encode64('k' * 32)
+    iv = Base64.strict_encode64('i' * 16)
+    File.write("#{vault}.decryptor", YAML.dump(key: key, iv: iv))
+    File.write(vault, YAML.dump(ai: { providers: { openai: { model: 'gpt-5.5', reasoning_effort: 'xhigh' } } }))
+    PWN::Vault.encrypt(file: vault, key: key, iv: iv)
+    stub_const('PWN::Config::Env', { ai: { providers: { openai: { key: 'fixture-key', model: 'gpt-5.5', reasoning_effort: 'xhigh' } } },
+                                     driver_opts: { pwn_env_path: vault, pwn_dec_path: "#{vault}.decryptor" } })
+    allow(Netrc).to receive(:read).and_return(Hash.new { %w[unused-user unused-password] })
+    allow(PWN::HTTP::TransparentBrowser).to receive(:open).with(browser_type: :rest).and_return(browser: RestClient)
+    requests = []
+    refusal = { error: { message: "Invalid value: 'xhigh'. Supported values are: 'low', 'medium', and 'high'.", type: 'invalid_request_error', param: 'reasoning.effort', code: 'invalid_value' } }
+    allow(RestClient::Request).to receive(:execute) do |request|
+      requests << JSON.parse(request[:payload], symbolize_names: true)
+      raise RestClient::BadRequest.new(double(code: 400, body: refusal.to_json), 400) if requests.length == 1
+
+      double(body: { id: 'fixture' }.to_json)
+    end
+
+    response = described_class.send(:open_ai_rest_call, http_method: :post, rest_call: 'chat/completions', quiet: true, http_body: { model: 'gpt-5.5', messages: [], reasoning_effort: 'xhigh' })
+    expect(JSON.parse(response.body)).to eq('id' => 'fixture')
+    expect(requests.map { |body| body[:reasoning_effort] }).to eq(%w[xhigh high])
+    expect(PWN::Config::Env.dig(:ai, :providers, :openai, :reasoning_effort)).to eq('high')
+    saved = PWN::Vault.dump(file: vault, key: key, iv: iv)
+    expect(saved.dig(:ai, :providers, :openai, :reasoning_effort)).to eq('high')
+    expect(described_class.send(:wire_reasoning_effort, effort: 'xhigh', model: 'gpt-5.5')).to eq('high'), 'the process remembers the accepted level'
+    expect(described_class.send(:wire_reasoning_effort, effort: 'xhigh', model: 'gpt-6-astra')).to eq('xhigh'), 'other models keep their own vocabulary'
+
+    # A second refusal for another reason is not retried as an effort problem.
+    other = { error: { message: 'Unsupported parameter', type: 'invalid_request_error', param: 'temperature', code: 'unsupported_parameter' } }
+    allow(RestClient::Request).to receive(:execute).and_raise(RestClient::BadRequest.new(double(code: 400, body: other.to_json), 400))
+    expect { described_class.send(:open_ai_rest_call, http_method: :post, rest_call: 'chat/completions', quiet: true, http_body: { model: 'gpt-5.5', messages: [] }) }.to raise_error(RestClient::BadRequest)
+  ensure
+    described_class.send(:reasoning_effort_overrides).clear
+    FileUtils.remove_entry(oauth_home) if oauth_home && File.directory?(oauth_home)
+  end
+
   it 'treats gpt-5 family as reasoning models' do
     expect(described_class.send(:reasoning_model?, model: 'gpt-5.5')).to eq(true)
     expect(described_class.send(:reasoning_model?, model: 'gpt-5-mini')).to eq(true)
@@ -908,5 +956,68 @@ describe PWN::AI::Providers::OpenAI do
     expect(src).to include('max_completion_tokens')
     rest = File.read(described_class.method(:chat).source_location.first)
     expect(rest).to include('quota_exhausted?')
+  end
+end
+
+# A Codex refresh token is single-use. The grant a hop renews must be the
+# grant the next hop reads — in the request runtime, in the live
+# configuration other threads and the next request snapshot — and a copy
+# another holder renewed is adopted instead of refreshing with a consumed
+# token.
+RSpec.describe PWN::AI::Providers::OpenAI, 'OAuth renewal across copies of one grant' do
+  include_context 'OpenAI offline device provider'
+
+  let(:expired) { default_registration.merge(grant_registration: default_registration, bearer_token: 'stale-bearer', refresh_token: 'stale-refresh', expires_at: 1_700_000_000 - 10) }
+  let(:catalog) { { object: 'list', data: [{ id: 'fixture-model' }] } }
+
+  def runtime_with(oauth)
+    runtime = PWN::AI::Agent::RequestRuntime.new(
+      request: 'fixture', session_id: 'openai-renewal', artifact_root: @oauth_home, trace: false,
+      provider_config: { active: :openai, providers: { openai: { model: 'fixture', oauth: Marshal.load(Marshal.dump(oauth)) } } }
+    )
+    Thread.current[:pwn_request_runtime] = runtime
+    runtime
+  end
+
+  before do
+    @now = 1_700_000_000
+    allow(Time).to receive(:now) { Time.at(@now) }
+    allow(described_class).to receive(:persist_oauth_to_vault).and_return(false)
+  end
+
+  after { Thread.current[:pwn_request_runtime] = nil }
+
+  it 'lands a rotated grant where the next hop reads it, in the runtime and the live configuration' do
+    runtime = runtime_with(expired)
+    provider_replies({ access_token: 'rotated-bearer', refresh_token: 'rotated-refresh', expires_in: 3600 }, catalog.to_json)
+    expect(described_class.get_models(non_interactive: true)[:data].map { |row| row[:id] }).to eq(['fixture-model'])
+    refresh = @requests.first
+    expect(JSON.parse(refresh[:payload])).to include('grant_type' => 'refresh_token', 'refresh_token' => 'stale-refresh')
+    expect(@requests.last[:headers][:authorization] || @requests.last[:headers]['Authorization']).to eq('Bearer rotated-bearer')
+    expect(runtime.provider_config(:openai)[:oauth]).to include(bearer_token: 'rotated-bearer', refresh_token: 'rotated-refresh')
+    expect(PWN::Config::Env.dig(:ai, :providers, :openai, :oauth)).to include(bearer_token: 'rotated-bearer', refresh_token: 'rotated-refresh')
+
+    @now += 3600
+    provider_replies({ access_token: 'third-bearer', refresh_token: 'third-refresh', expires_in: 3600 }, catalog.to_json)
+    described_class.get_models(non_interactive: true)
+    expect(JSON.parse(@requests.first[:payload])['refresh_token']).to eq('rotated-refresh')
+  end
+
+  it 'adopts the bearer the live configuration already renewed instead of refreshing again' do
+    runtime = runtime_with(expired)
+    PWN::Config::Env[:ai][:providers][:openai][:oauth] = expired.merge(bearer_token: 'live-bearer', refresh_token: 'live-refresh', expires_at: @now + 3000)
+    provider_replies(catalog.to_json)
+    described_class.get_models(non_interactive: true)
+    expect(@requests.map { |request| request[:method] }).to eq([:get])
+    expect(runtime.provider_config(:openai)[:oauth]).to include(bearer_token: 'live-bearer', refresh_token: 'live-refresh')
+  end
+
+  it 'names the OAuth error code of a refusal without the provider body' do
+    runtime_with(expired)
+    provider_replies(http_failure(400, { error: 'invalid_grant', error_description: 'private-fixture' }))
+    expect { described_class.refresh_oauth_bearer_token(refresh_token: 'stale-refresh') }.to raise_error(RuntimeError) do |e|
+      expect(e.message).to include('HTTP 400, invalid_grant')
+      expect(e.message).not_to include('private-fixture')
+    end
   end
 end

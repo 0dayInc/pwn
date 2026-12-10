@@ -144,8 +144,10 @@ module PWN
         # request trace includes form secrets and the entire Authorization header.
         CREDENTIAL_HTTP = { verify_ssl: true, max_redirects: 0, log: Logger.new(nil) }.freeze
         REGISTRATION_MISMATCH = 'Saved Grok OAuth credentials do not match this registration. Check the client ID and token endpoint before enrolling again.'
+        REFRESH_GUIDANCE = 'The saved refresh token no longer renews this grant (rotated by another pwn process, revoked, or expired): ' \
+                           'run PWN::AI::Providers::Grok.obtain_oauth_bearer_token to enroll again, or set ai.providers.grok.key.'
         class OAuthError < RuntimeError; end
-        private_constant :CREDENTIAL_HTTP, :OAuthError, :REGISTRATION_MISMATCH
+        private_constant :CREDENTIAL_HTTP, :OAuthError, :REGISTRATION_MISMATCH, :REFRESH_GUIDANCE
 
         private_class_method def self.configured_oauth
           engine = PWN::AI::HttpRetry.provider_config(engine: :grok)
@@ -284,13 +286,29 @@ module PWN
             return data if opts[:poll] && response.code == 400 && !data.key?('access_token') && %w[authorization_pending slow_down access_denied expired_token].include?(data['error'])
           end
 
-          raise OAuthError, "Invalid xAI OAuth #{stage} response (HTTP #{response.code})."
+          raise OAuthError, "Invalid xAI OAuth #{stage} response (HTTP #{response.code}#{oauth_error_detail(data: data)})."
         rescue JSON::ParserError
           raise OAuthError, "Invalid xAI OAuth #{stage} response (HTTP #{response.code}).", cause: nil
         rescue Timeout::Error, RestClient::Exceptions::Timeout
           raise OAuthError, "xAI OAuth #{stage} request timed out.", cause: nil
         rescue RestClient::Exception, SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError
           raise OAuthError, "xAI OAuth #{stage} request failed.", cause: nil
+        end
+
+        # The OAuth error code is the diagnosis of a refused grant
+        # (invalid_grant: a rotated or revoked refresh token; invalid_client:
+        # the registration). Only a bare code from the RFC vocabulary is
+        # published; the description and the rest of the body never are.
+        private_class_method def self.oauth_error_detail(opts = {})
+          data = opts[:data]
+          return '' unless data.is_a?(Hash)
+
+          code = data['error']
+          code = code['code'] || code['type'] if code.is_a?(Hash)
+          code = code.to_s[/\A[a-z][a-z0-9_]{0,63}\z/i]
+          code ? ", #{code}" : ''
+        rescue StandardError
+          ''
         end
 
         private_class_method def self.store_oauth_grant(opts = {})
@@ -357,6 +375,95 @@ module PWN
           end
         end
 
+        # One renewal at a time for this process, and never with a refresh
+        # token another holder already rotated. Before the network: the live
+        # configuration (another thread) and the vault (another pwn process)
+        # may hold a newer copy of this grant — a usable bearer is adopted
+        # instead of a second refresh; a newer rotated refresh token replaces
+        # ours. After a refusal: the vault is read once more, since the
+        # rotation may have landed between our read and the request.
+        private_class_method def self.renew_oauth_bearer(opts = {})
+          oauth = opts[:oauth]
+          PWN::AI::ProviderAuth.refresh_lock(engine: :grok) do
+            # Another thread may have renewed this very mapping while we waited.
+            return oauth[:bearer_token] if usable_bearer?(oauth: oauth)
+
+            adopted = adopt_fresher_grant!(oauth: oauth)
+            return adopted[:bearer] if adopted&.dig(:bearer)
+
+            before = oauth[:refresh_token]
+            begin
+              bearer = refresh_oauth_bearer_token(oauth)
+              oauth_debug(msg: "refresh ok (rotated=#{oauth[:refresh_token] != before} expires_at=#{oauth[:expires_at].inspect})")
+              bearer
+            rescue OAuthError => e
+              oauth_debug(msg: "refresh refused: #{e.message}")
+              adopted = adopt_fresher_grant!(oauth: oauth, force: true)
+              raise unless adopted
+              return adopted[:bearer] if adopted[:bearer]
+
+              # A rotation another holder saved in between: once more with its token.
+              refresh_oauth_bearer_token(oauth)
+            end
+          end
+        end
+
+        private_class_method def self.usable_bearer?(opts = {})
+          oauth = opts[:oauth]
+          oauth_token?(value: oauth[:bearer_token]) && !oauth_token_expiring?(token: oauth[:bearer_token], expires_at: oauth[:expires_at])
+        end
+
+        # { bearer: token } when a newer copy of this grant still has a usable
+        # bearer, { bearer: nil } when a newer copy only lends its rotated
+        # refresh token to the caller's mapping, nil when no copy is newer.
+        private_class_method def self.adopt_fresher_grant!(opts = {})
+          oauth = opts[:oauth]
+          registration = oauth_registration(oauth)
+          sources = {}
+          if defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
+            live = PWN::Config::Env.dig(:ai, :providers, :grok)
+            sources['the live configuration'] = PWN::AI::ProviderAuth.options(live) if live.is_a?(Hash)
+          end
+          vault = PWN::AI::ProviderAuth.vault_oauth(engine: :grok, force: opts[:force])
+          sources['the vault'] = vault[:oauth] if vault
+          grant = PWN::AI::ProviderAuth.fresher_grant(
+            current: oauth, candidates: sources.values,
+            same_grant: ->(row) { same_grant?(row: row, registration: registration) },
+            usable: ->(row) { usable_bearer?(oauth: row) }
+          )
+          return nil unless grant
+
+          fields = grant[:oauth].slice(:bearer_token, :refresh_token, :expires_at).select { |_, value| real_config_value?(value: value.to_s) }
+          update = { oauth: fields, registration: registration, clear_expiry: fields[:expires_at].nil? }
+          merge_oauth_fields(update.merge(target: oauth, caller: true))
+          sync_oauth_into_env(update)
+          origin = sources.find { |_, row| row.equal?(grant[:oauth]) }&.first
+          oauth_debug(msg: "adopted a #{grant[:usable] ? 'usable bearer' : 'rotated refresh token'} from #{origin}")
+          { bearer: (fields[:bearer_token] if grant[:usable]) }
+        rescue StandardError
+          nil
+        end
+
+        private_class_method def self.same_grant?(opts = {})
+          row = opts[:row]
+          registration = opts[:registration]
+          return false unless row.is_a?(Hash)
+          return row[:grant_registration] == registration if row.key?(:grant_registration)
+
+          oauth_registration(row) == registration
+        rescue ArgumentError
+          false
+        end
+
+        # The RN debug log carries the renewal story without any token.
+        private_class_method def self.oauth_debug(opts = {})
+          return unless defined?(PWN::Log::Log) && PWN::Log::Log.respond_to?(:debug_enabled?) && PWN::Log::Log.debug_enabled?
+
+          PWN::Log::Log.progress(msg: "grok oauth #{opts[:msg]}", which_self: self)
+        rescue StandardError
+          nil
+        end
+
         # Supported Method Parameters::
         # access_token = PWN::AI::Providers::Grok.refresh_oauth_bearer_token(
         #   refresh_token: 'required - xAI OAuth refresh_token',
@@ -388,28 +495,33 @@ module PWN
           data['access_token']
         end
 
-        # Mirror refreshed OAuth material into PWN::Config::Env[:ai][:providers][:grok][:oauth].
-        # Nested Env hashes are mutable even when PWN::Config::Env itself is frozen.
+        # Mirror refreshed OAuth material into the request's runtime copy AND
+        # PWN::Config::Env[:ai][:providers][:grok][:oauth]. Both hold this
+        # grant: the runtime for the rest of this request, the live Env for
+        # every other thread and the next request, which snapshots it. A
+        # rotated refresh token left in only one of them is an HTTP 400 for
+        # the other. Nested Env hashes are mutable even when Env is frozen.
         private_class_method def self.sync_oauth_into_env(opts = {})
           oauth = opts[:oauth]
           return false unless oauth.is_a?(Hash)
 
+          synced = false
           if (runtime = Thread.current[:pwn_request_runtime])
             # The runtime replaces the whole mapping; update only a compatible registration.
             live = PWN::AI::ProviderAuth.options(runtime.provider_config(:grok))
-            return false unless merge_oauth_fields(opts.merge(target: live))
-
-            return runtime.update_provider_oauth(:grok, live)
+            synced = merge_oauth_fields(opts.merge(target: live)) ? runtime.update_provider_oauth(:grok, live) : false
           end
-          return false unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
+          return synced unless defined?(PWN::Config::Env) && PWN::Config::Env.is_a?(Hash)
 
           engine = PWN::Config::Env.dig(:ai, :providers, :grok)
-          return false unless engine.is_a?(Hash)
+          return synced unless engine.is_a?(Hash)
 
           live = engine[:oauth]
           live = engine[:oauth] = PWN::AI::ProviderAuth.options(engine) unless live.is_a?(Hash)
+          # A request-scoped registration never rewrites the console's own.
+          return synced if runtime && oauth_registration(live) != opts.fetch(:registration)
 
-          merge_oauth_fields(opts.merge(target: live))
+          merge_oauth_fields(opts.merge(target: live)) || synced
         rescue StandardError
           false
         end
@@ -454,6 +566,7 @@ module PWN
             # Exit the transaction before publication if this vault belongs to a different registration.
             return false unless merge_oauth_fields(opts.merge(target: vault_oauth))
           end
+          PWN::AI::ProviderAuth.vault_seen!(engine: :grok)
 
           true
         rescue StandardError => e
@@ -601,11 +714,12 @@ module PWN
 
           if token.nil? && real_config_value?(value: oauth[:refresh_token])
             begin
-              token = refresh_oauth_bearer_token(oauth)
-            rescue OAuthError
-              raise unless real_config_value?(value: engine[:key]) || (interactive && oauth[:enroll] == true)
+              token = renew_oauth_bearer(oauth: oauth)
+            rescue OAuthError => e
+              fallback = real_config_value?(value: engine[:key]) || (interactive && oauth[:enroll] == true)
+              raise OAuthError, "#{e.message} #{REFRESH_GUIDANCE}", cause: nil unless fallback
 
-              warn '[!] Grok OAuth refresh failed; trying the configured fallback.'
+              warn "[!] Grok OAuth refresh failed (#{e.message}); trying the configured fallback."
             end
           end
 

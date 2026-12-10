@@ -181,8 +181,9 @@ describe PWN::AI::Agent::Result do
   # a 32-byte preview: a 4.5 KB curl result took 142 artifact_read calls and
   # the mission stalled blind. Pages and previews must stay usable while every
   # read envelope and spill summary still fits the inline budget, and the
-  # budget itself follows the engine's context window (num_ctx / 16), not only
-  # the shipped result_max of 4 000 chars.
+  # budget follows the free window (a quarter of it per result, 4-64 KB), not
+  # a count of retained tool pairs: the transcript keeps results until it is
+  # compacted, so one result's size is bounded by the window alone.
   describe 'page and preview sizing at the local inline floor' do
     before do
       allow(PWN::Config::Env).to receive(:dig).and_call_original
@@ -197,11 +198,14 @@ describe PWN::AI::Agent::Result do
       expect(described_class.context_floor).to eq(2048)
       expect(described_class.window_tokens).to eq(32_768)
       expect(described_class.output_tokens).to eq(4_096)
-      # (32768 - 4096) * 2.5 chars/token * 0.85, minus a 40% fixed-prompt assumption, over 6 pairs at 85%.
-      expect(described_class.evidence_limit).to eq(3_989)
-      expect(described_class.token_limit).to eq(3_989)
-      expect(described_class.page_length).to be >= 256
-      expect(described_class.preview_length).to be >= 128
+      expect(described_class.budget_tokens).to eq(24_371)
+      # (32768 - 4096) * 2.5 chars/token * 0.85, minus a 40% fixed-prompt assumption.
+      expect(described_class.free_chars).to eq(28_160)
+      expect(described_class.evidence_limit).to eq(7_040)
+      expect(described_class.token_limit).to eq(7_040)
+      expect(described_class.page_length).to eq(4_394)
+      expect(described_class.preview_length).to eq(2_406)
+      expect(described_class.tail_length).to eq(1_203)
     end
 
     it 'grows the budget from the provider token count and backs off when a hop fills the window' do
@@ -217,28 +221,53 @@ describe PWN::AI::Agent::Result do
       state = described_class.calibrate!(messages: messages, tools: tools, usage: { prompt_tokens: (chars / 3.2).round })
       expect(state[:cpt]).to be_within(0.05).of(3.2)
       expect(state[:fixed]).to eq(fixed)
+      expect(state[:chars]).to eq(chars - JSON.generate(tools).bytesize)
       expect(state[:samples]).to eq(1)
       expect(described_class.budget).to equal(state)
-      # (28672 * 3.2 * 0.85 - fixed) / 6 * 0.85 ≈ 8.7 KB per result: far more than the byte-equals-token 2048.
-      expect(described_class.evidence_limit).to be_between(8_000, 9_500)
+      # 28672 * 3.2 * 0.85 - fixed ≈ 64 KB of free window; a quarter of it per result.
+      expect(described_class.free_chars).to be_between(62_000, 66_000)
+      expect(described_class.evidence_limit).to eq((described_class.free_chars * 0.25).floor)
       expect(described_class.token_limit).to eq(described_class.evidence_limit)
       expect(described_class.history_tool_max_chars).to eq(described_class.token_limit)
-      expect(described_class.page_length).to be > 2_048
+      expect(described_class.page_length).to be > 8_192
 
+      inline = described_class.evidence_limit
       overflow = described_class.calibrate!(messages: messages, tools: tools, usage: { prompt_tokens: 31_000 })
       expect(overflow[:overflow]).to eq(1)
       expect(overflow[:samples]).to eq(1)
-      expect(described_class.evidence_limit).to be < 8_000
+      expect(described_class.evidence_limit).to be < inline
       expect(described_class.calibrate!(messages: messages, tools: tools, usage: {})).to be_nil
       described_class.reset_budget!
       expect(described_class.budget).to be_nil
-      expect(described_class.evidence_limit).to eq(3_989)
+      expect(described_class.evidence_limit).to eq(7_040)
     end
 
-    it 'leaves a hosted engine on its fixed budget' do
+    it 'sizes a hosted engine from its known window up to the 64 KB inline cap, and lets context_window override the table' do
       allow(PWN::Config::Env).to receive(:dig).with(:ai, :active).and_return('openai')
+      expect(described_class.window_tokens).to eq(128_000)
+      expect(described_class.output_tokens).to eq(8_192)
+      expect(described_class.keep_pairs).to eq(8)
+      expect(described_class.free_chars).to eq(126_592)
+      expect(described_class.evidence_limit).to eq(31_648)
+      expect(described_class.token_limit).to eq(31_648)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :active).and_return('gemini')
+      expect(described_class.evidence_limit).to eq(described_class::INLINE_MAX)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :active).and_return('openai')
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :providers, :openai, :context_window).and_return(16_000)
+      expect(described_class.window_tokens).to eq(16_000)
+      expect(described_class.keep_pairs).to eq(4)
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :history_keep_tool_pairs).and_return(3)
+      expect(described_class.keep_pairs).to eq(3)
+      described_class.reset_budget!
+    end
+
+    it 'keeps an unknown engine on the fixed budget' do
+      allow(PWN::Config::Env).to receive(:dig).with(:ai, :active).and_return('someengine')
       expect(described_class.window_tokens).to eq(0)
+      expect(described_class.budget_tokens).to eq(0)
+      expect(described_class.free_chars).to eq(0)
       expect(described_class.evidence_limit).to eq(0)
+      expect(described_class.keep_pairs).to eq(6)
       described_class.calibrate!(messages: [{ role: 'user', content: 'hi' }], usage: { prompt_tokens: 1 })
       expect(described_class.token_limit).to eq(described_class::DEFAULT_MAX / 4)
       described_class.reset_budget!
@@ -247,6 +276,7 @@ describe PWN::AI::Agent::Result do
     it 'keeps the 1024-byte floor when the context window is small and lets artifact_max_tokens override it' do
       allow(PWN::Config::Env).to receive(:dig).with(:ai, :providers, :ollama, :num_ctx).and_return(8_192)
       expect(described_class.context_floor).to eq(512)
+      expect(described_class.evidence_limit).to be < described_class::INLINE_MIN
       expect(described_class.token_limit).to eq(1024)
       allow(PWN::Config::Env).to receive(:dig).with(:ai, :agent, :artifact_max_tokens).and_return(4_096)
       expect(described_class.token_limit).to eq(4_096)
@@ -265,11 +295,14 @@ describe PWN::AI::Agent::Result do
       end
     end
 
-    it 'spills with a readable preview that still fits the inline budget' do
-      content = JSON.generate(stdout: "=== HEADERS ===\nHTTP/1.1 200 OK\r\nServer: Kestrel\r\n#{'x' * (described_class.token_limit + 500)}", exit: 0)
+    it 'spills with a readable head and tail that still fit the inline budget' do
+      content = JSON.generate(stdout: "=== HEADERS ===\nHTTP/1.1 200 OK\r\nServer: Kestrel\r\n#{'x' * (described_class.token_limit + 500)}\n=== END ===", exit: 0)
       summary = JSON.parse(described_class.condition(content: content), symbolize_names: true)
       expect(summary[:preview].bytesize).to be >= 128
       expect(summary[:preview]).to include('Server: Kestrel')
+      expect(summary[:tail]).to include('=== END ===')
+      expect(summary[:tail_offset]).to eq(content.bytesize - described_class.tail_length)
+      expect(summary[:lines]).to eq(0)
       expect(JSON.generate(summary).bytesize).to be < described_class.token_limit
     end
   end

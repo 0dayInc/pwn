@@ -482,4 +482,27 @@ describe PWN::AI::Agent::RequestRuntime, 'skill document destinations' do
     runtime.amend!(instruction: 'cancel')
     expect(runtime.contract).to include(skill_destinations: {}, required_artifacts: [])
   end
+
+  # The six-hour run that died on "HTTP 400" had refreshed its Grok grant
+  # successfully five seconds earlier: the rotated token was written beside
+  # the :providers tree, where provider_config never looked, so the next hop
+  # re-sent the consumed refresh token.
+  it 'writes a renewed OAuth grant into the slot provider_config reads, for the providers tree and a flat engine key' do
+    nested = described_class.new(request: 'fixture', session_id: 'oauth-slot-nested', artifact_root: @tmp, trace: false,
+                                 provider_config: { active: :grok, providers: { grok: { model: 'fixture', oauth: { refresh_token: 'old', bearer_token: 'old-bearer' } } } })
+    nested.update_provider_oauth(:grok, { refresh_token: 'new', bearer_token: 'new-bearer' })
+    expect(nested.provider_config(:grok)).to eq(model: 'fixture', oauth: { refresh_token: 'new', bearer_token: 'new-bearer' })
+    expect(nested.provider_config(:grok)[:oauth]).not_to be(nested.provider_config(:grok)[:oauth]), 'callers receive copies'
+
+    flat = described_class.new(request: 'fixture', session_id: 'oauth-slot-flat', artifact_root: @tmp, trace: false,
+                               provider_config: { active: :grok, grok: { model: 'fixture', oauth: { refresh_token: 'old' } } })
+    flat.update_provider_oauth(:grok, { refresh_token: 'new' })
+    expect(flat.provider_config(:grok)).to eq(model: 'fixture', oauth: { refresh_token: 'new' })
+
+    absent = described_class.new(request: 'fixture', session_id: 'oauth-slot-absent', artifact_root: @tmp, trace: false,
+                                 provider_config: { active: :openai, providers: { openai: { model: 'fixture' } } })
+    absent.update_provider_oauth(:grok, { refresh_token: 'new' })
+    expect(absent.provider_config(:grok)).to eq(oauth: { refresh_token: 'new' })
+    expect(absent.provider_config(:openai)).to eq(model: 'fixture')
+  end
 end

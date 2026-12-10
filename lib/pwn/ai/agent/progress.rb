@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'fileutils'
+require 'time'
+require 'digest'
 
 module PWN
   module AI
@@ -26,7 +29,7 @@ module PWN
         HARNESS_STATE_RX = %r{/\.pwn/(?!exports/|workspaces/)}
         # Calls into the harness's evidence stores quote hosts and URLs (a
         # scope, an affected asset, PoC steps) without sending anything.
-        STORE_CALLS = %w[engagement_open engagement_close engagement_status finding_record finding_report chain_score].freeze
+        STORE_CALLS = %w[engagement_open engagement_close engagement_status finding_record finding_report chain_score progress_note].freeze
         # The completion gap for a report whose findings the host never saw
         # reproduced; the text after the colon carries the counts.
         ISSUE_UNMET = 'issue_work_unverified'
@@ -34,7 +37,7 @@ module PWN
         # The history lines share what the decision lines leave of MAX_BYTES
         # by these percentages, and the decision lines never take the last
         # HISTORY_FLOOR bytes from them.
-        HISTORY_SHARES = { tools: 15, endpoints: 45, hosts: 10, files: 30 }.freeze
+        HISTORY_SHARES = { tools: 12, endpoints: 30, hosts: 8, files: 18, remote: 6, deployed: 14, processes: 12 }.freeze
         HISTORY_FLOOR = 240
         PAGED_SHOWN = 3
         CLIP_MIN = 48
@@ -70,6 +73,34 @@ module PWN
         # A request that demands coverage of the surface ("100% test
         # coverage", "every endpoint", "all routes") gets a coverage clause.
         COVERAGE_RX = /\b(?:100\s*%|full|complete|total|exhaustive\w*|every|all)\b[^.\n]{0,40}\b(?:coverage|endpoints?|routes?|apis?|attack surface)\b|\bcoverage\b/i
+        # Mission state beyond URLs. A remote shell or copy names a host as
+        # surely as a URL does; a kill, a service restart or a background
+        # launch is an effect on that host; a copy or redirect onto it is a
+        # deployment. Each is one row, whatever the task is about.
+        REMOTE_CLIENT_RX = /(?:\A|[\s;|&(])(?:sudo\s+(?:-n\s+)?)?(ssh|scp|sftp|rsync|mosh|telnet|nc|ncat|psql|mysql|redis-cli|smbclient|rpcclient|snmpwalk)\s+([^|;&\n]*)/
+        REMOTE_VALUE_OPTS = /\A-(?:i|o|F|p|P|l|J|W|e|w|b|c|D|L|R|S|E|O|Q|B|I|m|g|U|h|d|a|n)\z/
+        PROCESS_RX = /(?:\A|[\s;|&("'])(?:(sudo)\s+(?:-n\s+)?)?(kill|pkill|killall|systemctl|service|nohup|setsid|start-stop-daemon)\s+([^|;&\n"']*)/
+        PROCESS_WRAPPERS = %w[nohup setsid sudo env exec time timeout stdbuf nice ionice].freeze
+        INTERPRETER_RX = /\A(?:python[\d.]*|ruby|node|perl|bash|sh|zsh|php|pwsh|lua[\d.]*|java|mono|dotnet)\z/
+        DEPLOY_REDIRECT_RX = %r{(?:\A|[\s;|&])(?:>>?|tee(?:\s+-a)?)\s*((?:/|~/)[^\s;|&'"<>]+)}
+        REMOTE_HOST_MAX = 12
+        DEPLOYED_MAX = 40
+        PROCESSES_MAX = 60
+        MEANING_OPS = %w[strategy milestone fact blocker].freeze
+        MEANING_MAX = 240
+        MILESTONES_MAX = 8
+        FACTS_MAX = 12
+        BLOCKERS_MAX = 6
+        ENV_FACTS_MAX = 10
+        # A failure line the model has now met twice is a fact about the
+        # environment, not a thing to try a third time.
+        ERROR_PROMOTE_AT = 2
+        ERROR_LINE_MAX = 160
+        REVIEW_AFTER_CALLS = 40
+        MEANING_HINT_AFTER = 12
+        REVIEW_MARK = '[pwn-ai] REVIEW'
+        HANDOFF_MARK = '[pwn-ai] HANDOFF'
+        MISSIONS_DIR = File.join(Dir.home, '.pwn', 'progress')
         SCANNER_RX = /\b(nmap|masscan|rustscan|sqlmap|nikto|nuclei|ffuf|gobuster|feroxbuster|dirb|wfuzz|hydra|wpscan|whatweb|wafw00f|enum4linux|smbmap|testssl(?:\.sh)?|amass|subfinder|httpx)\b/
         NET_CLIENT_RX = /\b(curl|wget|httpie|http|nc|ncat|netcat|openssl s_client|telnet)\b/
         SCRIPT_RX = /\A(?:sudo\s+)?(?:env\s+)?(python3?|ruby|node|perl|bash|sh|php|pwsh)\b/
@@ -89,6 +120,7 @@ module PWN
 
           Thread.current[:pwn_progress] = {
             request: opts[:request].to_s,
+            session_id: opts[:session_id].to_s,
             tools: Hash.new(0),
             failed: Hash.new(0),
             endpoints: {},
@@ -97,6 +129,18 @@ module PWN
             seq: 0,
             hosts: Set.new,
             written: Set.new,
+            # Effects beyond URLs: hosts reached by a remote shell or copy,
+            # files put on them, processes started or stopped anywhere.
+            remote_hosts: {},
+            deployed: {},
+            processes: [],
+            # Meaning the model records through progress_note, checked
+            # against the effects above; environment facts the host learns.
+            meaning: { strategy: nil, milestones: [], facts: [], blockers: [] },
+            environment: { facts: [], errors: Hash.new(0), lines: {} },
+            marks: 0,
+            last_mark_calls: 0,
+            review_at: nil,
             findings: 0,
             drafts: {},
             pages: {},
@@ -143,14 +187,18 @@ module PWN
           ledger[:failed][name] += 1 unless ok
           blob = args.values.join(' ')
           note_targets!(ledger: ledger, blob: blob) if reached_target?(name: name, args: args, result: result)
+          note_remote!(ledger: ledger, name: name, blob: blob, result: result, ok: ok) if %w[shell job_run pwn_eval].include?(name)
           note_surface!(ledger: ledger, name: name, blob: blob, result: result, ok: ok)
           note_writes!(ledger: ledger, name: name, args: args, blob: blob, result: result, ok: ok)
           note_findings!(ledger: ledger, name: name, args: args, result: result, ok: ok)
           note_reports!(ledger: ledger, name: name, args: args, result: result, ok: ok)
           note_pages!(ledger: ledger, name: name, args: args, result: result, ok: ok)
+          note_error!(ledger: ledger, name: name, result: result) unless ok
           ledger[:artifacts] += 1 if result.include?('"artifact"') && result.include?('"handle"')
           ledger[:engagement] = args[:name] || args['name'] || ledger[:engagement] || 'open' if name == 'engagement_open' && ok
           ledger[:engagement] = nil if name == 'engagement_close' && ok
+          mark!(ledger: ledger)
+          persist!(ledger: ledger)
           ledger
         rescue StandardError
           current
@@ -175,7 +223,7 @@ module PWN
           args = parse_args(args: opts[:args])
           source = page_source(args: args)
           row = ledger[:pages][source]
-          limit = [(opts[:keep_pairs] || configured_keep_pairs || PAGE_RUN_LIMIT).to_i, 2].max
+          limit = [(opts[:keep_pairs] || PAGE_RUN_LIMIT).to_i, 2].max
           return nil unless source && row && row[:count] >= limit && !row[:eof] && !row[:redirected]
 
           row[:redirected] = true
@@ -227,7 +275,7 @@ module PWN
         # Supported Method Parameters::
         # PWN::AI::Agent::Progress.inject!(
         #   messages: 'required - provider message Array (mutated in place)',
-        #   min_calls: 'optional - only inject once this many tool calls happened (default 6)'
+        #   min_calls: 'optional - only inject once this many tool calls happened (default 6); a ledger carrying environment facts or the model's own notes is shown from the first call'
         # )
 
         public_class_method def self.inject!(opts = {})
@@ -236,7 +284,8 @@ module PWN
 
           ledger = current
           messages.reject! { |m| m[:role].to_s == 'user' && m[:content].to_s.start_with?(MARK) }
-          return messages unless ledger && ledger[:tools].values.sum >= (opts[:min_calls] || 6).to_i
+          return messages unless ledger && ledger[:tools].values.sum.positive?
+          return messages unless ledger[:tools].values.sum >= (opts[:min_calls] || 6).to_i || standing_facts?(ledger: ledger)
 
           text = block
           return messages unless text
@@ -246,6 +295,33 @@ module PWN
 
           messages.insert(at + 1, { role: 'user', content: text })
           messages
+        end
+
+        # Supported Method Parameters::
+        # text = PWN::AI::Agent::Progress.tail_notice(
+        #   min_calls: 'optional - only once this many tool calls happened (default 6); a ledger carrying environment facts or the model's own notes speaks sooner'
+        # )
+        # The PROGRESS block for the tail of the transcript, only when what
+        # decides the next step (checklist, next, unmet, drafts, reports, the
+        # model's own notes) changed since the last notice. Counters alone
+        # never re-send it, so the prompt prefix stays stable between
+        # compactions; the compaction summary carries the full block anyway.
+
+        public_class_method def self.tail_notice(opts = {})
+          ledger = current
+          return nil unless ledger && ledger[:tools].values.sum.positive?
+          return nil unless ledger[:tools].values.sum >= (opts[:min_calls] || 6).to_i || standing_facts?(ledger: ledger)
+
+          signature = decision_signature(ledger: ledger)
+          return nil if ledger[:notice_sig] == signature
+
+          text = block
+          return nil unless text
+
+          ledger[:notice_sig] = signature
+          text
+        rescue StandardError
+          nil
         end
 
         # Supported Method Parameters::
@@ -422,6 +498,178 @@ module PWN
             end
           end
           { base: base, total: total, covered: total - missing.length, missing: missing.sort, from: ledger[:surface_from] }
+        rescue StandardError
+          nil
+        end
+
+        # Supported Method Parameters::
+        # rows = PWN::AI::Agent::Progress.note_meaning!(
+        #   op: 'required - strategy | milestone | fact | blocker',
+        #   text: 'required - one sentence the model wants the ledger to carry',
+        #   evidence: 'optional - for a milestone: a host, path, pid, endpoint or URL the ledger has seen',
+        #   resolved: 'optional - for a blocker: true clears an earlier blocker with the same text'
+        # )
+        # The model's own account of the mission, kept across compaction and
+        # sessions: the strategy in force, milestones reached, facts learned,
+        # blockers open. A milestone counts only when its evidence names an
+        # effect this ledger recorded (a host reached, a file written or
+        # deployed, a process acted on, an endpoint requested); otherwise it
+        # is kept as a claim and rendered as one. Returns the meaning rows.
+
+        public_class_method def self.note_meaning!(opts = {})
+          ledger = current
+          return nil unless ledger
+
+          op = opts[:op].to_s.downcase
+          text = opts[:text].to_s.gsub(/\s+/, ' ').strip[0, MEANING_MAX]
+          raise ArgumentError, "unknown op #{op.inspect}: use strategy, milestone, fact or blocker" unless MEANING_OPS.include?(op)
+          raise ArgumentError, 'text is required' if text.empty?
+
+          meaning = ledger[:meaning]
+          calls = ledger[:tools].values.sum
+          case op
+          when 'strategy'
+            meaning[:strategy] = { text: text, at_calls: calls }
+            ledger[:review_at] = nil
+          when 'milestone'
+            evidence = opts[:evidence].to_s.strip
+            claim = evidence.empty? || !evidence_known?(ledger: ledger, evidence: evidence)
+            meaning[:milestones] << { text: text, evidence: evidence, claim: claim, at_calls: calls }
+            meaning[:milestones] = meaning[:milestones].last(MILESTONES_MAX)
+          when 'fact'
+            meaning[:facts] << text unless meaning[:facts].include?(text)
+            meaning[:facts] = meaning[:facts].last(FACTS_MAX)
+          when 'blocker'
+            if opts[:resolved] == true || opts[:resolved].to_s == 'true'
+              meaning[:blockers].reject! { |row| row.casecmp?(text) }
+            else
+              meaning[:blockers] << text unless meaning[:blockers].include?(text)
+              meaning[:blockers] = meaning[:blockers].last(BLOCKERS_MAX)
+            end
+          end
+          mark!(ledger: ledger, force: true)
+          persist!(ledger: ledger)
+          meaning
+        end
+
+        # Supported Method Parameters::
+        # PWN::AI::Agent::Progress.note_environment!(
+        #   facts: 'required - Array of host-known facts about where the tools run (writable roots, shell, timeouts, how to reach the operator's hosts)'
+        # )
+        # What the harness knows about its own sandbox, stated once so the
+        # model does not rediscover it by failing.
+
+        public_class_method def self.note_environment!(opts = {})
+          ledger = current
+          return nil unless ledger
+
+          Array(opts[:facts]).map { |fact| fact.to_s.gsub(/\s+/, ' ').strip }.reject(&:empty?).each do |fact|
+            ledger[:environment][:facts] << fact[0, MEANING_MAX] unless ledger[:environment][:facts].include?(fact[0, MEANING_MAX])
+          end
+          ledger[:environment][:facts] = ledger[:environment][:facts].last(ENV_FACTS_MAX)
+          ledger[:environment]
+        end
+
+        # Supported Method Parameters::
+        # notice = PWN::AI::Agent::Progress.review_notice!(
+        #   messages: 'required - provider message Array (mutated in place)'
+        # )
+        # => nil | String
+        # Progress is measured by marks: a milestone, fact or blocker the
+        # model recorded, a file written or deployed, a host or endpoint
+        # reached for the first time. After REVIEW_AFTER_CALLS tool calls
+        # without one, one notice asks the model to restate its approach,
+        # the evidence it is working and the cheaper alternative through
+        # progress_note(op: 'strategy'); that call ends the stall. Nothing
+        # is aborted and no budget is involved: only the task's own rate.
+
+        public_class_method def self.review_notice!(opts = {})
+          ledger = current
+          return nil unless ledger
+
+          calls = ledger[:tools].values.sum
+          stalled = calls - ledger[:last_mark_calls].to_i
+          return nil if stalled < REVIEW_AFTER_CALLS
+          return nil if ledger[:review_at] && calls - ledger[:review_at] < REVIEW_AFTER_CALLS
+
+          ledger[:review_at] = calls
+          strategy = ledger[:meaning][:strategy]
+          current_line = strategy ? " Strategy on record (call #{strategy[:at_calls]}): #{strategy[:text]}" : ' No strategy is on record.'
+          notice = "#{REVIEW_MARK}: #{stalled} tool calls since the last milestone, new fact, file or host.#{current_line} " \
+                   "Before the next action call progress_note(op: 'strategy', text: '<approach> | evidence it works: <what the ledger shows> | cheaper alternative: <path or none>'); " \
+                   'if the alternative is shorter, take it.'
+          messages = opts[:messages]
+          if messages.is_a?(Array)
+            messages.reject! { |m| m[:role].to_s == 'user' && m[:content].to_s.start_with?(REVIEW_MARK) }
+            messages << { role: 'user', content: notice }
+          end
+          notice
+        rescue StandardError
+          nil
+        end
+
+        # Supported Method Parameters::
+        # text = PWN::AI::Agent::Progress.handoff(
+        #   error: 'optional - the exception that ended the run'
+        # )
+        # What the host can say for a run that ends without a final: the
+        # request, what was done and where it left things (hosts, files,
+        # deployed scripts, processes still running), the model's strategy,
+        # milestones, facts and blockers, the error, and how to resume.
+
+        public_class_method def self.handoff(opts = {})
+          ledger = current
+          return nil unless ledger
+
+          error = opts[:error]
+          cause = error ? " (#{error.class.name}: #{error.message.to_s[0, 200]})" : nil
+          lines = ["#{HANDOFF_MARK}: this request ended without a final answer#{cause}."]
+          lines << "request: #{ledger[:request].to_s[0, 400]}"
+          lines << "work done: #{ledger[:tools].values.sum} tool calls (#{ledger[:failed].values.sum} failed)"
+          lines << "hosts reached: #{ledger[:hosts].to_a.join(' ')}" if ledger[:hosts].any?
+          ledger[:remote_hosts].each do |host, row|
+            lines << "remote host #{host}: #{row[:tools].map { |tool, n| "#{tool}×#{n}" }.join(' ')}"
+          end
+          lines << "files written here: #{ledger[:written].to_a.last(12).reverse.join(' ')}" if ledger[:written].any?
+          ledger[:deployed].each { |host, paths| lines << "deployed on #{host}: #{paths.to_a.last(12).reverse.join(' ')}" }
+          running, stopped = ledger[:processes].partition { |row| row[:verb] == 'started' }
+          lines << "processes started (may still be running): #{running.map { |row| "#{row[:target]} on #{row[:host]}" }.uniq.last(10).join(', ')}" if running.any?
+          lines << "processes stopped: #{stopped.map { |row| "#{row[:verb]} #{row[:target]} on #{row[:host]}#{' (sudo)' if row[:sudo]}" }.uniq.last(10).join(', ')}" if stopped.any?
+          meaning = ledger[:meaning]
+          lines << "strategy: #{meaning[:strategy][:text]}" if meaning[:strategy]
+          lines << "milestones: #{meaning[:milestones].map { |row| row[:claim] ? "#{row[:text]} (claimed)" : row[:text] }.join(' · ')}" if meaning[:milestones].any?
+          facts = meaning[:facts] + ledger[:environment][:facts]
+          lines << "facts: #{facts.join(' · ')}" if facts.any?
+          lines << "blockers: #{meaning[:blockers].join(' · ')}" if meaning[:blockers].any?
+          items = checklist
+          lines << "checklist: #{items.map { |item| "#{item[:done] ? 'done' : 'open'}: #{item[:label]}" }.join(' · ')}" if items.any?
+          lines << "resume: say \"continue\" in this session; the ledger is at #{mission_path(ledger: ledger) || 'memory only'}"
+          lines.join("\n")
+        rescue StandardError
+          nil
+        end
+
+        # Supported Method Parameters::
+        # ledger = PWN::AI::Agent::Progress.resume_from!(
+        #   session_id: 'required - session whose persisted ledger carries the meaning and environment to restore'
+        # )
+        # A continued request starts with the last run's strategy,
+        # milestones, facts, blockers and environment facts instead of
+        # rediscovering them; counts and effects start over.
+
+        public_class_method def self.resume_from!(opts = {})
+          ledger = current
+          path = mission_path(session_id: opts[:session_id])
+          return nil unless ledger && path && File.file?(path)
+
+          saved = JSON.parse(File.read(path), symbolize_names: true)
+          meaning = saved[:meaning] || {}
+          ledger[:meaning][:strategy] = meaning[:strategy] if meaning[:strategy].is_a?(Hash)
+          ledger[:meaning][:milestones] = Array(meaning[:milestones]).last(MILESTONES_MAX)
+          ledger[:meaning][:facts] = Array(meaning[:facts]).last(FACTS_MAX)
+          ledger[:meaning][:blockers] = Array(meaning[:blockers]).last(BLOCKERS_MAX)
+          ledger[:environment][:facts] = Array(saved.dig(:environment, :facts)).last(ENV_FACTS_MAX)
+          ledger
         rescue StandardError
           nil
         end
@@ -614,6 +862,270 @@ module PWN
           Array(ledger[:targets]).each do |target|
             ledger[:hosts] << target if blob.match?(/(?<![\w.])#{Regexp.escape(target)}(?![\w.])/)
           end
+        end
+
+        # Hosts a remote client reached, files the call put on them and the
+        # processes it started or stopped — on the remote host when the
+        # command ran through a remote shell, else here. `SSH='ssh …'; $SSH
+        # host` names the same host, so plain assignments are expanded first.
+        private_class_method def self.note_remote!(opts = {})
+          ledger = opts[:ledger]
+          return unless opts[:ok]
+
+          text = expand_assignments(text: opts[:blob])
+          remote = remote_calls(text: text)
+          host_of_blob = remote.first&.last || 'local'
+          remote.each do |client, host|
+            row = (ledger[:remote_hosts][host] ||= { calls: 0, tools: Hash.new(0), seq: 0 })
+            break if ledger[:remote_hosts].length > REMOTE_HOST_MAX
+
+            row[:calls] += 1
+            row[:tools][client] += 1
+            ledger[:seq] += 1
+            row[:seq] = ledger[:seq]
+            ledger[:hosts] << host
+          end
+          deployed_paths(text: text, remote: remote).each do |host, path|
+            set = (ledger[:deployed][host] ||= Set.new)
+            set << path if set.length < DEPLOYED_MAX
+          end
+          process_actions(text: text, host: host_of_blob).each do |row|
+            ledger[:processes] << row
+          end
+          ledger[:processes] = ledger[:processes].last(PROCESSES_MAX)
+        end
+
+        # [[client, host], …] for every remote client in the text: the first
+        # argument that is not an option (or an option's value) names the
+        # host, as user@host, host:path or a bare name; a quoted remote
+        # command ends the search.
+        private_class_method def self.remote_calls(opts = {})
+          calls = []
+          opts[:text].to_s.scan(REMOTE_CLIENT_RX) do |client, tail|
+            tokens = tail.to_s.strip.split(/\s+/)
+            skip = false
+            tokens.each do |tok|
+              if skip
+                skip = false
+                next
+              end
+              if tok.start_with?('-')
+                skip = tok.match?(REMOTE_VALUE_OPTS)
+                next
+              end
+              break if tok.start_with?("'", '"', '<')
+
+              host = remote_host(token: tok, copy: %w[scp rsync sftp].include?(client))
+              next unless host
+
+              calls << [client, host]
+              break
+            end
+          end
+          calls.uniq
+        end
+
+        private_class_method def self.remote_host(opts = {})
+          tok = opts[:token].to_s
+          return nil if tok.start_with?('$', '/', '.', '~')
+
+          authority, path = tok.split(':', 2)
+          # For a copy only user@host:path names the remote side; a bare
+          # token is the local file. A remote shell takes the bare name.
+          return nil if opts[:copy] && path.nil? && !tok.include?('@')
+
+          host = authority.to_s.split('@').last.to_s.sub(/[,;)]+\z/, '')
+          named = host.match?(/\A[A-Za-z0-9][A-Za-z0-9.-]*\z/) && host.match?(/[A-Za-z]/)
+          return nil unless named || ipv4_host?(host: host)
+
+          host.downcase
+        end
+
+        private_class_method def self.ipv4_host?(opts = {})
+          opts[:host].to_s.match?(/\A(?:\d{1,3}\.){3}\d{1,3}\z/)
+        end
+
+        # Remote paths a call wrote: the destination of a copy, or a redirect
+        # / tee inside a command that ran through a remote shell.
+        private_class_method def self.deployed_paths(opts = {})
+          text = opts[:text].to_s
+          remote = Array(opts[:remote])
+          rows = []
+          text.scan(REMOTE_CLIENT_RX) do |client, tail|
+            after = Regexp.last_match.end(0)
+            tokens = tail.to_s.strip.split(/\s+/).reject { |tok| tok.start_with?('-') }
+            if %w[scp rsync sftp].include?(client)
+              dest = tokens.last.to_s
+              host = remote_host(token: dest, copy: true)
+              path = dest.split(':', 2).last.to_s
+              rows << [host, path] if host && path.start_with?('/', '~')
+            elsif client == 'ssh' && (shell_host = remote.find { |c, _| c == 'ssh' }&.last)
+              tail.scan(DEPLOY_REDIRECT_RX) { |path| rows << [shell_host, path.first] }
+              # `ssh host 'bash -s' << EOF … EOF`: the heredoc body that
+              # follows is the remote command too.
+              text[after..].to_s.scan(DEPLOY_REDIRECT_RX) { |path| rows << [shell_host, path.first] } if tail.match?(/<<-?\s*['"]?\w+/)
+            end
+          end
+          rows.uniq
+        end
+
+        # Process control in the text: kill/pkill/killall targets, systemctl
+        # and service verbs, nohup/setsid launches and `cmd &` background
+        # starts, each attributed to the host the command ran on.
+        private_class_method def self.process_actions(opts = {})
+          text = opts[:text].to_s
+          host = opts[:host].to_s
+          rows = []
+          text.scan(PROCESS_RX) do |sudo, verb, tail|
+            args = tail.to_s.strip.split(/\s+/)
+            case verb
+            when 'kill', 'pkill', 'killall'
+              target = args.reject { |a| a.start_with?('-') }.first(4).join(' ')
+              rows << { host: host, verb: verb, target: target, sudo: !sudo.nil? } unless target.empty?
+            when 'systemctl', 'service'
+              words = args.reject { |a| a.start_with?('-') }
+              action = words.find { |w| %w[stop start restart reload enable disable kill].include?(w) }
+              unit = (words - [action]).first
+              rows << { host: host, verb: "#{verb} #{action}", target: unit.to_s, sudo: !sudo.nil? } if action && unit
+            when 'nohup', 'setsid', 'start-stop-daemon'
+              target = program_label(words: args)
+              rows << { host: host, verb: 'started', target: target, sudo: !sudo.nil? } unless target.empty?
+            end
+          end
+          text.scan(/([^\s;|&"'][^;|&\n"']*?)\s+&(?!&)(?=[\s"')]|\z)/) do |segment|
+            target = program_label(words: segment.first.to_s.strip.split(/\s+/))
+            rows << { host: host, verb: 'started', target: target, sudo: segment.first.to_s.include?('sudo ') } unless target.empty?
+          end
+          rows.each { |row| row[:target] = row[:target].to_s[0, 60] }
+          rows.uniq
+        end
+
+        # The program a launch names: past wrappers and assignments, the
+        # script an interpreter runs rather than the interpreter.
+        private_class_method def self.program_label(opts = {})
+          words = Array(opts[:words]).drop_while { |tok| tok.include?('=') || PROCESS_WRAPPERS.include?(tok) || tok.start_with?('-') || tok.match?(/\A\d+[smh]?\z/) }
+          head = File.basename(words.first.to_s)
+          return '' if head.empty? || head.start_with?('/dev', '>', '<')
+
+          if head.match?(INTERPRETER_RX)
+            script = words.drop(1).find { |tok| !tok.start_with?('-') }
+            return "#{head} #{File.basename(script)}" if script && !script.start_with?('<<')
+          end
+          head
+        end
+
+        private_class_method def self.expand_assignments(opts = {})
+          text = opts[:text].to_s.dup
+          text.scan(/(?:\A|[\s;&|])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]+)/).each do |name, value|
+            value = value.gsub(/\A["']|["']\z/, '')
+            next if value.start_with?('$(', '`') || value.length > 300
+
+            text = text.gsub(/\$\{#{Regexp.escape(name)}\}|\$#{Regexp.escape(name)}\b/, value)
+          end
+          text
+        rescue StandardError
+          opts[:text].to_s
+        end
+
+        # The first failure line of a result, with digit runs folded so one
+        # message with varying numbers is one line; met ERROR_PROMOTE_AT
+        # times it joins the environment facts the block always shows.
+        private_class_method def self.note_error!(opts = {})
+          ledger = opts[:ledger]
+          return if refused?(result: opts[:result]) || STORE_CALLS.include?(opts[:name].to_s)
+
+          line = failure_line(result: opts[:result])
+          return if line.nil?
+
+          key = line.gsub(/\d+/, '#').downcase
+          env = ledger[:environment]
+          env[:errors][key] += 1
+          env[:lines][key] = line
+          return if env[:errors][key] < ERROR_PROMOTE_AT
+
+          fact = "repeated error ×#{env[:errors][key]}: #{line} — change the approach, not the retry"
+          env[:facts].reject! { |row| row.include?(line) }
+          env[:facts] << fact
+          env[:facts] = env[:facts].last(ENV_FACTS_MAX)
+        end
+
+        private_class_method def self.failure_line(opts = {})
+          parsed = JSON.parse(opts[:result].to_s)
+          inner = parsed['result'].is_a?(Hash) ? parsed['result'] : parsed
+          text = [inner['stderr'], inner['error'], parsed['error'], inner['stdout']].find { |value| value.is_a?(String) && !value.strip.empty? }
+          return nil unless text
+
+          line = text.gsub(/\e\[[\d;]*m/, '').lines.map(&:strip).find { |row| !row.empty? && !row.start_with?('Traceback') }
+          return nil if line.nil? || line.length < 8
+
+          line[0, ERROR_LINE_MAX]
+        rescue JSON::ParserError
+          nil
+        end
+
+        # A milestone's evidence must be something this ledger saw.
+        private_class_method def self.evidence_known?(opts = {})
+          ledger = opts[:ledger]
+          evidence = opts[:evidence].to_s.downcase
+          return true if ledger[:hosts].any? { |host| evidence.include?(host.to_s.downcase) }
+          return true if ledger[:remote_hosts].keys.any? { |host| evidence.include?(host.to_s) }
+          return true if ledger[:written].any? { |path| evidence.include?(path.to_s.downcase) || evidence.include?(File.basename(path.to_s).downcase) }
+          return true if ledger[:deployed].values.any? { |paths| paths.any? { |path| evidence.include?(path.to_s.downcase) || evidence.include?(File.basename(path.to_s).downcase) } }
+          return true if ledger[:processes].any? { |row| !row[:target].to_s.empty? && evidence.include?(row[:target].to_s.downcase) }
+          return true if ledger[:endpoints].values.any? { |rows| rows.keys.any? { |path| path.length > 1 && evidence.include?(path.to_s.downcase) } }
+
+          ledger[:reports].keys.any? { |path| evidence.include?(path.to_s.downcase) }
+        end
+
+        # Environment facts and the model's own notes are worth the block
+        # from the first call: they are what stops the first repeat.
+        private_class_method def self.standing_facts?(opts = {})
+          ledger = opts[:ledger]
+          meaning = ledger[:meaning] || {}
+          ledger.dig(:environment, :facts).to_a.any? || !meaning[:strategy].nil? || meaning[:milestones].to_a.any? || meaning[:blockers].to_a.any?
+        end
+
+        # A mark is progress the host can see: a new host, endpoint, file,
+        # deployment or process effect, or a meaning row from the model.
+        private_class_method def self.mark!(opts = {})
+          ledger = opts[:ledger]
+          signature = [ledger[:hosts].length, ledger[:endpoints].values.sum(&:length), ledger[:written].length,
+                       ledger[:deployed].values.sum(&:length), ledger[:processes].length, ledger[:findings], ledger[:reports].length]
+          return unless opts[:force] || signature != ledger[:mark_signature]
+
+          ledger[:mark_signature] = signature
+          ledger[:marks] += 1
+          ledger[:last_mark_calls] = ledger[:tools].values.sum
+        end
+
+        private_class_method def self.mission_path(opts = {})
+          sid = opts[:session_id] || opts[:ledger]&.dig(:session_id)
+          sid = Thread.current[:pwn_request_runtime]&.session_id if sid.to_s.empty? && Thread.current[:pwn_request_runtime].respond_to?(:session_id)
+          return nil if sid.to_s.empty?
+
+          File.join(MISSIONS_DIR, "#{sid.to_s.gsub(/[^\w.-]/, '_')}.json")
+        rescue StandardError
+          nil
+        end
+
+        # The ledger on disk after every call, so a run that dies keeps its
+        # effects and meaning for the handoff and for `continue`.
+        private_class_method def self.persist!(opts = {})
+          ledger = opts[:ledger]
+          path = mission_path(ledger: ledger)
+          return unless path
+
+          FileUtils.mkdir_p(File.dirname(path))
+          row = {
+            request: ledger[:request], session_id: ledger[:session_id], updated_at: Time.now.utc.iso8601,
+            tools: ledger[:tools], failed: ledger[:failed], hosts: ledger[:hosts].to_a, written: ledger[:written].to_a,
+            remote_hosts: ledger[:remote_hosts], deployed: ledger[:deployed].transform_values(&:to_a), processes: ledger[:processes],
+            meaning: ledger[:meaning], environment: { facts: ledger[:environment][:facts], errors: ledger[:environment][:errors] },
+            findings: ledger[:findings], reports: ledger[:reports].keys, targets: ledger[:targets], deliverables: ledger[:deliverables]
+          }
+          File.write(path, JSON.generate(row))
+        rescue StandardError
+          nil
         end
 
         # `B=<base URL>; curl "$B/api/x"` requests /api/x, not the bare
@@ -963,7 +1475,7 @@ module PWN
           shares = HISTORY_SHARES.values_at(*parts.keys).sum
           budget = parts.to_h { |key, _| [key, [room * HISTORY_SHARES[key] / shares, need[key]].min] }
           spare = room - budget.values.sum
-          %i[endpoints files hosts tools].each do |key|
+          %i[endpoints deployed processes files hosts remote tools].each do |key|
             next unless parts[key] && spare.positive?
 
             extra = [need[key] - budget[key], spare].min
@@ -972,7 +1484,7 @@ module PWN
             budget[key] += extra
             spare -= extra
           end
-          %i[tools endpoints hosts files].filter_map do |key|
+          %i[tools endpoints remote hosts deployed processes files].filter_map do |key|
             next unless parts[key]
 
             label, items = parts[key]
@@ -997,6 +1509,24 @@ module PWN
             parts[:endpoints] = ["- endpoints requested on #{primary} (#{distinct} distinct; most repeated first):", items]
           end
           parts[:hosts] = ['- hosts touched:', ledger[:hosts].to_a] if ledger[:hosts].any?
+          if ledger[:remote_hosts].any?
+            items = ledger[:remote_hosts].sort_by { |_, row| -row[:calls] }.map do |host, row|
+              "#{host} (#{row[:tools].sort_by { |_, n| -n }.map { |client, n| "#{client}×#{n}" }.join(' ')})"
+            end
+            parts[:remote] = ['- remote hosts reached:', items]
+          end
+          if ledger[:deployed].any?
+            items = ledger[:deployed].flat_map { |host, paths| paths.to_a.reverse.map { |path| "#{host}:#{path}" } }
+            parts[:deployed] = ['- deployed on remote hosts (most recent first):', items]
+          end
+          if ledger[:processes].any?
+            counts = Hash.new(0)
+            ledger[:processes].each { |row| counts[[row[:host], row[:verb], row[:target], row[:sudo]]] += 1 }
+            items = counts.sort_by { |(_, verb, _, _), n| [verb == 'started' ? 1 : 0, -n] }.map do |(host, verb, target, sudo), n|
+              "[#{verb} #{target}#{" on #{host}" unless host == 'local'}#{' (sudo)' if sudo}#{"×#{n}" if n > 1}]"
+            end
+            parts[:processes] = ['- processes acted on (stopped first, then started):', items]
+          end
           parts[:files] = ['- files written (most recent first):', ledger[:written].to_a.reverse] if ledger[:written].any?
           parts
         end
@@ -1045,11 +1575,28 @@ module PWN
           unmet = open_unmet(ledger: ledger)
           rows << { p: 2, text: "- still unmet: #{unmet.join(', ')}" } if unmet.any?
           rows << { p: 7, text: surface_line(map: coverage) } if coverage
+          rows.concat(meaning_rows(ledger: ledger))
           items = checklist
           rows << { p: 1, text: "- checklist: #{items.map { |item| "#{item[:done] ? 'done' : 'open'}: #{item[:label]}" }.join(' · ')}" } if items.any?
           nxt = next_step(ledger: ledger, verdict: verdict)
           rows << { p: 0, text: "- next: #{nxt}" } if nxt
           fit_rows(rows: rows, room: opts[:room].to_i)
+        end
+
+        # What decides the next step, without the counters that move on every
+        # call: the tail notice is re-sent only when this changes.
+        private_class_method def self.decision_signature(opts = {})
+          ledger = opts[:ledger]
+          verdict = issue_work
+          parts = [
+            checklist.map { |item| "#{item[:done] ? 1 : 0}:#{item[:label]}" },
+            next_step(ledger: ledger, verdict: verdict).to_s,
+            open_unmet(ledger: ledger),
+            ledger[:drafts].keys,
+            ledger[:reports].keys,
+            meaning_rows(ledger: ledger).map { |row| row[:text] }
+          ]
+          Digest::SHA256.hexdigest(JSON.generate(parts))[0, 16]
         end
 
         private_class_method def self.report_line(opts = {})
@@ -1062,6 +1609,29 @@ module PWN
           line = "- report rendered: #{reports.join('; ')}"
           line += "; #{verdict[:reproduced]} reproduced, #{verdict[:pending]} never executed" if verdict
           line
+        end
+
+        # The model's account and the environment facts, as decision rows:
+        # the strategy and the environment are clipped last (they stop the
+        # repeats), blockers next, milestones and facts first.
+        private_class_method def self.meaning_rows(opts = {})
+          ledger = opts[:ledger]
+          meaning = ledger[:meaning]
+          rows = []
+          if (strategy = meaning[:strategy])
+            rows << { p: 1, text: "- strategy (set at call #{strategy[:at_calls]}): #{strategy[:text]}" }
+          end
+          env = ledger[:environment][:facts]
+          rows << { p: 2, text: "- environment: #{env.join(' · ')}" } if env.any?
+          rows << { p: 2, text: "- blockers: #{meaning[:blockers].join(' · ')}" } if meaning[:blockers].any?
+          if meaning[:milestones].any?
+            items = meaning[:milestones].map { |row| row[:claim] ? "#{row[:text]} (claimed, no evidence on this ledger)" : row[:text] }
+            rows << { p: 4, text: "- milestones: #{items.join(' · ')}" }
+          end
+          rows << { p: 4, text: "- facts: #{meaning[:facts].join(' · ')}" } if meaning[:facts].any?
+          hint = meaning[:strategy].nil? && meaning[:milestones].empty? && ledger[:tools].values.sum >= MEANING_HINT_AFTER
+          rows << { p: 8, text: "- no strategy or milestone on record: progress_note(op: 'strategy'|'milestone'|'fact'|'blocker', text:) keeps them across compaction" } if hint
+          rows
         end
 
         # "- surface (31 method+path pairs from …/swagger.json): 12 probed, 19
@@ -1123,13 +1693,6 @@ module PWN
           nil
         end
 
-        private_class_method def self.configured_keep_pairs
-          value = PWN::Config::Env.dig(:ai, :agent, :history_keep_tool_pairs) if defined?(PWN::Config::Env)
-          value.to_i.positive? ? value.to_i : nil
-        rescue StandardError
-          nil
-        end
-
         private_class_method def self.page_source(opts = {})
           args = opts[:args]
           source = args[:handle] || args['handle'] || args[:path] || args['path']
@@ -1178,11 +1741,25 @@ module PWN
           []
         end
 
+        # Hosts the request names: URL authorities, bare IPv4 literals, the
+        # host of a user@host login, and a quoted or backticked name the
+        # request calls a host, server, machine, box or target.
+        REQUEST_HOST_CUE_RX = /\b(?:host|hostname|server|machine|box|target|device|node)\s+(?:named\s+|called\s+)?[`'"]([a-z0-9][a-z0-9.-]*)[`'"]/i
+        REQUEST_LOGIN_RX = /\b[\w.+-]+@([a-z0-9][a-z0-9.-]*[a-z0-9])\b(?!\.[a-z]{2,}\b)/i
+
         private_class_method def self.request_targets(opts = {})
-          opts[:request].to_s.scan(TASK_TARGET_RX).filter_map do |authority, ip|
+          request = opts[:request].to_s
+          hosts = request.scan(TASK_TARGET_RX).filter_map do |authority, ip|
             host = (authority || ip).to_s.downcase.sub(/[.,;:]+\z/, '')
             host unless host.empty?
-          end.uniq
+          end
+          hosts += request.scan(REQUEST_HOST_CUE_RX).flatten.map(&:downcase)
+          # alice@lab.test is an address; ops@node-a or ops@node-a.local is a login to a host.
+          hosts += request.scan(REQUEST_LOGIN_RX).flatten.map(&:downcase).reject do |host|
+            suffix = host[/\.([a-z]{2,})\z/i, 1]
+            suffix && !%w[local lan internal home corp intranet localdomain].include?(suffix.downcase)
+          end
+          hosts.uniq
         rescue StandardError
           []
         end
@@ -1463,7 +2040,8 @@ module PWN
           puts "USAGE:
             # Start (or clear) the host-owned progress ledger for the request on this thread.
             ledger = #{self}.begin!(
-              request: 'required - original request text'
+              request: 'required - original request text',
+              session_id: 'optional - session the ledger is persisted under (~/.pwn/progress/<session_id>.json)'
             )
 
             # Return the ledger Hash for this thread (nil outside a mission).
@@ -1484,10 +2062,15 @@ module PWN
             # Render the PROGRESS block (nil until a tool ran); at most #{MAX_BYTES} bytes.
             text = #{self}.block
 
-            # Replace any earlier PROGRESS message and insert a fresh one after the request once min_calls tools ran.
+            # Replace any earlier PROGRESS message and insert a fresh one after the request once min_calls tools ran (not on the hop path: the transcript is append-only).
             #{self}.inject!(
               messages: 'required - provider message Array (mutated in place)',
               min_calls: 'optional - only inject once this many tool calls happened (default 6)'
+            )
+
+            # The PROGRESS block for the tail of the transcript, only when what decides the next step changed since the last notice; nil otherwise.
+            text = #{self}.tail_notice(
+              min_calls: 'optional - only once this many tool calls happened (default 6); environment facts or progress_note entries speak sooner'
             )
 
             # The tool result to return instead of dispatching an artifact_read that would only page further through a source the history can no longer hold, or nil.
@@ -1522,6 +2105,34 @@ module PWN
 
             # The published surface (OpenAPI/Swagger paths a call fetched) against the method+path pairs this request sent: base, total, covered, missing, from; nil until such a document was seen.
             map = #{self}.coverage
+
+            # Record the model's own account of the mission (kept across compaction and sessions); a milestone counts only when its evidence names an effect on this ledger.
+            rows = #{self}.note_meaning!(
+              op: 'required - strategy | milestone | fact | blocker',
+              text: 'required - one sentence the model wants the ledger to carry',
+              evidence: 'optional - for a milestone: a host, path, pid, endpoint or URL the ledger has seen',
+              resolved: 'optional - for a blocker: true clears an earlier blocker with the same text'
+            )
+
+            # State what the harness knows about its own sandbox once, so the model does not rediscover it by failing.
+            #{self}.note_environment!(
+              facts: 'required - Array of host-known facts about where the tools run (writable roots, shell, timeouts, how to reach the operator hosts)'
+            )
+
+            # After #{REVIEW_AFTER_CALLS} tool calls without a new milestone, fact, file or host, append one notice asking for the strategy through progress_note; nil otherwise.
+            notice = #{self}.review_notice!(
+              messages: 'required - provider message Array (mutated in place)'
+            )
+
+            # The host's handoff text for a run that ends without a final: work done, hosts, files, deployed scripts, processes, strategy, milestones, facts, blockers, checklist, how to resume.
+            text = #{self}.handoff(
+              error: 'optional - the exception that ended the run'
+            )
+
+            # Restore the persisted strategy, milestones, facts, blockers and environment facts of an earlier run of this session into the current ledger.
+            ledger = #{self}.resume_from!(
+              session_id: 'required - session whose persisted ledger carries the meaning and environment to restore'
+            )
 
             # After a tool batch: when complete?, append the COMPLETE notice asking for the final answer (first time) and, for a request with a deliverable, from the #{FINAL_FORCE_AFTER}rd complete batch on every #{FINAL_FORCE_EVERY}rd mark the next hop to answer without tools; nil otherwise.
             steer = #{self}.finish_steer!(

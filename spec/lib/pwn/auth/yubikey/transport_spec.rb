@@ -494,7 +494,15 @@ RSpec.describe 'PWN::Auth::YubiKey::Transport dependency and lifetime safety' do
     io.close
   end
 
+  # The opening deadline passes while the driver still owns the call. Forcing
+  # the deadline instead of racing a wall-clock timeout against thread
+  # start-up keeps the examples deterministic under a loaded machine.
+  def expire_deadlines!
+    allow_any_instance_of(transport::Deadline).to receive(:remaining).and_return(-1.0)
+  end
+
   it 'closes an acquired native handle that arrives after its opening deadline' do
+    entered = Queue.new
     release = Queue.new
     cleaned = Queue.new
     io = fake_io
@@ -505,34 +513,51 @@ RSpec.describe 'PWN::Auth::YubiKey::Transport dependency and lifetime safety' do
     entry = { backend: :hid, protocol: :otp, serial: '7', device_path: '/fake/late' }
     binding = double(devices: [entry])
     allow(binding).to receive(:open) {
+      entered << true
       release.pop
       io
     }
     allow(transport).to receive(:native).with(kind: :hid).and_return(binding)
-    expect { transport.open(application: :otp, serial: '7', timeout: 0.03) }.to raise_error(PWN::Auth::YubiKey::TimeoutError)
+    waiter = Thread.new do
+      transport.open(application: :otp, serial: '7', timeout: 5)
+    rescue PWN::Auth::YubiKey::Error => e
+      e
+    end
+    expect(entered.pop(timeout: 5)).to be(true)
+    expire_deadlines!
+    expect(waiter.value).to be_a(PWN::Auth::YubiKey::TimeoutError)
     expect(io.closed).to eq(0)
     release << true
-    expect(cleaned.pop(timeout: 1)).to be(true)
+    expect(cleaned.pop(timeout: 5)).to be(true)
     expect(io.closed).to eq(1)
   ensure
     release << true if release
   end
 
   it 'keeps the public discovery waiter bounded while the native enumerator still owns its resources' do
+    entered = Queue.new
     release = Queue.new
     cleaned = Queue.new
     binding = double
     allow(binding).to receive(:devices) do
+      entered << true
       release.pop
       []
     ensure
       cleaned << true
     end
     allow(transport).to receive(:native).with(kind: :hid).and_return(binding)
-    expect { transport.devices(backend: :hid, timeout: 0.03) }.to raise_error(PWN::Auth::YubiKey::TimeoutError)
+    waiter = Thread.new do
+      transport.devices(backend: :hid, timeout: 5)
+    rescue PWN::Auth::YubiKey::Error => e
+      e
+    end
+    expect(entered.pop(timeout: 5)).to be(true)
+    expire_deadlines!
+    expect(waiter.value).to be_a(PWN::Auth::YubiKey::TimeoutError)
     expect(cleaned.empty?).to be(true)
     release << true
-    expect(cleaned.pop(timeout: 1)).to be(true)
+    expect(cleaned.pop(timeout: 5)).to be(true)
   ensure
     release << true if release
   end

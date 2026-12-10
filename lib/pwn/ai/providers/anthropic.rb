@@ -537,16 +537,20 @@ module PWN
           }
 
           usage = resp[:usage] || {}
+          normalized_usage = {
+            prompt_tokens: usage[:input_tokens],
+            completion_tokens: usage[:output_tokens],
+            total_tokens: (usage[:input_tokens] || 0) + (usage[:output_tokens] || 0)
+          }
+          # Prompt tokens served from the prompt cache: the hop log shows whether the prefix stayed stable.
+          normalized_usage[:cache_read_input_tokens] = usage[:cache_read_input_tokens] if usage.key?(:cache_read_input_tokens)
+          normalized_usage[:cache_creation_input_tokens] = usage[:cache_creation_input_tokens] if usage.key?(:cache_creation_input_tokens)
           {
             id: resp[:id],
             object: 'chat.completion',
             model: resp[:model],
             stop_reason: resp[:stop_reason],
-            usage: {
-              prompt_tokens: usage[:input_tokens],
-              completion_tokens: usage[:output_tokens],
-              total_tokens: (usage[:input_tokens] || 0) + (usage[:output_tokens] || 0)
-            },
+            usage: normalized_usage,
             choices: [{ index: 0, message: msg, finish_reason: resp[:stop_reason] }],
             assistant_message: msg
           }

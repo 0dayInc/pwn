@@ -380,12 +380,14 @@ describe PWN::AI::Providers::Anthropic do
 
     expect(original).to have_key(:anyOf)
     wire = captured[:tools]
-    expect(wire.map { |tool| tool[:name] }[10]).to eq('artifact_read')
+    names = wire.map { |tool| tool[:name] }
+    read_at = names.index('artifact_read')
+    expect(read_at).to eq(PWN::AI::Agent::Registry::CORE_TOOLS.index('artifact_read'))
     wire.each do |tool|
       schema = tool[:input_schema]
       expect(schema.keys.map(&:to_s)).not_to include('anyOf', 'oneOf', 'allOf')
     end
-    read_schema = wire[10][:input_schema]
+    read_schema = wire[read_at][:input_schema]
     expect(read_schema[:properties].keys.map(&:to_s)).to include('handle', 'path', 'ref')
     expect(read_schema[:description]).to include('handle', 'path', 'ref')
     expect(wire.find { |tool| tool[:name] == 'nested_union' }[:input_schema][:properties][:item]).to have_key(:anyOf)
