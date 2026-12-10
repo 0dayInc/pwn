@@ -762,6 +762,19 @@ describe PWN::AI::Providers::OpenAI do
     expect(described_class.send(:api_reasoning_efforts, efforts: %w[ultra max xhigh low bogus])).to eq(%w[low xhigh max])
   end
 
+  # The session-title path asks for the cheapest effort; the chat path maps
+  # none to minimal and this model answers 400 unsupported_value (not
+  # invalid_value) naming low..max. The same correction applies: nearest
+  # accepted level at or below the request, here the lowest offered.
+  it 'corrects an unsupported_value refusal of reasoning.effort to the lowest level the model names' do
+    refusal = { error: { message: "Unsupported value: 'minimal' is not supported with the 'gpt-6.2-astra' model. Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'.",
+                         type: 'invalid_request_error', param: 'reasoning.effort', code: 'unsupported_value' } }
+    error = RestClient::BadRequest.new(double(code: 400, body: refusal.to_json), 400)
+    expect(described_class.send(:reasoning_effort_correction, error: error, effort: 'minimal')).to eq(from: 'minimal', to: 'low')
+    other = { error: { message: 'Unsupported parameter', type: 'invalid_request_error', param: 'temperature', code: 'unsupported_value' } }
+    expect(described_class.send(:reasoning_effort_correction, error: RestClient::BadRequest.new(double(code: 400, body: other.to_json), 400), effort: 'minimal')).to be_nil
+  end
+
   it 'retries once with the level the API names after a 400 invalid_value on reasoning.effort, then remembers and persists it' do
     oauth_home = Dir.mktmpdir('pwn-openai-effort')
     vault = File.join(oauth_home, 'pwn.yaml')

@@ -996,13 +996,18 @@ module PWN
           text.sub(%r{\s*\[/UNTRUSTED TOOL OUTPUT\]\s*\z}m, '')
         end
 
+        # The uncertain action is the operator's to reconcile, but the work the
+        # model reported is not withheld: the final text comes first, the
+        # blocker last, so a run that reached its goal still says so.
         private_class_method def self.terminal_effect_blocker(opts = {})
           runtime = opts[:runtime]
           diagnostic = runtime&.blocker
           return nil unless diagnostic
 
           runtime.finish!(status: 'blocked', stage: :tool, unmet: runtime.unmet + [diagnostic])
-          "[pwn-ai] blocked: #{diagnostic}"
+          text = opts[:text].to_s.strip
+          notice = "[pwn-ai] blocked: #{diagnostic}"
+          text.empty? ? notice : "#{text}\n\n#{notice}"
         end
 
         private_class_method def self.wrap_untrusted_tool(opts = {})
@@ -3918,7 +3923,7 @@ module PWN
                   return "[pwn-ai] #{status}: explicit request verification did not pass."
                 end
               end
-              effect_blocker = terminal_effect_blocker(runtime: runtime)
+              effect_blocker = terminal_effect_blocker(runtime: runtime, text: text)
               return effect_blocker if effect_blocker
 
               # Completion is an evidence decision, never a prose classifier.

@@ -443,10 +443,13 @@ module PWN
             # A returned timeout still may have applied. Only a finished
             # command (exit/stdout, no timeout) is an observation — and so is
             # a decision the controller itself returned before touching
-            # anything (SCOPE_DENY, FINDING_INCOMPLETE, checkpoint, denied):
-            # nothing was written, so the mutation is failed, not uncertain.
+            # anything (SCOPE_DENY, FINDING_INCOMPLETE, checkpoint, denied),
+            # and a harness store handler's own failure envelope: its stores
+            # commit under a lock or not at all, so the mutation is failed,
+            # not uncertain, and the same payload may run again once fixed.
             observed = result.is_a?(Hash) && !timed_out &&
-                       (result.key?(:exit) || result.key?('exit') || result.key?(:stdout) || result.key?('stdout') || controller_decision?(result: result))
+                       (result.key?(:exit) || result.key?('exit') || result.key?(:stdout) || result.key?('stdout') ||
+                        opts[:effect].to_s == 'store' || controller_decision?(result: result))
             unless failed
               # Classification is only scheduling advice: successful arbitrary
               # code may write files even when classified eval/read. The host

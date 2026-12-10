@@ -1007,15 +1007,16 @@ module PWN
           API_REASONING_EFFORTS & levels
         end
 
-        # A 400 invalid_value on reasoning.effort names the values the model
-        # takes. Pick the nearest accepted level at or below the requested
-        # one (else the lowest), remember it for this model, and correct the
-        # stored setting so the next request does not pay the same 400.
+        # A 400 on reasoning.effort (invalid_value, unsupported_value) names
+        # the values the model takes. Pick the nearest accepted level at or
+        # below the requested one (else the lowest), remember it for this
+        # model, and correct the stored setting so the next request does not
+        # pay the same 400.
         private_class_method def self.reasoning_effort_correction(opts = {})
           error = opts[:error]
           body = JSON.parse(error.response&.body.to_s)
           detail = body.is_a?(Hash) ? body['error'] : nil
-          return nil unless detail.is_a?(Hash) && detail['param'].to_s == 'reasoning.effort' && detail['code'].to_s == 'invalid_value'
+          return nil unless detail.is_a?(Hash) && detail['param'].to_s == 'reasoning.effort' && detail['message'].to_s.match?(/supported values/i)
 
           requested = opts[:effort].to_s
           supported = detail['message'].to_s.scan(/'([a-z]+)'/).flatten.uniq - [requested]
