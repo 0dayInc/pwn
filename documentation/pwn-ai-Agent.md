@@ -583,10 +583,26 @@ after upgrading these files.
  `ai.agent.skill_rag`; the names land on the mission row as `skills_loaded`) ·
  LEARNING (outcomes sharing the request's words first) · **KNOWN MISTAKES / KNOWN FIXES** ·
  **PROGRESS** (in the message history, not the system prompt: `PWN::AI::Agent::Progress`
- re-injects the host-owned ledger of this request's dispatches after every history compaction,
- including every open finding draft and the exact `finding_record` call that completes it;
- it also answers a page-by-page `artifact_read` the history can no longer hold with a
- `PAGING_LOOP` redirect) ·
+ keeps the host-owned ledger of this request's dispatches; the model sees it as a message
+ appended at the tail of the transcript whenever what decides the next step changed
+ (checklist, next step, unmet clauses, finding drafts, reports, its own `progress_note`
+ entries) and in full inside every CONTEXT SUMMARY — never re-inserted near the top on
+ each hop, which would change the prompt prefix. It names every open finding draft and
+ the exact `finding_record` call that completes it, and
+ it also answers a page-by-page `artifact_read` that has run past `PAGE_RUN_LIMIT` pages with a
+ `PAGING_LOOP` redirect. The ledger is mission state for any protocol, not only HTTP:
+ remote hosts reached over `ssh`/`scp`/`rsync` and the like, files deployed onto them,
+ processes started or stopped (local or on the remote host, `sudo` noted), plus the
+ model's own account written through the core tool `progress_note` — a strategy,
+ milestones (counted only when their evidence names an effect the ledger recorded,
+ otherwise shown as a claim), facts and blockers — and environment facts the host states
+ once at the start (writable workspace, shell, default deadline) or promotes from a
+ failure line met twice. It is persisted after every call under `~/.pwn/progress/<session>.json`;
+ a run that ends without a final after doing work returns and saves a `[pwn-ai] HANDOFF`
+ (work done, where it left things, how to resume) instead of a bare exception, and the
+ next `continue` restores the strategy, facts and blockers from it. Forty tool calls
+ without a new host, file, process, milestone or fact draw one `[pwn-ai] REVIEW`
+ notice asking for the strategy through `progress_note`) ·
  **MISSION PRIORS** (act/recon requests only: what host-verified completions of
  requests like this one cost, used and loaded, from the mission ledger; advisory, never a
  goal) · TOOL EFFECTIVENESS (**per-engine**) · **POLICY** (live Q / REINFORCE snapshot,
@@ -598,6 +614,30 @@ after upgrading these files.
  dynamic block from MEMORY onward stays uncached so a turn-local write is never
  baked into the cached prefix (`ai.agent.prompt_cache`, default true; no-op on
  Ollama / Open WebUI).
+ **Transcript** (`PWN::AI::Agent::Transcript`) owns the conversation after that: the
+ message Array is append-only — between two compactions nothing above the newest message
+ is inserted, removed or rewritten, so a local engine's KV cache and the hosted prefix
+ caches serve every hop and a hop costs the tokens that are new, not the whole prompt.
+ Before each hop it projects the next prompt from the provider's last token count plus
+ what was appended since (`Result.budget`); when that reaches `Result.budget_tokens`
+ (window − output reserve, 85%) — or the provider reported an overflowing hop — it
+ compacts once: the oldest span is replaced by ONE `[pwn-ai] CONTEXT SUMMARY` message the
+ model writes itself in a tool-less side hop (constraints, what was done with exact paths
+ and values, findings and evidence, what failed, open items and next step; deterministic
+ fold when the engine cannot), the PROGRESS block is appended to it, and the newest groups
+ (30% of the free window, cut only on an assistant-call/tool-result boundary) stay verbatim.
+ The span itself is written to `~/.pwn/artifacts/transcripts/<session>/compaction-<n>.jsonl`
+ first and named in the summary, so `artifact_grep` can still reach it. Tool results are
+ sized to the window, not to a count of retained pairs: `Result.evidence_limit` keeps a
+ quarter of the free window inline per result (4–64 KB, `ai.agent.artifact_max_tokens`
+ overrides), a longer result is saved whole and arrives with its head, tail, line count and
+ handle, and `artifact_read` honours a requested `length` up to `Result.page_length`.
+ Each `provider hop` line in the request log carries the provider's own numbers —
+ `prompt_tokens`, `output_tokens`, `cached_tokens` (hosted prompt caches), `prefill_s`,
+ `decode_s` and `prefill_tok_s` (Ollama) — so prefix reuse is measured, not assumed; a
+ `context compacted:` line records every compaction with its reason, counts, method and
+ archive path. `ai.agent.history_keep_tool_pairs` and `compact_history!` remain only for
+ the emergency shrink after a provider blip or a 401/403 that judged the whole payload.
 2. **Loop** checks the incoming message against `Mistakes::CORRECTION_RX` - if
  it reads like *"no, that's wrong"* the previous outcome is flipped to
  `success:false`, fingerprinted, **and recorded as a `(prompt, rejected,
@@ -854,7 +894,7 @@ for cheap short-circuits. Everything else is a goal: TaskSummarizer compass + CO
 
 | Intent | Example | Behavior |
 |--------|---------|----------|
-| How-to | "how to do a ping sweep of a subnet using hping3?" | Short explanation with example commands only. No tools. |
+| How-to | "how to do a ping sweep of a subnet using hping3?" | Short explanation with example commands only. No tools. A how-to phrase inside a request that has the structure of work (an act verb aimed at a login, address, URL, path or backticked name, in more than one clause) does not demote it: "ssh to ops@node-a, start the agent and show me how far it gets" is a Goal. |
 | Greeting | "Howdy, it's cloudy." / "hi" | Fixed short ack. No tools, no LLM, no weather echo. |
 | Recall | "what did I just say?" / "how did you respond?" | Cheap prior-turn answer from the session transcript. |
 | Goal | "refactor Loop.run" / "find live hosts on this subnet" / "what color is a cherry" / "what's the weather in Draper today?" | Task compass + CORE_TOOLS. Stable trivia may finish as text. Current weather, news, prices, and scores are lookups: tools stay on and a text refusal is not completion. |

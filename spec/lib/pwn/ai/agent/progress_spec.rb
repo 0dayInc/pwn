@@ -92,6 +92,20 @@ describe PWN::AI::Agent::Progress do
     expect(again.last[:role]).to eq('tool')
   end
 
+  it 'speaks at the tail only when what decides the next step changed, never for counters alone' do
+    6.times { |n| shell("curl http://127.0.0.1/#{n}") }
+    first = described_class.tail_notice(min_calls: 6)
+    expect(first).to start_with(described_class::MARK)
+    shell('curl http://127.0.0.1/six')
+    shell('curl http://127.0.0.1/seven')
+    expect(described_class.tail_notice(min_calls: 6)).to be_nil, 'more endpoints and tool counts do not re-send the block'
+    described_class.note!(name: 'finding_record', args: { title: 'IDOR' }, result: '{"success":true,"result":{"id":"f1","claimed_severity":"high"}}')
+    again = described_class.tail_notice(min_calls: 6)
+    expect(again).to start_with(described_class::MARK)
+    expect(again).not_to eq(first)
+    expect(described_class.tail_notice(min_calls: 6)).to be_nil
+  end
+
   it 'is inert without a ledger and nil before any tool ran' do
     expect(described_class.block).to be_nil
     described_class.reset!

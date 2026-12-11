@@ -74,6 +74,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       expect(PWN::AI::Agent::Dispatch).not_to receive(:call)
       result = described_class.run(request: runtime.request, session_id: runtime.session_id, runtime: runtime, system_role_content: 'offline fixture')
       expect(result).to include('blocked:', 'uncertain-call', 'operator-approved reconciliation')
+      expect(result).not_to include('Done.'), 'a success claim the host could not verify never reaches the operator as the answer'
       expect(runtime.outcome[:status]).to eq('blocked')
       expect(runtime.unmet).to eq(['uncertain_side_effect'])
     end
@@ -1468,10 +1469,30 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       expect(src).to match(/quota_message/)
     end
 
-    it 'compacts tool history for every engine, not only local' do
+    it 'keeps the transcript append-only on every engine: compaction is a budget event, per-hop shrinking only an emergency' do
       src = File.read(described_class.method(:run).source_location.first)
-      expect(src).to match(/compact_history!\(messages: messages\)/)
-      expect(src).not_to match(/compact_history!\(messages: messages\) if local/)
+      refresh = src[/def self\.refresh_history!.*?\n        end\n/m]
+      expect(refresh).to match(/Transcript\.prepare!\(messages: messages, summarizer: transcript_summarizer/)
+      expect(refresh).not_to match(/compact_history!/)
+      expect(refresh).not_to match(/Progress\.inject!/)
+      expect(refresh).to match(/Progress\.tail_notice/)
+      expect(src).to match(/compact_history!\(messages: messages, keep_pairs: 3, max_chars: 800\)/), 'the provider-blip path still shrinks the payload'
+    end
+
+    it 'logs what a hop cost in the provider\'s own numbers so prefix reuse is measured' do
+      ollama = { prompt_eval_count: 1_561, eval_count: 4, prompt_eval_duration: 17_400_000_000, eval_duration: 400_000_000, message: { content: 'ok' } }
+      stats = described_class.send(:hop_stats, response: ollama, usage: { prompt_tokens: 1_561, completion_tokens: 4 })
+      expect(stats).to include(prompt_tokens: 1_561, output_tokens: 4, prefill_s: 17.4, decode_s: 0.4, prefill_tok_s: 90)
+      expect(stats).not_to have_key(:cached_tokens)
+      hosted = { usage: { prompt_tokens: 17_000, completion_tokens: 120, prompt_tokens_details: { cached_tokens: 16_384 } } }
+      expect(described_class.send(:hop_stats, response: hosted, usage: hosted[:usage])).to include(prompt_tokens: 17_000, cached_tokens: 16_384)
+      anthropic = { usage: { prompt_tokens: 9_000, completion_tokens: 50, cache_read_input_tokens: 8_700 } }
+      expect(described_class.send(:hop_stats, response: anthropic, usage: anthropic[:usage])).to include(cached_tokens: 8_700)
+      expect(described_class.send(:hop_stats_line, stats: { prompt_tokens: 1, prefill_s: 2.5 })).to eq('prompt_tokens=1 prefill_s=2.5')
+      Thread.current[:pwn_last_hop_stats] = { prompt_tokens: 1_561, cached_tokens: 1_400 }
+      expect(described_class).to receive(:debug_progress).with(msg: 'provider hop elapsed_s=18.1 exit=returned prompt_tokens=1561 cached_tokens=1400')
+      described_class.send(:debug_provider_hop, elapsed: 18.1, hop_exit: 'returned')
+      expect(Thread.current[:pwn_last_hop_stats]).to be_nil
     end
 
     it 'keeps UTF-8 previews valid across repeated history compaction' do

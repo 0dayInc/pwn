@@ -967,7 +967,10 @@ module PWN
 
           load(session_id: sid).each do |row|
             next unless row.is_a?(Hash)
-            next unless %w[user assistant].include?(row[:role].to_s)
+            # A notice row is the host's handoff for a run that ended without
+            # a final: what was done and how to resume, recallable by the
+            # next request like any turn.
+            next unless %w[user assistant notice].include?(row[:role].to_s)
 
             body = row[:content].to_s
             if body.include?('[compacted') && body =~ /ref=(\S+)/

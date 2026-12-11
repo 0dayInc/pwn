@@ -31,3 +31,12 @@ To test access, run only the chosen adapter's `get_models` catalog check in
 `documentation/AI-Integration.md`. Let the operator complete any consent in
 their own terminal/browser. Do not request codes, tokens or raw configuration
 in chat or logs.
+
+Renewal of a refresh-token grant (Grok, OpenAI) is shared: `refresh_lock`
+runs one refresh per engine per process; `vault_oauth` reads the vault this
+process loaded only when its mtime changed (another pwn process may have
+rotated the grant); `fresher_grant` picks a newer copy — a still-valid
+access token is adopted instead of a second refresh, a newer rotated refresh
+token replaces a consumed one. A refusal names only the OAuth error code
+(`invalid_grant`) and the enrollment method to run; the RN debug log line
+`<engine> oauth refresh ok|refused` records what happened without any token.

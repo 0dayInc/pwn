@@ -189,19 +189,16 @@ module PWN
 
         # Private copies keep credentials and defaults out of checkpoints.
         def provider_config(engine)
-          name = engine.to_sym
-          source = @provider_config
-          slot = if source.is_a?(Hash)
-                   source.dig(:providers, name) || source[name] || {}
-                 else
-                   {}
-                 end
-          Marshal.load(Marshal.dump(slot))
+          Marshal.load(Marshal.dump(provider_slot(engine, create: false) || {}))
         end
 
+        # A refreshed grant must land in the slot provider_config reads. The
+        # snapshot of PWN::Config::Env[:ai] keeps providers under :providers;
+        # a write to a flat ai.<engine> key beside it was never read again,
+        # so the next refresh of this request re-sent the rotated (single-use)
+        # refresh token and the provider answered HTTP 400 invalid_grant.
         def update_provider_oauth(engine, oauth)
-          @provider_config[engine.to_sym] ||= {}
-          @provider_config[engine.to_sym][:oauth] = Marshal.load(Marshal.dump(oauth))
+          provider_slot(engine, create: true)[:oauth] = Marshal.load(Marshal.dump(oauth))
           :updated
         end
 
@@ -446,10 +443,13 @@ module PWN
             # A returned timeout still may have applied. Only a finished
             # command (exit/stdout, no timeout) is an observation — and so is
             # a decision the controller itself returned before touching
-            # anything (SCOPE_DENY, FINDING_INCOMPLETE, checkpoint, denied):
-            # nothing was written, so the mutation is failed, not uncertain.
+            # anything (SCOPE_DENY, FINDING_INCOMPLETE, checkpoint, denied),
+            # and a harness store handler's own failure envelope: its stores
+            # commit under a lock or not at all, so the mutation is failed,
+            # not uncertain, and the same payload may run again once fixed.
             observed = result.is_a?(Hash) && !timed_out &&
-                       (result.key?(:exit) || result.key?('exit') || result.key?(:stdout) || result.key?('stdout') || controller_decision?(result: result))
+                       (result.key?(:exit) || result.key?('exit') || result.key?(:stdout) || result.key?('stdout') ||
+                        opts[:effect].to_s == 'store' || controller_decision?(result: result))
             unless failed
               # Classification is only scheduling advice: successful arbitrary
               # code may write files even when classified eval/read. The host
@@ -552,6 +552,21 @@ module PWN
         end
 
         private
+
+        # ai.providers.<engine> when that layout holds the engine (or exists at
+        # all), else the flat ai.<engine> mapping of an older configuration.
+        def provider_slot(engine, create:)
+          name = engine.to_sym
+          source = @provider_config
+          return nil unless source.is_a?(Hash)
+
+          providers = source[:providers]
+          nested = providers.is_a?(Hash) && (providers[name].is_a?(Hash) || !source[name].is_a?(Hash))
+          holder = nested ? providers : source
+          return holder[name] if holder[name].is_a?(Hash) || !create
+
+          holder[name] = {}
+        end
 
         def evidence_target_matches?(opts)
           return true unless opts[:kind].to_s == 'http'
@@ -759,7 +774,7 @@ module PWN
           return unless @trace
 
           engine = @route[:provider] || @engine
-          model = @route[:model] || @model || @provider_config.dig(engine.to_s.to_sym, :model)
+          model = @route[:model] || @model || provider_config(engine)[:model]
           PWN::AI::Sessions::Trace.append(session_id: @session_id, event: event, data: data, model: model,
                                           params: @route.merge(provider: engine))
         end

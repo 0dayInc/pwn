@@ -66,12 +66,18 @@ PWN::AI::Agent::Registry.register(
     }
   },
   check: -> { defined?(PWN::AI::Agent::Learning::Mistakes) },
+  # The ledger row carries the mistake text under :error; returned bare it
+  # reads as a failed call to Dispatch and the request runtime. The row is
+  # nested so a recorded mistake is a success with the signature on top.
   handler: lambda { |args|
     sid = (PWN::Config::Env.dig(:ai, :session_id) if defined?(PWN::Config::Env))
-    PWN::AI::Agent::Learning::Mistakes.record(
+    row = PWN::AI::Agent::Learning::Mistakes.record(
       tool: args[:tool], error: args[:error], args: args[:args],
       session_id: sid, source: :model
     )
+    next { success: false, error: 'tool and error are required' } if row.nil?
+
+    { success: true, signature: row[:signature], count: row[:count], repeating: row[:count].to_i >= 3, mistake: row }
   }
 )
 
@@ -99,8 +105,10 @@ PWN::AI::Agent::Registry.register(
     }
   },
   check: -> { defined?(PWN::AI::Agent::Learning::Mistakes) },
+  # The resolved row keeps the mistake text under :error (see mistakes_record).
   handler: lambda { |args|
-    PWN::AI::Agent::Learning::Mistakes.resolve(signature: args[:signature], fix: args[:fix])
+    row = PWN::AI::Agent::Learning::Mistakes.resolve(signature: args[:signature], fix: args[:fix])
+    { success: true, signature: row[:signature], resolved: row[:resolved] == true, fix: row[:fix], mistake: row }
   }
 )
 

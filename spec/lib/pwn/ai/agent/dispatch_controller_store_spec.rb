@@ -35,9 +35,33 @@ describe PWN::AI::Agent::Dispatch, 'controller-side evidence stores' do
 
   it 'names the evidence-store tools and no tool that writes an operator path' do
     expect(described_class::CONTROLLER_STORE_TOOLS).to include('engagement_open', 'engagement_close', 'finding_record', 'chain_score')
-    expect(described_class::CONTROLLER_STORE_TOOLS).not_to include('finding_report', 'shell', 'pwn_eval')
+    expect(described_class::CONTROLLER_STORE_TOOLS).to include('mistakes_record', 'mistakes_resolve', 'learning_note_outcome', 'progress_note')
+    expect(described_class::CONTROLLER_STORE_TOOLS).not_to include('finding_report', 'shell', 'pwn_eval', 'skills_update', 'skill_create')
     expect(described_class.controller_store_tool?(name: 'finding_record')).to be(true)
     expect(described_class.controller_store_tool?(name: 'finding_report')).to be(false)
+  end
+
+  # A mission ended "blocked: Uncertain side effect: mistakes_resolve …;
+  # learning_note_outcome …": both handlers ran inside the mission worker,
+  # whose grants exclude the controller's own bookkeeping stores, so each
+  # died on its lock file with EACCES. Their stores are controller state
+  # like the findings ledger; they run on the controller and succeed.
+  it 'runs the bookkeeping stores on the controller, never inside Sandbox.protect_call' do
+    expect(PWN::AI::Sandbox).not_to receive(:protect_call)
+    noted = dispatch('learning_note_outcome', { task: 'drive the console over SSH', success: true, details: 'THE END reached on the HDMI display' })
+    expect(noted[:success]).to be(true), noted.inspect
+    expect(File.read(PWN::AI::Agent::Learning::Learning::LEARNING_FILE)).to include('drive the console over SSH')
+    expect(runtime.events.last).to include(phase: 'end', state: 'completed', action_id: 'learning_note_outcome-1')
+    recorded = dispatch('mistakes_record', { tool: 'shell', error: 'ssh: bad owner or permissions on /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf', fix: 'use ssh -F /dev/null with the provisioned identity' })
+    expect(recorded[:success]).to be(true), recorded.inspect
+    signature = recorded.dig(:result, :signature)
+    expect(signature).to match(/\A\h{12}\z/)
+    expect(recorded.dig(:result, :mistake, :error)).to include('bad owner or permissions')
+    expect(File.read(PWN::AI::Agent::Learning::Mistakes::MISTAKES_FILE)).to include('bad owner or permissions')
+    resolved = dispatch('mistakes_resolve', { signature: signature, fix: 'ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes with the provisioned identity' })
+    expect(resolved[:success]).to be(true), resolved.inspect
+    expect(runtime.events.select { |row| row[:phase] == 'end' }.last(3).map { |row| row[:state] }).to all(eq('completed'))
+    expect(runtime.unmet).not_to include('uncertain_side_effect')
   end
 
   it 'runs engagement_open and finding_record on the controller, never inside Sandbox.protect_call' do

@@ -53,7 +53,7 @@ module PWN
       # Bump this whenever the shape of any file under ~/.pwn changes in a
       # way that requires a one-time transform.  Add the transform as an
       # entry in MIGRATIONS keyed by the NEW schema number.
-      SCHEMA_VERSION = 26
+      SCHEMA_VERSION = 27
 
       OK   = "\e[32mok\e[0m"
       BAD  = "\e[31mFAIL\e[0m"
@@ -446,6 +446,11 @@ module PWN
         },
         26 => lambda { |_root, io, vault_opts = {}|
           io.puts '    · pwn.yaml ai.agent.history_tool_max_chars and ai.agent.reward_llm_timeout: the shipped 2000 / 12 become nil (auto from the engine window and measured latency)'
+          PWN::Config::Migrate.relocate_vault(vault_opts.merge(io: io))
+          PWN::Config::Migrate.backfill_vault(vault_opts.merge(io: io))
+        },
+        27 => lambda { |_root, io, vault_opts = {}|
+          io.puts '    · pwn.yaml ai.agent.history_keep_tool_pairs: the shipped 6 becomes nil (auto from the engine window: 8 at 128k, 6 at 32k, 4 below 24k)'
           PWN::Config::Migrate.relocate_vault(vault_opts.merge(io: io))
           PWN::Config::Migrate.backfill_vault(vault_opts.merge(io: io))
         }

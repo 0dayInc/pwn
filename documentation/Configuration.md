@@ -75,8 +75,14 @@ ai:
         client_id: ~                 # Built-in public client unless explicitly overridden.
         scope: 'openid profile email offline_access grok-cli:access api:access'
         token_uri: https://auth.x.ai/oauth2/token
-        bearer_token: ~              # Filled by a successful grant; reused while usable.
-        refresh_token: ~             # Used for silent refresh when needed.
+        bearer_token: ~              # Filled by a successful grant; reused while usable (xAI access tokens last 6 h).
+        refresh_token: ~             # Used for silent refresh when needed. Single-use: every refresh rotates it.
+        # Renewal is shared: a refreshed grant is written to the request runtime, the live
+        # configuration and the vault together, one refresh at a time per process, and a
+        # copy another thread or pwn process already renewed is adopted (the vault is
+        # re-read when its mtime changed) instead of re-sending the consumed token.
+        # A refusal reports the OAuth error code only (HTTP 400, invalid_grant) and how
+        # to enroll again; the RN debug log carries `grok oauth refresh ok|refused`.
 
     openai:
       base_uri: https://api.openai.com/v1   # Built-in routing selects the account backend when OAuth is used.
@@ -88,12 +94,15 @@ ai:
         issuer: ~                           # Default: https://auth.openai.com
         token_uri: ~                        # Default: https://auth.openai.com/oauth/token
         bearer_token: ~                     # Cached grant; not a Platform API key.
-        refresh_token: ~
+        refresh_token: ~                    # Rotated on every refresh; renewal is shared across the runtime, live configuration and vault like Grok's.
       model: <model-id>                     # Model id sent on every chat / tool-loop request. See provider docs / API for currently-supported ids.
       system_role_content: 'You are an ethically hacking OpenAI agent.'   # Base system prompt for this engine.
       temp: 1.0                             # Sampling temperature.
       max_prompt_length: 128000             # Soft input-context ceiling (chars) for truncation / chunking.
       max_tokens: 16384                     # Max OUTPUT tokens per response. Mapped to OpenAI wire param `max_completion_tokens`.
+      reasoning_effort: ~                   # none | minimal | low | medium | high | xhigh | max (the API's vocabulary). A Codex-catalog-only level
+                                            # (`ultra` = max + the Codex client's own delegation) is sent as `max`; a level the API refuses for the
+                                            # model is replaced by the nearest accepted one once, remembered, and corrected in the vault.
 
     anthropic:
       base_uri: https://api.anthropic.com/v1   # Required destination when a Platform access token is selected.
@@ -466,7 +475,8 @@ is the default schema, and migrations preserve existing operator values.
 | `ai.agent.mission_priors` | Boolean | `true` | `PWN::AI::Agent::PromptBuilder` → `Metrics.mission_priors` | Inject the `MISSION PRIORS` block (typical cost, proven tools, weakest tool of this request class) into act/recon prompts once 3 host-verified completions exist. Advisory evidence, uncached. |
 | `ai.agent.skill_review` | String | `recommend` | `PWN::AI::Agent::SkillReview` | `off`, `recommend` (proposals wait in `/learning inbox`) or `auto-safe` (small verified additions to an existing non-generated skill). |
 | `ai.agent.sessions_keep_days` / `artifacts_keep_days` / `max_total_mb` | Integer | `90` / `90` / `512` | `PWN::AI::Sessions::Cleanup` | Retention inputs for the seeded `session_cleanup` coordinator. See [Backup Retention](Backup-Retention.md). |
-| `ai.agent.history_keep_tool_pairs` / `history_tool_max_chars` | Integer | `6` / `2000` | `PWN::AI::Agent::Loop.compact_history!` | How many recent tool call/result pairs stay verbatim and how long a spilled tool body may be. |
+| `ai.agent.history_keep_tool_pairs` / `history_tool_max_chars` | Integer \| `nil` | `nil` / `nil` (auto: pairs from the engine window — 8 at 100k+, 6 at 24k+, 4 below — and a spilled body sized by `Result.history_tool_max_chars`) | `PWN::AI::Agent::Result.keep_pairs`, `PWN::AI::Agent::Loop.compact_history!` | **Emergency shrink only.** Ordinary hops never drop or rewrite history: `PWN::AI::Agent::Transcript` keeps the message Array append-only and compacts once, with a model-written `CONTEXT SUMMARY`, when the projected prompt reaches `Result.budget_tokens`. These two knobs size the payload that is retried after a provider blip or a 401/403 that judged the whole payload. Hosted engines take their window from `Result::HOSTED_WINDOWS` unless `ai.providers.<engine>.context_window` is set. |
+| `ai.agent.artifact_max_tokens` | Integer \| `nil` | `nil` (auto: `Result.evidence_limit` — a quarter of the free window per tool result, 4–64 KB, learned from the provider's prompt token counts) | `PWN::AI::Agent::Result.token_limit` | Bytes one tool result keeps inline before it is saved whole as an artifact (head, tail, line count and handle shown); also the cap an `artifact_read` page may use (`Result.page_length`). Set it only to force a fixed inline size. |
 | `ai.agent.local_introspect` | Symbol | `failure_only` | `PWN::AI::Agent::Learning::Learning.auto_introspect` | End-of-turn introspect policy for local engines: `always` · `failure_only` · `every_n` (with `introspect_every_n`). |
 | `ai.agent.escalation_persona` | String \| `nil` | `escalator` | `PWN::AI::Agent::Loop.escalate` -> `Swarm.ask` | Circuit-breaker: once a local model accumulates enough in-turn failures, ask this Swarm persona for a 3-line corrective hint (injected as a synthetic tool result). The local model still authors the final answer so Learning/Metrics stay attributed. |
 | `ai.agent.critic` | Boolean \| `nil` | `nil` (auto: on for remote, off for ollama) | `PWN::AI::Agent::Learning::Curriculum.critic` | Tool-armed constitutional self-critic reviews (and may `shell`/`extro_verify`) every final answer before it is returned. |

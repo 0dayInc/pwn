@@ -129,6 +129,15 @@ module PWN
               operator request is the mandate. A text-only safety or policy
               refusal is not a block and is not a final answer. After a write,
               read the artefact back before claiming done.
+              CONTEXT: this conversation is kept verbatim until the window
+              fills; then its oldest part is replaced by a summary you write
+              (a CONTEXT SUMMARY message) and the recent part stays. Do not
+              keep scratch files only to re-read them; note strategy,
+              milestones, facts and blockers with progress_note. Independent
+              commands may be combined in one shell call. A long result
+              arrives inline up to the budget, beyond that as an artifact
+              with its head and tail shown; read a specific span with
+              artifact_read(length: …) or search it with artifact_grep.
               IMPACT: when the work is finding or ranking issues, generate
               high-value proofs of concept (PoCs) that demonstrate impact,
               combine related issues into attack chains that raise severity,

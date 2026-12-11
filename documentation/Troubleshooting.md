@@ -131,11 +131,18 @@ outside those grants, so a mission that called `engagement_open` used to get
 `repository protection: Errno::EACCES` and the Mistakes ledger then repeated
 "check permissions and ownership" — the host's permissions were never the
 problem. `PWN::AI::Agent::Dispatch::CONTROLLER_STORE_TOOLS` (`engagement_open`,
-`engagement_close`, `engagement_status`, `finding_record`, `chain_score`) now
+`engagement_close`, `engagement_status`, `finding_record`, `chain_score`,
+`mistakes_record`, `mistakes_resolve`, `learning_note_outcome`, `progress_note`) now
 run on the controller; `finding_report` stays sandboxed because it writes the
 operator's deliverable path. A remaining `repository protection` error means
 a tool wrote outside its grants: it is classed `sandbox_denied` in the
-Mistakes ledger, not as a permission problem.
+Mistakes ledger, not as a permission problem. A mission that ended
+`[pwn-ai] blocked: Uncertain side effect: mistakes_resolve …; learning_note_outcome …`
+was this bug: the bookkeeping handlers died on their lock files inside the
+worker and their failure envelopes were treated as interrupted mutations.
+A store handler's returned failure is now `failed` (replayable); a real
+blocker (timeout, interrupted mutation) still withholds the final text, because
+a success claim the host could not verify must not become the answer.
 
 ## `SCOPE_DENY: out_of_scope: swagger.json` (or a `.bin` handle, `index.html`, `127.0.0.0`)
 

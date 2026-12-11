@@ -608,17 +608,22 @@ module PWN
           memory_recall session_recall skills_recall sessions_view
           sessions_list sessions_current
         ].freeze
-        # Harness evidence stores that only read/write the controller's own
-        # ~/.pwn persistence (engagement scope file, findings ledger, chain
-        # scores). They carry no operator-chosen output path, so they run on
-        # the controller; finding_report keeps the sandbox because it writes
-        # the deliverable path the mission granted.
+        # Harness stores that only read/write the controller's own ~/.pwn
+        # persistence: evidence (engagement scope file, findings ledger, chain
+        # scores) and the run's own bookkeeping (mistakes.json, learning.jsonl,
+        # the PROGRESS ledger). Sandbox.controller_state_roots keeps every one
+        # of them out of a mission worker's grants, and none carries an
+        # operator-chosen output path, so they run on the controller;
+        # finding_report keeps the sandbox because it writes the deliverable
+        # path the mission granted, and the skill writers keep it because a
+        # skill destination is an explicit grant.
         CONTROLLER_STORE_TOOLS = %w[
           engagement_open engagement_close engagement_status finding_record chain_score
+          mistakes_record mistakes_resolve learning_note_outcome progress_note
         ].freeze
 
         STORE_TOOLS = %w[
-          memory_remember mistakes_record mistakes_resolve
+          memory_remember progress_note mistakes_record mistakes_resolve
           learning_note_outcome skill_create skill_add_reference skills_update
         ].freeze
 

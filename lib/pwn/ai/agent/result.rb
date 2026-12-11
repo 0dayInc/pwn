@@ -122,35 +122,81 @@ module PWN
           0
         end
 
-        # The declared context window of a local engine in tokens; 0 for a
-        # hosted engine, whose window is not the binding constraint here.
+        # Context windows of the hosted engines in tokens. A hosted provider
+        # reports what a prompt cost but never how much room it had, so the
+        # budget stayed at the fixed floor for the engines with the largest
+        # windows. ai.providers.<engine>.context_window overrides a row.
+        HOSTED_WINDOWS = { openai: 128_000, anthropic: 200_000, gemini: 1_000_000, grok: 131_072 }.freeze
+        HOSTED_OUTPUT_TOKENS = 8_192
+
+        # The context window of the active engine in tokens: a local engine's
+        # declared num_ctx (default 32 768), a hosted engine's known window
+        # (HOSTED_WINDOWS or ai.providers.<engine>.context_window); 0 when
+        # the engine is unknown.
         public_class_method def self.window_tokens
           engine = local_engine
-          return 0 unless engine
+          if engine
+            num_ctx = (PWN::Config::Env.dig(:ai, :providers, engine, :num_ctx) || PWN::Config::Env.dig(:ai, engine, :num_ctx)).to_i
+            return num_ctx.positive? ? num_ctx : 32_768
+          end
 
-          num_ctx = (PWN::Config::Env.dig(:ai, :providers, engine, :num_ctx) || PWN::Config::Env.dig(:ai, engine, :num_ctx)).to_i
-          num_ctx.positive? ? num_ctx : 32_768
+          hosted = hosted_engine
+          return 0 unless hosted
+
+          configured = (PWN::Config::Env.dig(:ai, :providers, hosted, :context_window) || PWN::Config::Env.dig(:ai, :providers, hosted, :num_ctx)).to_i
+          configured.positive? ? configured : HOSTED_WINDOWS.fetch(hosted, 0)
         rescue StandardError
           0
         end
 
-        # Tokens the engine may generate per hop (ollama num_predict); they
-        # share the window with the prompt and are reserved before evidence.
+        # Tokens the engine may generate per hop (ollama num_predict, a hosted
+        # engine's max_tokens); they share the window with the prompt and are
+        # reserved before evidence.
         public_class_method def self.output_tokens
           engine = local_engine
-          return 0 unless engine
+          if engine
+            num_predict = (PWN::Config::Env.dig(:ai, :providers, engine, :num_predict) || PWN::Config::Env.dig(:ai, engine, :num_predict)).to_i
+            return num_predict.positive? ? num_predict : 4_096
+          end
 
-          num_predict = (PWN::Config::Env.dig(:ai, :providers, engine, :num_predict) || PWN::Config::Env.dig(:ai, engine, :num_predict)).to_i
-          num_predict.positive? ? num_predict : 4_096
+          hosted = hosted_engine
+          return 0 unless hosted
+
+          max_tokens = PWN::Config::Env.dig(:ai, :providers, hosted, :max_tokens).to_i
+          max_tokens.positive? ? max_tokens : HOSTED_OUTPUT_TOKENS
         rescue StandardError
           0
+        end
+
+        # Tool-result pairs an EMERGENCY shrink keeps (a provider blip or a
+        # 401/403 that judged the whole payload): ai.agent.history_keep_tool_pairs
+        # when set, else sized by the window — a 128k engine holds eight, a
+        # 32k engine six, a 16k engine four. Ordinary hops never drop pairs:
+        # the transcript is append-only until Transcript compacts it.
+        public_class_method def self.keep_pairs
+          pairs = PWN::Config::Env.dig(:ai, :agent, :history_keep_tool_pairs).to_i if defined?(PWN::Config::Env)
+          return pairs.to_i.clamp(1, 50) if pairs.to_i.positive?
+
+          window = window_tokens
+          return 6 unless window.positive?
+
+          if window >= 100_000 then 8
+          elsif window >= 24_000 then 6
+          else 4
+          end
+        rescue StandardError
+          6
         end
 
         DEFAULT_CHARS_PER_TOKEN = 2.5
         WINDOW_SAFETY = 0.85
         OVERFLOW_FRACTION = 0.92
-        EVIDENCE_LIMIT_MAX = 32_768
-        PAIR_RESULT_SHARE = 0.85
+        # One tool result may take this share of the free window inline; the
+        # rest of a larger result is an artifact with its head and tail shown.
+        INLINE_SHARE = 0.25
+        INLINE_MIN = 4_096
+        INLINE_MAX = 65_536
+        FIXED_ASSUMPTION = 0.4
 
         # Supported Method Parameters::
         # state = PWN::AI::Agent::Result.calibrate!(
@@ -186,26 +232,52 @@ module PWN
           cpt = (chars.to_f / tokens).clamp(1.0, 6.0)
           state[:cpt] = state[:cpt] ? ((state[:cpt] * 2) + cpt) / 3.0 : cpt
           state[:fixed] = state[:fixed] ? ((state[:fixed] * 2) + fixed) / 3 : fixed
+          state[:chars] = chars - schema_chars(tools: opts[:tools])
           state[:samples] += 1
           state
         rescue StandardError
           nil
         end
 
-        # Bytes one tool result may keep inline so that history_keep_tool_pairs
-        # results plus the fixed prompt fit the window with the output reserve
-        # and a safety margin; 0 for hosted engines. Before the first
-        # calibration the fixed part is assumed to take 40% of the window.
-        public_class_method def self.evidence_limit
+        # Prompt tokens a hop may use before the output reserve and the safety
+        # margin: the ceiling Transcript compacts towards; 0 when the engine
+        # window is unknown.
+        public_class_method def self.budget_tokens
+          window = window_tokens
+          return 0 unless window.positive?
+
+          ((window - output_tokens) * WINDOW_SAFETY).floor
+        rescue StandardError
+          0
+        end
+
+        # Characters of transcript the window has room for beside the fixed
+        # prompt (system prompt, tool schemas, request): the measured
+        # chars-per-token and fixed size once a hop was calibrated, a 40%
+        # fixed assumption before that; backs off 20% per overflowing hop.
+        public_class_method def self.free_chars
           window = window_tokens
           return 0 unless window.positive?
 
           state = Thread.current[:pwn_context_budget] || {}
           cpt = state[:cpt] || DEFAULT_CHARS_PER_TOKEN
-          fixed = state[:fixed] || (window * cpt * 0.4)
+          fixed = state[:fixed] || (window * cpt * FIXED_ASSUMPTION)
           chars = ((window - output_tokens) * cpt * WINDOW_SAFETY) - fixed
           chars *= 0.8**state[:overflow].to_i
-          ((chars / keep_pairs) * PAIR_RESULT_SHARE).floor.clamp(0, EVIDENCE_LIMIT_MAX)
+          [chars.floor, 0].max
+        rescue StandardError
+          0
+        end
+
+        # Bytes one tool result may keep inline: a quarter of the free window,
+        # never under 4 KB (or half the free window when that is smaller) or
+        # over 64 KB; 0 when the window is unknown. A longer result is saved
+        # whole and arrives as head, tail and handle.
+        public_class_method def self.evidence_limit
+          return 0 unless window_tokens.positive?
+
+          free = free_chars
+          (free * INLINE_SHARE).floor.clamp([INLINE_MIN, free / 2].min, INLINE_MAX)
         rescue StandardError
           0
         end
@@ -240,15 +312,28 @@ module PWN
           nil
         end
 
-        private_class_method def self.keep_pairs
-          pairs = PWN::Config::Env.dig(:ai, :agent, :history_keep_tool_pairs).to_i if defined?(PWN::Config::Env)
-          pairs.to_i.positive? ? pairs.to_i.clamp(1, 50) : 6
+        private_class_method def self.hosted_engine
+          return nil unless defined?(PWN::Config::Env)
+
+          engine = PWN::Config::Env.dig(:ai, :active).to_s.downcase.to_sym
+          HOSTED_WINDOWS.key?(engine) ? engine : nil
         rescue StandardError
-          6
+          nil
         end
 
         private_class_method def self.payload_chars(opts = {})
           Array(opts[:messages]).sum { |msg| message_chars(msg: msg) } + schema_chars(tools: opts[:tools])
+        end
+
+        # Supported Method Parameters::
+        # bytes = PWN::AI::Agent::Result.message_bytes(
+        #   messages: 'required - provider message Array (or part of one)'
+        # )
+        # Bytes the messages cost on the wire (content plus tool_calls), the
+        # unit the transcript projection and compaction work in.
+
+        public_class_method def self.message_bytes(opts = {})
+          Array(opts[:messages]).grep(Hash).sum { |msg| message_chars(msg: msg) }
         end
 
         private_class_method def self.message_chars(opts = {})
@@ -286,29 +371,49 @@ module PWN
 
         # Bytes per artifact_read page. The read envelope (handle, path, sha256,
         # offsets, base64 body at 4/3 or JSON-escaped text) must itself stay
-        # under token_limit or the page would spill again; ~450 bytes of
-        # metadata plus a 3/2 escaping allowance leaves 384 bytes at the 1024
-        # local floor and 2048 for frontier budgets. The old /8 formula left
-        # local engines 32 bytes per page, 142 reads for a 4.5 KB curl result.
+        # under token_limit or the page would spill again: ~450 bytes of
+        # metadata plus a 3/2 escaping allowance. A requested length is
+        # honoured up to this cap, so one read returns what the window can
+        # hold instead of a fixed small page.
         public_class_method def self.page_length
-          ((token_limit - 448) * 2 / 3).clamp(256, 8_192)
+          ((token_limit - 448) * 2 / 3).clamp(256, INLINE_MAX)
         end
 
-        # Bytes of the spilled result shown inline beside the handle, sized so
-        # the spill summary itself stays well under token_limit — the entry's
-        # own cap when the registry entry carries a smaller one.
+        # Bytes of a spilled result shown inline beside its handle. The
+        # excerpt room is the inline budget minus the envelope, and JSON
+        # escaping may grow text by 3/2, so the head takes 40% of that room
+        # and the tail (tail_length) 20% — the entry's own cap when the
+        # registry entry carries a smaller one.
         public_class_method def self.preview_length(opts = {})
-          ((token_limit(entry: opts[:entry]) - 640) / 2).clamp(32, 2_048)
+          (excerpt_room(entry: opts[:entry]) * 0.4).floor.clamp(32, INLINE_MAX)
+        end
+
+        public_class_method def self.tail_length(opts = {})
+          (excerpt_room(entry: opts[:entry]) * 0.2).floor.clamp(0, INLINE_MAX)
+        end
+
+        SPILL_ENVELOPE = 1_024
+
+        private_class_method def self.excerpt_room(opts = {})
+          [token_limit(entry: opts[:entry]) - SPILL_ENVELOPE, 64].max
         end
 
         private_class_method def self.spill_summary(opts = {})
           content = opts[:content]
           artifact = PWN::Runtime::ArtifactRegistry.spill(bytes: content, session_id: opts[:session_id] || Thread.current[:pwn_session_id] || 'default')
-          {
+          head_n = preview_length(entry: opts[:entry])
+          tail_n = tail_length(entry: opts[:entry])
+          summary = {
             artifact: artifact,
-            summary: 'Full result saved without truncation. Use artifact_read(handle, offset, length) or artifact_grep(handle, regex); offsets are bytes.',
-            preview: redact(content: content.byteslice(0, preview_length(entry: opts[:entry])).to_s.dup.force_encoding('UTF-8').scrub)
+            summary: 'Full result saved without truncation; head and tail shown. Use artifact_read(handle, offset, length) for a span or artifact_grep(handle, regex); offsets are bytes.',
+            lines: content.count("\n"),
+            preview: redact(content: content.byteslice(0, head_n).to_s.dup.force_encoding('UTF-8').scrub)
           }
+          if tail_n.positive? && content.bytesize > head_n + tail_n
+            summary[:tail_offset] = content.bytesize - tail_n
+            summary[:tail] = redact(content: content.byteslice(-tail_n, tail_n).to_s.dup.force_encoding('UTF-8').scrub)
+          end
+          summary
         end
 
         private_class_method def self.transport_value(opts = {})
@@ -422,11 +527,14 @@ module PWN
             # Least inline bytes a local engine keeps: its num_ctx / 16 (0 for hosted engines).
             #{self}.context_floor
 
-            # Declared context window of the local engine in tokens (0 for hosted engines).
+            # Context window of the active engine in tokens: a local engine's num_ctx (default 32768), a hosted engine's known window (HOSTED_WINDOWS, or ai.providers.<engine>.context_window); 0 when unknown.
             #{self}.window_tokens
 
-            # Tokens reserved for the engine's own output per hop (ollama num_predict, default 4096; 0 for hosted engines).
+            # Tokens reserved for the engine's own output per hop (ollama num_predict, default 4096; a hosted engine's max_tokens, default 8192; 0 when unknown).
             #{self}.output_tokens
+
+            # Tool-result pairs an EMERGENCY shrink keeps (provider blip, 401/403 shrink): ai.agent.history_keep_tool_pairs when set, else 8 for a window of 100k+, 6 for 24k+, 4 below. Ordinary hops never drop pairs.
+            #{self}.keep_pairs
 
             # Learn chars-per-token and the fixed prompt size of this request from the provider's prompt token count; an overflowing hop backs the budget off instead.
             #{self}.calibrate!(
@@ -435,23 +543,39 @@ module PWN
               usage: 'required - provider usage Hash with prompt_tokens / input_tokens'
             )
 
-            # Bytes one tool result may keep inline so history_keep_tool_pairs results plus the fixed prompt fit the window (0 for hosted engines).
+            # Prompt tokens a hop may use before the output reserve and the safety margin (the ceiling Transcript compacts towards); 0 when the window is unknown.
+            #{self}.budget_tokens
+
+            # Characters of transcript the window has room for beside the fixed prompt; backs off 20% per overflowing hop.
+            #{self}.free_chars
+
+            # Bytes one tool result may keep inline: a quarter of free_chars, 4 KB to 64 KB (0 when the window is unknown).
             #{self}.evidence_limit
 
-            # Characters an older tool message keeps in history before its body is spilled (the per-result budget, never under 2000).
+            # Characters an older tool message keeps when an emergency shrink spills it (the per-result budget, never under 2000).
             #{self}.history_tool_max_chars
 
-            # The learned budget of the current request ({cpt:, fixed:, samples:, overflow:, tokens:}) or nil.
+            # The learned budget of the current request ({cpt:, fixed:, chars:, samples:, overflow:, tokens:}) or nil.
             #{self}.budget
+
+            # Bytes a message Array costs on the wire (content plus tool_calls).
+            #{self}.message_bytes(
+              messages: 'required - provider message Array (or part of one)'
+            )
 
             # Forget the learned budget at the end of a request.
             #{self}.reset_budget!
 
-            # Maximum page bytes with space reserved for response metadata.
+            # Maximum page bytes with space reserved for response metadata; a requested length is honoured up to it.
             #{self}.page_length
 
-            # Inline preview bytes kept beside a spilled result's handle.
+            # Inline head bytes kept beside a spilled result's handle (40% of the excerpt room).
             #{self}.preview_length(
+              entry: 'optional - registry entry imposing a smaller cap'
+            )
+
+            # Inline tail bytes kept beside a spilled result's handle (20% of the excerpt room).
+            #{self}.tail_length(
               entry: 'optional - registry entry imposing a smaller cap'
             )
 

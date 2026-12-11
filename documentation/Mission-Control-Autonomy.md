@@ -226,11 +226,19 @@ are mirrored whole into the `/debug` request log.
 The evidence stores themselves are controller persistence: the sandbox keeps
 `~/.pwn/engagements` and `~/.pwn/findings.jsonl` out of every tool grant, so
 `Dispatch::CONTROLLER_STORE_TOOLS` (`engagement_open`, `engagement_close`,
-`engagement_status`, `finding_record`, `chain_score`) run their handlers on
+`engagement_status`, `finding_record`, `chain_score`, and the run's own
+bookkeeping `mistakes_record`, `mistakes_resolve`, `learning_note_outcome`,
+`progress_note`, whose stores `mistakes.json`, `learning.jsonl` and the
+PROGRESS ledger are controller state too) run their handlers on
 the controller like `memory_remember`'s receipt path; `finding_report` stays
 sandboxed because it writes the operator's deliverable path. A sandbox
 denial is classed `sandbox_denied` in the Mistakes ledger, never as a host
-permission problem. Finally, every exit path of `Loop.run` writes its final
+permission problem. A store handler's own failure envelope is a definitive
+outcome (`failed`, replayable), not an uncertain side effect; only a timeout
+or an interrupted mutation stays `uncertain`, and that one withholds the
+model's final text on purpose — a success claim the host could not verify
+never reaches the operator as the answer (the text stays in the request log).
+Finally, every exit path of `Loop.run` writes its final
 text to the request log, so a mission that ends on a notice or a provider
 error is explained in `/debug` output.
 

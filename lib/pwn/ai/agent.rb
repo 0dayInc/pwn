@@ -22,6 +22,7 @@ module PWN
       autoload :Progress, 'pwn/ai/agent/progress'
       autoload :Confirmation, 'pwn/ai/agent/confirmation'
       autoload :Result,        'pwn/ai/agent/result'
+      autoload :Transcript,    'pwn/ai/agent/transcript'
       autoload :PromptBuilder, 'pwn/ai/agent/prompt_builder'
       autoload :Loop, 'pwn/ai/agent/loop'
       autoload :Manifest, 'pwn/ai/agent/manifest'

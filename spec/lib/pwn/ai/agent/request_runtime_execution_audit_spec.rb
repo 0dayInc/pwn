@@ -58,4 +58,24 @@ RSpec.describe PWN::AI::Agent::RequestRuntime, 'tool result key parity' do
     replayed = runtime.execute_tool(call) { { success: true, linked: true } }
     expect(replayed).to eq(success: true, linked: true)
   end
+
+  # A mission ended "blocked: Uncertain side effect: mistakes_resolve …;
+  # learning_note_outcome …" after both bookkeeping handlers had answered
+  # with a plain failure envelope (the sandbox denied their lock files). A
+  # store handler's own failure is a definitive outcome: nothing was committed,
+  # the payload may run again, and the final answer must not be withheld.
+  it 'records a failure envelope returned by a store handler as failed, not uncertain' do
+    runtime = described_class.new(request: 'Note the outcome', session_id: 'key-parity', artifact_root: @tmp, trace: false)
+    Thread.current[:pwn_request_runtime] = runtime
+    call = { name: 'learning_note_outcome', args: { task: 'drive the console', success: true }, effect: :store, action_id: 'note-1' }
+    denied = { success: false, error: 'repository protection: Errno::EACCES: Permission denied @ rb_sysopen - /tmp/x/.learning-write.lock' }
+    expect(runtime.execute_tool(call) { denied }).to eq(denied)
+    expect(runtime.events.last[:state]).to eq('failed')
+    expect(runtime.unmet).not_to include('uncertain_side_effect')
+    replayed = runtime.execute_tool(call) { { success: true, noted: true } }
+    expect(replayed).to eq(success: true, noted: true)
+    timeout = { success: false, error: 'timeout after 30s' }
+    expect(runtime.execute_tool(call.merge(action_id: 'note-2', args: { task: 'other', success: false })) { timeout }).to eq(timeout)
+    expect(runtime.events.last[:state]).to eq('uncertain'), 'a timeout still may have applied'
+  end
 end

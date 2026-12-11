@@ -53,7 +53,7 @@ module PWN
                 model: 'optional - OpenAI model to use',
                 system_role_content: 'You are an ethically hacking OpenAI agent.',
                 temp: 'optional - OpenAI temperature',
-                reasoning_effort: 'optional - OpenAI reasoning effort (default medium)',
+                reasoning_effort: 'optional - OpenAI reasoning effort (default medium; API levels none..max — a catalog-only level such as ultra is sent as max)',
                 max_tokens: 'optional - Max output tokens per response (default 16384). Mapped to OpenAI wire param max_completion_tokens.',
                 max_prompt_length: 128_000,
                 # OAuth support for ChatGPT / Codex subscriptions (in addition to API key)
@@ -205,8 +205,11 @@ module PWN
               # judge/critic chat timeout seconds; nil = auto from the engine's
               # measured hop latency (PWN::AI::Agent::Metrics.engine_latency)
               reward_llm_timeout: nil,
-              # history compaction keep last K tool pairs + plan
-              history_keep_tool_pairs: 6,
+              # emergency shrink only (provider blip, 401/403): tool pairs the
+              # retried payload keeps; nil = auto from the engine's context
+              # window (PWN::AI::Agent::Result.keep_pairs). Ordinary hops are
+              # append-only: PWN::AI::Agent::Transcript compacts once per window fill.
+              history_keep_tool_pairs: nil,
               # chars an older tool result keeps in history; nil = auto from the
               # engine's context window (PWN::AI::Agent::Result.history_tool_max_chars)
               history_tool_max_chars: nil,
@@ -696,7 +699,8 @@ module PWN
       # becomes nil (= auto); any other value stays as the operator set it.
       RETIRED_TUNING_DEFAULTS = {
         %i[ai agent history_tool_max_chars] => 2_000,
-        %i[ai agent reward_llm_timeout] => 12
+        %i[ai agent reward_llm_timeout] => 12,
+        %i[ai agent history_keep_tool_pairs] => 6
       }.freeze
 
       private_class_method def self.retire_tuning_defaults!(opts = {})
