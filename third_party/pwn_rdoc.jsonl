@@ -600,6 +600,7 @@
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.timeout_task Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.timeout_task`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.tool_effects Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.tool_effects`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.transcript_summarizer Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.transcript_summarizer`: "}]}
+{"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.unsatisfied_final! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.unsatisfied_final!`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.unwrap_untrusted Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.unwrap_untrusted`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.update_steered_open_goal! Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.update_steered_open_goal!`: "}]}
 {"messages":[{"role":"user","content":"PWN::AI::Agent::Loop.verification_text Usage"},{"role":"assistant","content":"`PWN::AI::Agent::Loop.verification_text`: "}]}

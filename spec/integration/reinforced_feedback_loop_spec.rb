@@ -1540,7 +1540,10 @@ RSpec.describe 'PWN::AI::Agent reinforced feedback loop', :aggregate_failures do
       expect(src).to match(/INCOMPLETE_FINAL_RX/)
       expect(src).to match(/MONOLOGUE_TOOL_INTENT_RX/)
       expect(src).to match(%r{\[pwn-ai/p28\]})
-      expect(src).to include('unless may_finalize?(', 'unmet = completion_unmet(request: request, messages: messages, input_pages: input_pages)')
+      expect(src).to include('unless may_finalize?(', 'unmet = completion_unmet(request: opts[:request], messages: messages, input_pages: opts[:input_pages])')
+      # A final the host could not accept bounces at most once without a
+      # world-judged row; the evidence rows still stop through TurnNotice::Gap.
+      expect(src).to include('def self.unsatisfied_final!(opts = {})', 'state[:rowless_at] == opts[:tools_called]')
       # last-iter wording no longer coaches "next single step" handoffs
       expect(src).not_to match(/next single step/)
       expect(src).to match(/Do NOT monologue/)

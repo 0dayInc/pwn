@@ -235,9 +235,10 @@ sandboxed because it writes the operator's deliverable path. A sandbox
 denial is classed `sandbox_denied` in the Mistakes ledger, never as a host
 permission problem. A store handler's own failure envelope is a definitive
 outcome (`failed`, replayable), not an uncertain side effect; only a timeout
-or an interrupted mutation stays `uncertain`, and when one does block the
-final, the model's final text is returned first with the `[pwn-ai] blocked:`
-notice after it. Finally, every exit path of `Loop.run` writes its final
+or an interrupted mutation stays `uncertain`, and that one withholds the
+model's final text on purpose — a success claim the host could not verify
+never reaches the operator as the answer (the text stays in the request log).
+Finally, every exit path of `Loop.run` writes its final
 text to the request log, so a mission that ends on a notice or a provider
 error is explained in `/debug` output.
 

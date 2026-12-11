@@ -913,7 +913,10 @@ module PWN
           return true if live.empty? && %i[write browse read].include?(need)
           return true if need == :write && !write_verified?(effects: effects, request: request, messages: opts[:messages])
           return true if need == :browse && !effects.include?(:browse)
-          return true if need == :any && live.any? && !live.intersect?(%i[write browse eval])
+          # :exclusive is every plain shell or unknown-tool call (nmap, curl,
+          # ssh …): host work. Only a run made of reads alone leaves an open
+          # request without host work.
+          return true if need == :any && live.any? && !live.intersect?(%i[write browse eval exclusive])
 
           false
         rescue StandardError
@@ -996,18 +999,17 @@ module PWN
           text.sub(%r{\s*\[/UNTRUSTED TOOL OUTPUT\]\s*\z}m, '')
         end
 
-        # The uncertain action is the operator's to reconcile, but the work the
-        # model reported is not withheld: the final text comes first, the
-        # blocker last, so a run that reached its goal still says so.
+        # An uncertain mutation withholds the model's final text on purpose: a
+        # success claim the host could not verify must not reach the operator
+        # as the answer (the offline harness evaluation holds this line). The
+        # text stays in the request log; the notice names what to reconcile.
         private_class_method def self.terminal_effect_blocker(opts = {})
           runtime = opts[:runtime]
           diagnostic = runtime&.blocker
           return nil unless diagnostic
 
           runtime.finish!(status: 'blocked', stage: :tool, unmet: runtime.unmet + [diagnostic])
-          text = opts[:text].to_s.strip
-          notice = "[pwn-ai] blocked: #{diagnostic}"
-          text.empty? ? notice : "#{text}\n\n#{notice}"
+          "[pwn-ai] blocked: #{diagnostic}"
         end
 
         private_class_method def self.wrap_untrusted_tool(opts = {})
@@ -1038,6 +1040,43 @@ module PWN
           path.empty? || !File.file?(path) || File.size(path) <= 0
         rescue StandardError
           true
+        end
+
+        # What a final the host could not accept becomes. A bounce must name a
+        # world observation (a page unread, a path missing, a finding
+        # unreproduced): those stop through TurnNotice::Gap when the evidence
+        # stops changing. The row-less heuristic nudge is advisory and goes
+        # out once; a second final with no tool call since is the model's
+        # answer to it, and that final stands. Returns {text:} to return,
+        # {action: :bounce} after appending the nudge, or {action: :accept}.
+        private_class_method def self.unsatisfied_final!(opts = {})
+          messages = opts[:messages]
+          runtime = opts[:runtime]
+          unmet = completion_unmet(request: opts[:request], messages: messages, input_pages: opts[:input_pages])
+          if unmet.any? { |row| row.start_with?('verification_error:') }
+            runtime&.finish!(status: 'verification_error', stage: :verification, unmet: unmet)
+            return { text: "[pwn-ai] verification_error: #{unmet.join(',')}" }
+          end
+          if (reason = opts[:completion_gap].stop_reason(unmet, opts[:no_tools], runtime))
+            opts[:steering]&.checkpoint(messages: messages, phase: :finished)
+            notice = opts[:completion_gap].notice(runtime, unmet, reason, opts[:msg])
+            append_session(session_id: opts[:session_id], role: 'notice', content: notice)
+            return { text: notice }
+          end
+
+          state = opts[:bounce_state]
+          if unmet.empty? && state[:rowless_at] == opts[:tools_called]
+            debug_progress(msg: 'final accepted after a repeated row-less bounce: no unmet observation to name, no tool call since the nudge')
+            return { action: :accept }
+          end
+
+          state[:rowless_at] = opts[:tools_called] if unmet.empty?
+          warn "[pwn-ai/loop] original request not evidenced on iter=#{opts[:iter]} unmet=#{unmet.join(',')}; continuing"
+          debug_progress(msg: "bounce unsatisfied unmet=#{unmet.join(',')} text:\n#{opts[:text]}", keep_newlines: true)
+          Progress.note_unmet!(unmet: unmet)
+          Progress.trim_bounced_reply!(messages: messages, text: opts[:text])
+          messages << { role: 'user', content: completion_nudge(unmet: unmet) }
+          { action: :bounce }
         end
 
         private_class_method def self.may_finalize?(opts = {})
@@ -3761,6 +3800,9 @@ module PWN
           engine_blips = 0
           refusals = 0
           last_empty = nil
+          # Tool count at the last row-less bounce: a second final with no tool
+          # call in between means the generic nudge changed nothing.
+          bounce_state = { rowless_at: nil }
           completion_gap = TurnNotice::Gap.new(opts, nested)
           reply_window = ReplyWindow.new(steering: steering, nested: nested, handoff: opts[:solve_handoff])
           maybe_park_budget_scars!
@@ -3923,30 +3965,22 @@ module PWN
                   return "[pwn-ai] #{status}: explicit request verification did not pass."
                 end
               end
-              effect_blocker = terminal_effect_blocker(runtime: runtime, text: text)
+              effect_blocker = terminal_effect_blocker(runtime: runtime)
               return effect_blocker if effect_blocker
 
               # Completion is an evidence decision, never a prose classifier.
               unless may_finalize?(request: request, messages: messages, text: text, conversation: chat, input_pages: input_pages)
                 turn_fails['unsatisfied'] += 1
-                unmet = completion_unmet(request: request, messages: messages, input_pages: input_pages)
-                if unmet.any? { |row| row.start_with?('verification_error:') }
-                  runtime&.finish!(status: 'verification_error', stage: :verification, unmet: unmet)
-                  return "[pwn-ai] verification_error: #{unmet.join(',')}"
+                verdict = unsatisfied_final!(
+                  request: request, messages: messages, input_pages: input_pages, text: text, msg: msg, iter: i,
+                  no_tools: no_tools, runtime: runtime, completion_gap: completion_gap, steering: steering,
+                  session_id: session_id, tools_called: tools_called, bounce_state: bounce_state
+                )
+                if verdict[:text]
+                  final_chars = verdict[:text].length
+                  return verdict[:text]
                 end
-                if (reason = completion_gap.stop_reason(unmet, no_tools, runtime))
-                  steering&.checkpoint(messages: messages, phase: :finished)
-                  notice = completion_gap.notice(runtime, unmet, reason, msg)
-                  append_session(session_id: session_id, role: 'notice', content: notice)
-                  final_chars = notice.length
-                  return notice
-                end
-                warn "[pwn-ai/loop] original request not evidenced on iter=#{i} unmet=#{unmet.join(',')}; continuing"
-                debug_progress(msg: "bounce unsatisfied unmet=#{unmet.join(',')} text:\n#{text}", keep_newlines: true)
-                Progress.note_unmet!(unmet: unmet)
-                Progress.trim_bounced_reply!(messages: messages, text: text)
-                messages << { role: 'user', content: completion_nudge(unmet: unmet) }
-                next
+                next if verdict[:action] == :bounce
               end
               steering&.checkpoint(messages: messages, phase: :finished)
               if chat

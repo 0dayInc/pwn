@@ -73,7 +73,7 @@ describe PWN::AI::Agent::Loop, 'mission memory and exits' do
     end
   end
 
-  it 'feeds every dispatched tool into the PROGRESS ledger and re-injects it after compaction' do
+  it 'feeds every dispatched tool into the PROGRESS ledger and appends the block to the transcript once, never rewriting it' do
     calls = []
     seen = []
     allow(described_class).to receive(:invoke_provider_chat) do |opts|
@@ -90,10 +90,39 @@ describe PWN::AI::Agent::Loop, 'mission memory and exits' do
     described_class.run(request: 'List the pages of http://127.0.0.1', session_id: sid, system_role_content: 'fixture')
     blocks = seen.flatten
     expect(blocks).not_to be_empty
-    expect(blocks.last).to include('shell×9')
-    expect(blocks.last).to include('endpoints requested on http://127.0.0.1 (9 distinct; most repeated first): /p9 /p8')
+    # The transcript is append-only: the one notice the host appended (the
+    # environment facts made it eligible after the first call) stays byte for
+    # byte, counters are not re-sent, and nothing above the newest message
+    # changes between hops.
+    expect(blocks.uniq.length).to eq(1)
+    expect(blocks.last).to include('shell×1', 'endpoints requested on http://127.0.0.1 (1 distinct; most repeated first): /p1', 'environment:')
     expect(seen.last.length).to eq(1)
+    expect(calls.last[:messages].count { |m| m[:role].to_s == 'tool' }).to eq(9), 'no tool pair was dropped on the way'
+    expect(calls.length).to eq(10), 'nine tool hops and one accepted final: shell work is host work, the final is not bounced'
     expect(PWN::AI::Agent::Progress.current).to be_nil
+  end
+
+  # At HEAD this request ran 199 hops: every final was bounced with
+  # "not evidenced yet. unmet=" (no row), because a plain shell call was not
+  # counted as host work and a row-less bounce never stopped. A read-only run
+  # still draws the advisory nudge — once; the repeated answer stands.
+  it 'bounces a row-less unsatisfied final once and accepts the repeated answer' do
+    calls = []
+    allow(described_class).to receive(:invoke_provider_chat) do |opts|
+      calls << opts
+      case calls.length
+      when 1
+        { role: 'assistant', content: '',
+          tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'artifact_grep', arguments: JSON.generate(handle: 'missing/handle', regex: 'pages') } }] }
+      else
+        { role: 'assistant', content: 'Nothing is known about those pages yet.' }
+      end
+    end
+    result = described_class.run(request: 'Review what we know and summarize the console pages', session_id: sid, system_role_content: 'fixture')
+    nudges = calls.last[:messages].select { |m| m[:role].to_s == 'user' && m[:content].to_s.include?('is not evidenced yet') }
+    expect(nudges.length).to eq(1), 'the row-less nudge goes out once'
+    expect(calls.length).to eq(3), 'read hop, bounced final, accepted final'
+    expect(result).to include('Nothing is known about those pages yet.')
   end
 
   it 'logs the final text once on every exit path, without duplicating the accepted-final log' do

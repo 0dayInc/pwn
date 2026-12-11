@@ -74,7 +74,7 @@ describe PWN::AI::Agent::Loop do # rubocop:disable Metrics/BlockLength
       expect(PWN::AI::Agent::Dispatch).not_to receive(:call)
       result = described_class.run(request: runtime.request, session_id: runtime.session_id, runtime: runtime, system_role_content: 'offline fixture')
       expect(result).to include('blocked:', 'uncertain-call', 'operator-approved reconciliation')
-      expect(result).to start_with('Done.'), 'the work the model reported is not withheld; the blocker follows it'
+      expect(result).not_to include('Done.'), 'a success claim the host could not verify never reaches the operator as the answer'
       expect(runtime.outcome[:status]).to eq('blocked')
       expect(runtime.unmet).to eq(['uncertain_side_effect'])
     end

@@ -140,8 +140,9 @@ Mistakes ledger, not as a permission problem. A mission that ended
 `[pwn-ai] blocked: Uncertain side effect: mistakes_resolve …; learning_note_outcome …`
 was this bug: the bookkeeping handlers died on their lock files inside the
 worker and their failure envelopes were treated as interrupted mutations.
-A store handler's returned failure is now `failed` (replayable), and a real
-blocker is appended after the model's final text instead of replacing it.
+A store handler's returned failure is now `failed` (replayable); a real
+blocker (timeout, interrupted mutation) still withholds the final text, because
+a success claim the host could not verify must not become the answer.
 
 ## `SCOPE_DENY: out_of_scope: swagger.json` (or a `.bin` handle, `index.html`, `127.0.0.0`)
 
